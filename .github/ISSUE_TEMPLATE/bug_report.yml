@@ -1,0 +1,46 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not paste tokens, passwords or private data.** For security problems use the
+        private report described in SECURITY.md instead of this form.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `agent-kanban --version`, or the image tag / commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [CLI, MCP server, Web board, Server / hosted mode, Plugin / hooks, Docs, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands or clicks, as minimal as you can make them.
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python version, PostgreSQL version, local or hosted mode, browser for web issues.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      render: shell

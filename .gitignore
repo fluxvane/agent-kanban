@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+.venv/
+.ruff_cache/
+
+# local data and config
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+backups/
+web.log
+.worktrees/
+
+# local scratch, never commit (durable notes belong in docs/)
+.spikes/
+history/
+
+.DS_Store

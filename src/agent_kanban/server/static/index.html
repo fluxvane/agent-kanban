@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Agent Kanban</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/auth.css">
+<link rel="stylesheet" href="/static/tokens.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Navigation">
+    <div class="side-head">
+      <a class="brand" href="/" title="Agent Kanban">
+        <span class="logo" aria-hidden="true"></span>
+        <span class="brand-name">Agent Kanban</span>
+      </a>
+      <button class="icon-btn" id="side-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Views" aria-orientation="vertical"></nav>
+    <div class="side-sep" role="presentation"></div>
+    <a class="side-link" href="/guide" title="How to connect an agent"><span data-icon="book"></span><span class="tab-label">Guide</span></a>
+    <div class="side-foot">
+      <div class="side-tools">
+        <span class="live" id="live" title="Connecting…"><span class="live-dot"></span><span class="live-label">Connecting</span></span>
+        <button class="icon-btn" id="theme-btn" type="button" aria-label="Theme"></button>
+        <button class="icon-btn" id="help-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" data-icon="keyboard"></button>
+      </div>
+      <div class="user-menu" id="user-menu" hidden>
+        <button class="user-btn" id="user-btn" type="button" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="user-pop" id="user-pop" hidden>
+          <div class="user-id" id="user-id"></div>
+          <!-- hook for the API-tokens page: add its link/button inside this element -->
+          <div class="user-hook" id="menu-tokens-hook" data-hook="tokens"></div>
+          <!-- hook for the personal Jira connection: filled by jira.js only when the server has Jira on -->
+          <div class="user-hook" id="menu-jira-hook" data-hook="jira"></div>
+          <button class="user-item" id="signout-btn" type="button">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="scrim side-scrim" id="side-scrim" hidden></div>
+
+  <div class="main">
+    <header class="topbar" id="topbar">
+      <div class="progress" id="progress" role="progressbar" aria-label="Loading" aria-hidden="true"></div>
+      <button class="icon-btn" id="menu-btn" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false" data-icon="menu"></button>
+      <label class="board-switch" title="Board">
+        <span class="sr-only">Board</span>
+        <select id="f-board"></select>
+      </label>
+      <button class="icon-btn" id="board-info-btn" type="button" aria-label="Board details" title="Board details" data-icon="info" hidden></button>
+      <button class="icon-btn" id="members-btn" type="button" aria-label="Board members" title="Board members" hidden></button>
+      <button class="icon-btn" id="jira-btn" type="button" aria-label="Jira link for this board" title="Jira link for this board" hidden></button>
+      <div class="topbar-spacer"></div>
+      <div class="search">
+        <span class="search-icon" data-icon="search" aria-hidden="true"></span>
+        <input id="f-q" type="search" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off">
+        <kbd class="search-kbd">/</kbd>
+      </div>
+      <button class="icon-btn" id="search-btn" type="button" aria-label="Search tasks" data-icon="search"></button>
+      <button class="btn btn-primary" id="new-btn" type="button" aria-label="New task" title="New task (n)"><span data-icon="plus"></span><span>New task</span></button>
+    </header>
+
+    <div class="subbar" id="subbar">
+      <div class="chips">
+        <label class="chip-select"><span class="chip-label">Lane</span><select id="f-lane"></select></label>
+        <label class="chip-select"><span class="chip-label">Repo</span><select id="f-repo"></select></label>
+        <label class="chip-select"><span class="chip-label">Assignee</span><select id="f-assignee"></select></label>
+        <label class="toggle"><input type="checkbox" id="f-closed"><span class="toggle-track"></span><span>Show closed</span></label>
+        <button class="btn btn-ghost btn-sm" id="clear-filters" type="button" hidden>Clear filters</button>
+      </div>
+      <div class="summary" id="summary"></div>
+    </div>
+
+    <main class="views">
+      <section id="view-needs" class="view view-needs" hidden></section>
+      <section id="view-board" class="view view-board" hidden><div class="board" id="board"></div></section>
+      <section id="view-agents" class="view view-agents" hidden></section>
+      <section id="view-metrics" class="view view-metrics" hidden></section>
+      <section id="view-history" class="view view-history" hidden></section>
+      <section id="view-boards" class="view view-boards" hidden aria-label="Boards"></section>
+      <section id="view-board-details" class="view view-boards view-bdetails" hidden aria-label="Board details"></section>
+    </main>
+
+    <nav class="tabs bottom-nav" id="tabs-m" role="tablist" aria-label="Views"></nav>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Task details"></aside>
+<div class="modal-wrap" id="modal" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/static/md.js"></script>
+<script src="/static/auth.js"></script>
+<script src="/static/loading.js"></script>
+<script src="/static/app-base.js"></script>
+<script src="/static/app-state.js"></script>
+<script src="/static/app-board.js"></script>
+<script src="/static/app-needs.js"></script>
+<script src="/static/app-agents.js"></script>
+<script src="/static/app-metrics.js"></script>
+<script src="/static/app-history.js"></script>
+<script src="/static/app-drawer.js"></script>
+<script src="/static/app-boards.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/tokens.js"></script>
+<script src="/static/jira.js"></script>
+</body>
+</html>

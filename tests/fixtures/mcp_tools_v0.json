@@ -1,0 +1,218 @@
+{
+  "tools": [
+    {
+      "name": "kanban_list",
+      "description": "List tasks (open by default). Filter by lane (worker|standin|owner), status, assignee.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lane": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "claimed",
+              "in_progress",
+              "review",
+              "blocked",
+              "paused",
+              "done",
+              "cancelled"
+            ]
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "include_closed": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "kanban_get",
+      "description": "Get one task with its recent events.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "kanban_add",
+      "description": "Create a task (MAIN assigns work here). Optional op_id makes retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "op_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "kanban_claim",
+      "description": "Atomically claim a task: a specific id, or the next todo in a lane. Returns null if nothing is available. lease_secs overrides the default lease (KANBAN_LEASE_SECS, 20 min). Optional op_id makes retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "lane": {
+            "type": "string"
+          },
+          "lease_secs": {
+            "type": "integer"
+          },
+          "op_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      }
+    },
+    {
+      "name": "kanban_update",
+      "description": "Update a task: status, progress note, add an MR ref, set the final report. Calling this as the assignee on your own claimed/in_progress task extends its lease. Optional op_id makes retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "claimed",
+              "in_progress",
+              "review",
+              "blocked",
+              "paused",
+              "done",
+              "cancelled"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "mr": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "op_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent"
+        ]
+      }
+    },
+    {
+      "name": "kanban_pause",
+      "description": "Pause a task for quota/429 backoff (status -> paused). until is 'HH:MM', an ISO datetime, or '+30m'. The reaper moves it back to todo at that time, keeping you as resume_hint so MAIN can hand it back to you. Optional op_id makes retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "op_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "until"
+        ]
+      }
+    },
+    {
+      "name": "kanban_heartbeat",
+      "description": "Tell MAIN you're alive (call at least every 10 min while working). Extends your lease on task_id if you're the assignee.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      }
+    },
+    {
+      "name": "kanban_agents",
+      "description": "List agents with last heartbeat and stale flag.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Allow access · Agent Kanban</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/guide.css">
+</head>
+<body>
+<main class="guide c-wrap">
+  <header class="g-head">
+    <span class="g-brand"><span class="g-logo" aria-hidden="true"></span>Agent Kanban</span>
+    <span class="g-version">v{{VERSION}}</span>
+  </header>
+
+  <form class="g-card c-card" id="consent" data-req="{{REQ}}">
+    <h1>Allow <span class="c-client">{{CLIENT}}</span>?</h1>
+    <p class="g-lead">It will use the kanban boards you can see, as <b>{{USER}}</b>, until you revoke it under
+      API tokens → Connected apps. The sign-in result goes to <code>{{TARGET}}</code>.</p>
+
+    <fieldset class="c-roles">
+      <legend>Act as</legend>
+      <label class="c-role"><input type="radio" name="role" value="worker" checked>
+        <span><b>Worker</b>: claims and updates its own tasks.</span></label>
+      <label class="c-role"><input type="radio" name="role" value="orchestrator">
+        <span><b>Orchestrator</b>: assigns work and moves lanes (owners and board admins only).</span></label>
+    </fieldset>
+
+    <p class="c-error" id="consent-error" role="alert" hidden></p>
+    <div class="c-actions">
+      <button type="button" class="c-btn" id="deny">Cancel</button>
+      <button type="submit" class="c-btn c-primary" id="allow">Allow</button>
+    </div>
+    <p class="g-note">Only allow apps you started yourself, such as Claude Code or <code>agent-kanban login</code>.</p>
+  </form>
+</main>
+<script src="/static/consent.js"></script>
+</body>
+</html>

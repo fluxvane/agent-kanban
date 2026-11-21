@@ -1,0 +1,434 @@
+"use strict";
+/* Page state and the URL, theme, live indicator, data loading and refresh, filters, tabs, render(). */
+
+// ---------------------------------------------------------------- state
+function defaultHistoryFilters() {
+  return { assignee: "", lane: "", q: "", since: "", until: "", offset: 0, limit: 50 };
+}
+const state = {
+  tab: "board",
+  board: "*",
+  lane: "",
+  repo: "",
+  assignee: "",
+  q: "",
+  closed: false,
+  task: null,
+  panel: null, // name of the board whose details page is open (tab "boards")
+  agentFilter: "all",
+  showIdle: false,
+  history: defaultHistoryFilters(),
+};
+let meta = null;
+let boards = [];
+let data = null; // /api/board payload for the selected board
+let needs = null; // /api/needs-me payload
+let agentsData = null; // /api/board?include_closed=0 for the agents page
+let metricsData = null; // /api/metrics payload for the metrics page
+let historyData = null; // /api/history payload for the History tab
+let presence = new Map(); // agent name -> merged presence
+let liveState = "connecting";
+
+function readURL() {
+  const p = new URLSearchParams(location.search);
+  state.board = p.get("board") || "*";
+  state.lane = p.get("lane") || "";
+  state.repo = p.get("repo") || "";
+  state.assignee = p.get("assignee") || "";
+  state.q = p.get("q") || "";
+  state.closed = p.get("closed") === "1";
+  state.task = p.get("task") ? +p.get("task") : null;
+  state.tab = ["needs", "board", "agents", "metrics", "history", "boards"].includes(p.get("tab")) ? p.get("tab") : "board";
+  state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
+  if (state.panel) state.tab = "boards";
+  state.history = defaultHistoryFilters();
+  if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
+  if (p.get("hlane")) state.history.lane = p.get("hlane");
+  if (p.get("hq")) state.history.q = p.get("hq");
+  if (p.get("hsince")) state.history.since = +p.get("hsince");
+  if (p.get("huntil")) state.history.until = +p.get("huntil");
+  if (p.get("hoffset")) state.history.offset = +p.get("hoffset");
+  return p.has("tab");
+}
+function writeURL() {
+  const p = new URLSearchParams();
+  // the tab is always pinned so a reload lands back on it — a bare URL
+  // (first visit) is the only case where init may auto-switch to the Inbox.
+  p.set("tab", state.tab);
+  if (state.board !== "*") p.set("board", state.board);
+  if (state.lane) p.set("lane", state.lane);
+  if (state.repo) p.set("repo", state.repo);
+  if (state.assignee) p.set("assignee", state.assignee);
+  if (state.q) p.set("q", state.q);
+  if (state.closed) p.set("closed", "1");
+  if (state.task) p.set("task", state.task);
+  if (state.panel) {
+    p.set("tab", "boards");
+    p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
+    p.set("panel", "details");
+  }
+  if (state.tab === "history") {
+    const h = state.history;
+    if (h.assignee) p.set("hassignee", h.assignee);
+    if (h.lane) p.set("hlane", h.lane);
+    if (h.q) p.set("hq", h.q);
+    if (h.since) p.set("hsince", h.since);
+    if (h.until) p.set("huntil", h.until);
+    if (h.offset) p.set("hoffset", h.offset);
+  }
+  const qs = p.toString();
+  history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
+}
+
+// ---------------------------------------------------------------- theme
+const THEMES = ["system", "light", "dark"];
+function applyTheme(t) {
+  if (t === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", t);
+  const b = $("#theme-btn");
+  b.replaceChildren(icon(t === "system" ? "monitor" : t === "light" ? "sun" : "moon"));
+  b.title = "Theme: " + t + " (click to change)";
+  b.setAttribute("aria-label", "Theme: " + t);
+}
+let theme = store.get("ak-theme", "system");
+if (!THEMES.includes(theme)) theme = "system";
+applyTheme(theme);
+$("#theme-btn").addEventListener("click", () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  store.set("ak-theme", theme);
+  applyTheme(theme);
+});
+
+// ---------------------------------------------------------------- shell (sidebar, phone drawer, phone search)
+// Desktop: the sidebar collapses to an icon rail (remembered). Phones: it is an off-canvas drawer opened from
+// the menu button; the views themselves sit in the bottom bar.
+const PHONE = window.matchMedia("(max-width: 860px)");
+function setSideCollapsed(on) {
+  $("#app").classList.toggle("side-collapsed", on);
+  const b = $("#side-toggle");
+  const t = PHONE.matches ? "Close navigation" : on ? "Expand sidebar" : "Collapse sidebar";
+  b.title = t;
+  b.setAttribute("aria-label", t);
+  b.replaceChildren(icon(PHONE.matches ? "x" : "panel"));
+}
+function closeSide() {
+  const wasOpen = $("#app").classList.contains("side-open");
+  $("#app").classList.remove("side-open");
+  $("#side-scrim").hidden = true;
+  $("#menu-btn").setAttribute("aria-expanded", "false");
+  $(".main").inert = false;
+  if (wasOpen) $("#menu-btn").focus();
+}
+function openSide() {
+  $("#app").classList.add("side-open");
+  $("#side-scrim").hidden = false;
+  $("#menu-btn").setAttribute("aria-expanded", "true");
+  $(".main").inert = true; // the drawer is modal on phones: keep Tab and screen readers inside it
+  $("#side-toggle").focus();
+}
+setSideCollapsed(store.get("ak-side", "") === "collapsed");
+PHONE.addEventListener("change", () => {
+  closeSide();
+  setSideCollapsed($("#app").classList.contains("side-collapsed"));
+});
+$("#side-toggle").addEventListener("click", () => {
+  if (PHONE.matches) return closeSide();
+  const on = !$("#app").classList.contains("side-collapsed");
+  store.set("ak-side", on ? "collapsed" : "");
+  setSideCollapsed(on);
+});
+$("#menu-btn").addEventListener("click", openSide);
+$("#side-scrim").addEventListener("click", closeSide);
+// phones show the search field only while it is in use (or holds a term)
+function syncSearchOpen() {
+  $("#topbar").classList.toggle("searching", document.activeElement === $("#f-q") || !!$("#f-q").value);
+}
+function focusSearch() {
+  $("#topbar").classList.add("searching");
+  $("#f-q").focus();
+}
+$("#search-btn").addEventListener("click", focusSearch);
+$("#f-q").addEventListener("blur", syncSearchOpen);
+
+// ---------------------------------------------------------------- live indicator
+function setLive(s) {
+  liveState = s;
+  const m = { live: ["Live", "Live updates are on"], poll: ["Polling", "Live stream unavailable; refreshing every 10s"], off: ["Offline", "Can't reach the board server"], connecting: ["Connecting", "Connecting…"] };
+  const [txt, tip] = m[s] || m.connecting;
+  const l = $("#live");
+  l.dataset.state = s;
+  l.title = tip;
+  // the dot alone is a colour-only cue: expose the state as a status region
+  l.setAttribute("role", "status");
+  l.setAttribute("aria-label", txt);
+  $(".live-label", l).textContent = txt;
+}
+
+// ---------------------------------------------------------------- data
+function visibleBoards() {
+  const total = (b) => Object.values(b.counts || {}).reduce((a, n) => a + n, 0);
+  const v = boards.filter((b) => !(b.name === "default" && total(b) === 0) || b.name === state.board);
+  return v.length ? v : boards;
+}
+function lanesFor(board) {
+  const set = new Set();
+  for (const b of boards) if (board === "*" || b.name === board) for (const l of b.lanes) set.add(l);
+  return [...set];
+}
+
+function buildPresence(agents, staleSecs) {
+  // The API can list one agent under several boards (and once more under
+  // "default" from the legacy table). Merge by name, keep the freshest row.
+  const m = new Map();
+  for (const a of agents || []) {
+    const cur = m.get(a.name);
+    const boardsSet = cur ? cur.boards : new Set();
+    if (a.board && a.board !== "default") boardsSet.add(a.board);
+    if (!cur || (a.last_seen || 0) > (cur.last_seen || 0)) m.set(a.name, { ...a, boards: boardsSet });
+    else cur.boards = boardsSet;
+  }
+  for (const a of m.values()) {
+    const age = now() - (a.last_seen || 0);
+    a.level = a.stale || age > staleSecs ? "bad" : age > 600 ? "warn" : "ok";
+    if (!a.boards.size && a.board) a.boards.add(a.board);
+  }
+  return m;
+}
+
+async function loadMeta() {
+  const m = await api("/api/meta");
+  meta = m;
+  if (m.s3) MD.configure(m.s3);
+  return m;
+}
+async function loadBoards() {
+  boards = await api("/api/boards");
+  if (state.board !== "*" && !boards.some((b) => b.name === state.board)) state.board = "*";
+  const sel = $("#f-board");
+  sel.replaceChildren(
+    el("option", { value: "*", text: "All boards" }),
+    ...visibleBoards().map((b) => el("option", { value: b.name, text: b.name })),
+    el("option", { value: MANAGE_BOARDS, text: "Manage boards…" })
+  );
+  sel.value = state.board;
+}
+async function loadBoard() {
+  const qs = new URLSearchParams({ board: state.board, include_closed: state.closed ? "1" : "0" });
+  data = await apiTagged("/api/board?" + qs);
+  presence = buildPresence(data.agents, data.stale_secs || 900);
+}
+async function loadNeeds() {
+  needs = await apiTagged("/api/needs-me?board=" + encodeURIComponent(state.board));
+}
+async function loadAgents() {
+  agentsData = await apiTagged("/api/board?" + new URLSearchParams({ board: state.board, include_closed: "0" }));
+}
+// /api/board carries description_preview only, so a search term is also sent to the
+// server (`q` matches title + full description); the ids it returns are merged into
+// the client-side match on title/assignee/repo/lane/board.
+let qMatch = null;
+async function loadQMatch() {
+  const q = state.q;
+  if (!q || /^#?\d+$/.test(q)) {
+    qMatch = null;
+    return;
+  }
+  const qs = new URLSearchParams({ board: state.board, include_closed: state.closed ? "1" : "0", q });
+  const res = await apiTagged("/api/board?" + qs);
+  if (q === state.q) qMatch = new Set(res.tasks.map((t) => t.id));
+}
+async function loadMetrics() {
+  metricsData = await api("/api/metrics?board=" + encodeURIComponent(state.board));
+}
+
+let refreshing = null;
+let refreshQueued = false;
+// app.js installs a hook here: it runs after the first successful refresh, so a
+// failed first load can be retried and still finish booting the page.
+let afterFirstRefresh = null;
+async function refresh() {
+  if (refreshing) {
+    refreshQueued = true;
+    return refreshing;
+  }
+  refreshing = (async () => {
+    try {
+      if (!meta) await loadMeta();
+      await loadBoards();
+      // one failing sub-request must not freeze the whole board: settle them all
+      // and render whatever came back.
+      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, loadQMatch().catch(() => {})]);
+      if (liveState === "off" || liveState === "connecting") setLive(sse && sse.readyState === 1 ? "live" : pollTimer ? "poll" : "live");
+      render();
+      if (state.task && !drawerEditing()) renderDrawer(state.task, true);
+      refreshBoardsUI();
+      if (afterFirstRefresh) {
+        const fn = afterFirstRefresh;
+        afterFirstRefresh = null;
+        fn();
+      }
+    } catch (e) {
+      setLive("off");
+      throw e;
+    } finally {
+      refreshing = null;
+      lastRefreshAt = Date.now();
+      if (refreshQueued) {
+        refreshQueued = false;
+        refresh().catch(() => {});
+      }
+    }
+  })();
+  return refreshing;
+}
+let refreshTimer = null;
+function scheduleRefresh(delay = 250) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => refresh().catch(() => {}), delay);
+}
+
+// 'presence' SSE events (heartbeat notes) only move last_seen/lease; coalesce them
+// into one refresh per 30s, counted from the last refresh of any kind.
+let lastRefreshAt = 0;
+let presenceTimer = null;
+function schedulePresenceRefresh() {
+  if (presenceTimer) return;
+  const wait = Math.max(250, 30000 - (Date.now() - lastRefreshAt));
+  presenceTimer = setTimeout(() => {
+    presenceTimer = null;
+    refresh().catch(() => {});
+  }, wait);
+}
+
+// ---------------------------------------------------------------- filtering
+function matchesQuery(t, q) {
+  if (!q) return true;
+  const s = q.toLowerCase().replace(/^#/, "");
+  if (/^\d+$/.test(s) && String(t.id) === s) return true;
+  if (qMatch && qMatch.has(t.id)) return true; // title/description hit, found by the server
+  return [t.title, t.assignee, t.repo, t.lane, t.board].some((x) => x && x.toLowerCase().includes(s));
+}
+function filteredTasks() {
+  if (!data) return [];
+  return data.tasks.filter(
+    (t) =>
+      (!state.lane || t.lane === state.lane) &&
+      (!state.repo || t.repo === state.repo) &&
+      (!state.assignee || t.assignee === state.assignee) &&
+      matchesQuery(t, state.q)
+  );
+}
+function fillChip(id, values, current, allText) {
+  const sel = $("#" + id);
+  const keep = values.includes(current) ? current : "";
+  sel.replaceChildren(el("option", { value: "", text: allText }), ...values.map((v) => el("option", { value: v, text: v })));
+  sel.value = keep;
+  sel.closest(".chip-select").classList.toggle("active", !!keep);
+  return keep;
+}
+function renderFilters() {
+  if (!data) return;
+  const repos = [...new Set(data.tasks.map((t) => t.repo).filter(Boolean))].sort();
+  const people = [...new Set([...data.tasks.map((t) => t.assignee).filter(Boolean), ...presence.keys()])].sort();
+  state.lane = fillChip("f-lane", lanesFor(state.board).sort(), state.lane, "All");
+  state.repo = fillChip("f-repo", repos, state.repo, "All");
+  state.assignee = fillChip("f-assignee", people, state.assignee, "Anyone");
+  $("#f-closed").checked = state.closed;
+  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q);
+
+  const ts = filteredTasks();
+  const open = ts.filter((t) => !CLOSED.has(t.status)).length;
+  const active = ts.filter((t) => LEASED.has(t.status)).length;
+  const live = [...presence.values()].filter((a) => a.level === "ok").length;
+  const sum = $("#summary");
+  sum.replaceChildren(
+    el("span", {}, el("b", { text: open }), " open"),
+    el("span", {}, el("b", { text: active }), " in flight"),
+    el("span", {}, el("b", { text: live }), live === 1 ? " agent live" : " agents live")
+  );
+  if (state.closed && data.closed_truncated) {
+    // /api/board bounds closed tasks (recent + capped); the rest lives in History
+    const shown = data.tasks.filter((t) => CLOSED.has(t.status)).length;
+    const more = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "See History" });
+    more.addEventListener("click", () => switchTab("history"));
+    sum.append(el("span", { class: "closed-note" }, `Showing latest ${shown} closed — `, more));
+  }
+}
+
+// ---------------------------------------------------------------- tabs
+const TABS = [
+  ["needs", "Inbox", "inbox"],
+  ["board", "Board", "board"],
+  ["agents", "Agents", "users"],
+  ["metrics", "Metrics", "chart"],
+  ["history", "History", "rotate"],
+  ["boards", "Boards", "layers"],
+];
+let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
+function renderTabs() {
+  const n = needs ? needs.total : 0;
+  const changed = tabsNeeds !== null && n !== tabsNeeds;
+  if (needs) tabsNeeds = n;
+  // the same tab list feeds the sidebar (desktop) and the bottom bar (phones); CSS shows one of them
+  for (const nav of $$("nav.tabs")) {
+    nav.replaceChildren(
+      ...TABS.map(([key, text, ic]) => {
+        const b = el("button", { class: "tab", role: "tab", type: "button", title: text, "aria-selected": String(state.tab === key) }, icon(ic), el("span", { class: "tab-label", text }));
+        if (key === "needs" && n > 0) {
+          const badge = el("span", { class: "count hot", text: n > 99 ? "99+" : n });
+          b.append(badge);
+          if (changed) flash(badge, "bump", 500);
+        }
+        if (key === "agents" && presence.size) b.append(el("span", { class: "count", text: presence.size }));
+        b.addEventListener("click", () => switchTab(key));
+        return b;
+      })
+    );
+  }
+  document.title = (n > 0 ? `(${n}) ` : "") + "Agent Kanban";
+}
+function switchTab(tab) {
+  if (state.tab === tab) {
+    if (tab === "boards" && state.panel) closeBoardPanel(); // the Boards tab from a details page goes back to the list
+    return;
+  }
+  if (state.panel) closeBoardPanel(false);
+  state.tab = tab;
+  writeURL();
+  if (tab === "agents" && !agentsData) loadAgents().then(render).catch(fail);
+  if (tab === "metrics") loadMetrics().then(render).catch(fail); // fresh on every open; not on SSE changes
+  if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
+  if (tab === "boards") openBoardsManager();
+  closeSide();
+  render();
+}
+async function loadHistory() {
+  const h = state.history;
+  const params = { board: state.board, limit: h.limit, offset: h.offset };
+  for (const k of ["assignee", "lane", "q", "since", "until"]) if (h[k]) params[k] = h[k];
+  historyData = await api("/api/history?" + new URLSearchParams(params));
+}
+function openHistoryForAgent(name) {
+  state.history = { ...defaultHistoryFilters(), assignee: name };
+  historyData = null;
+  state.tab = "history";
+  writeURL();
+  loadHistory().then(render).catch(fail);
+  render();
+}
+
+function render() {
+  renderTabs();
+  $("#subbar").hidden = state.tab !== "board";
+  for (const v of ["needs", "board", "agents", "metrics", "history", "boards"]) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
+  $("#view-board-details").hidden = state.tab !== "boards" || !state.panel;
+  $("#board-info-btn").hidden = state.board === "*";
+  if (state.tab === "board") {
+    renderFilters();
+    renderBoard();
+  } else if (state.tab === "needs") renderNeeds();
+  else if (state.tab === "agents") renderAgents();
+  else if (state.tab === "metrics") renderMetrics();
+  else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
+  else renderHistory();
+}

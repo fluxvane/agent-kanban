@@ -1,0 +1,9 @@
+# Allow-list: the build context is exactly what the wheel build reads.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src/
+**/__pycache__
+**/*.pyc

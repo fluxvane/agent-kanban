@@ -1,0 +1,477 @@
+"""Task creation, MR state, hydration (links, deps, epics in one pipeline) and the task read paths."""
+
+from agent_kanban import core as _k  # test seams, see core/__init__.py
+from agent_kanban.auth import authz
+from agent_kanban.core import boards
+from agent_kanban.core import links as _links
+from agent_kanban.core._base import (
+    LEASE_SECS_DEFAULT,
+    OPEN,
+    STATUSES,
+    _agent_role,
+    _event,
+    _event_stmt,
+    _like_esc,
+    _norm_task_ids,
+    _priority,
+    _stale,
+)
+from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_stmts
+from agent_kanban.core.reaper import _session
+from agent_kanban.core.redact import redact
+from agent_kanban.core.transitions import LEASED, WORKER
+
+
+def add_task(
+    title,
+    description="",
+    lane="worker",
+    repo="",
+    priority=2,
+    created_by="MAIN",
+    assignee="",
+    status="todo",
+    op_id=None,
+    *,
+    board=None,
+    depends_on=None,
+    parent_id=None,
+):
+    if status not in STATUSES:
+        raise ValueError(f"bad status {status}")
+    if status == "paused":
+        raise ValueError("use pause (with until) to pause a task")
+    if status in LEASED and not assignee:
+        raise ValueError(f"status {status} requires an assignee")
+    b = boards.resolve(board)[0]
+    if b == "*":
+        raise ValueError("board '*' is only valid for listing")
+    dep_ids = _norm_task_ids(depends_on)
+    if parent_id is not None:
+        parent_id = _norm_task_ids([parent_id])[0]
+    created_board = authz.ensure_board_access(b, "write")
+    op_id = _scope_op(op_id)
+    ref_filter, ref_args0 = authz.read_filter("board")
+    scope_sql, scope_args = authz.task_scope()
+    ref_filter += scope_sql
+    ref_args = [*ref_args0, *scope_args]
+    with _session(write=True) as c:
+        # Round trip 1: idempotency check, board bootstrap and every reference we must validate.
+        refs = dep_ids + ([parent_id] if parent_id is not None else [])
+        pre = _op_stmts(op_id)
+        curs = c.batch(
+            *pre,
+            boards.ensure_stmt(b),
+            boards.lanes_stmt(b),
+            (f"SELECT id, parent_id FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (refs, *ref_args)),
+        )
+        hit, result = _op_replay(curs, op_id, "add")
+        if hit:
+            return result
+        board_lanes, archived = boards.parse_lanes_state(curs[len(pre) + 1])
+        if archived:
+            raise ValueError(f"board {b!r} is archived: unarchive it before adding tasks")
+        if lane not in board_lanes:
+            raise ValueError(
+                f"lane {lane!r} is not a lane of board {b!r} ({', '.join(board_lanes)}); "
+                f"add it with: agent-kanban board add-lane {b} {lane}"
+            )
+        existing = {r["id"]: r["parent_id"] for r in curs[len(pre) + 2]}
+        missing = [d for d in refs if d not in existing]
+        if missing:
+            raise ValueError(f"task #{missing[0]} not found")
+        if parent_id is not None and existing[parent_id] is not None:
+            raise ValueError("epics cannot nest: the parent task is itself a child")
+        title_clean, title_hit = redact(title)
+        desc_clean, desc_hit = redact(description) if description else (description, False)
+        repo_clean, repo_hit = redact(repo) if repo else (repo, False)
+        t = _k._now()
+        lease_expires_at = lease_secs_val = None
+        if status in LEASED and assignee:
+            lease_secs_val = LEASE_SECS_DEFAULT
+            if _agent_role(assignee) == WORKER:
+                lease_expires_at = t + LEASE_SECS_DEFAULT
+        # Round trip 2: the id (everything else needs it).
+        tid = c.execute(
+            """INSERT INTO tasks(title,description,lane,repo,priority,status,assignee,created_by,
+                           created_at,updated_at,lease_expires_at,lease_secs,board,parent_id,user_id,
+                           assignee_user_id)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (
+                title_clean,
+                desc_clean,
+                lane,
+                repo_clean,
+                _priority(priority),
+                status,
+                assignee,
+                created_by,
+                t,
+                t,
+                lease_expires_at,
+                lease_secs_val,
+                b,
+                parent_id,
+                authz.stamp(),
+                # The holder is the user the server attributes the agent to (2026-10-22); the
+                # agent name alone is ambiguous when two users share one on a board.
+                authz.stamp() if assignee else None,
+            ),
+        ).fetchone()["id"]
+        # Round trip 3: deps, events and the response in one pipeline.
+        stmts = []
+        if dep_ids:
+            stmts.append(
+                (
+                    "INSERT INTO task_deps(task_id, depends_on) SELECT %s, x FROM unnest(%s::bigint[]) AS x "
+                    "ON CONFLICT DO NOTHING",
+                    (tid, dep_ids),
+                )
+            )
+        stmts.append(_event_stmt(tid, created_by, "created", title_clean))
+        if dep_ids:
+            stmts.append(_event_stmt(tid, created_by, "deps", "depends_on=" + ",".join(f"#{d}" for d in dep_ids)))
+        if title_hit or desc_hit or repo_hit:
+            fields = ",".join(f for f, h in (("title", title_hit), ("description", desc_hit), ("repo", repo_hit)) if h)
+            stmts.append(_event_stmt(tid, created_by, "redacted", f"fields={fields}"))
+        curs = c.batch(*stmts, *_task_stmts(tid), last=not op_id)
+        out = _task_from(curs[len(stmts) :])
+        if op_id:
+            c.batch(*_store_op_stmts(op_id, out, "add"), last=True)
+        if created_board:
+            authz.invalidate()
+        return out
+
+
+def _apply_mr_state(links, state_map):
+    """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status}}
+    map (both '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
+    for link in links:
+        if link.get("kind") == "mr":
+            found = (state_map or {}).get(link["ref"], {})
+            link["state"] = found.get("state", "")
+            link["pipeline_status"] = found.get("pipeline_status", "")
+    return links
+
+
+def set_mr_state(c, task_id, ref, state, pipeline_status):
+    """Upsert one MR's synced state; returns True iff it actually changed
+    (new ref, or a different state/pipeline_status than last time) so the
+    caller only logs an event when there's real news. One round trip."""
+    old, _ = c.batch(
+        ("SELECT state, pipeline_status FROM mr_state WHERE task_id=%s AND ref=%s", (task_id, ref)),
+        (
+            """INSERT INTO mr_state(task_id, ref, state, pipeline_status, checked_at) VALUES(%s,%s,%s,%s,%s)
+                 ON CONFLICT(task_id, ref) DO UPDATE SET state=excluded.state,
+                   pipeline_status=excluded.pipeline_status, checked_at=excluded.checked_at""",
+            (task_id, ref, state or "", pipeline_status or "", _k._now()),
+        ),
+    )
+    row = old.fetchone()
+    return row is None or row["state"] != state or row["pipeline_status"] != pipeline_status
+
+
+def sync_mr_state(task_id, ref, state, pipeline_status):
+    """Public wrapper for `agent-kanban mr-sync`: upsert one MR's state and, if
+    it actually changed, record a `mr_state` event (agent SYSTEM). Returns
+    True iff it changed. SYSTEM only (mr-sync, webhooks)."""
+    authz.require_system("sync_mr_state")
+    with _session(write=True) as c:
+        changed = set_mr_state(c, int(task_id), ref, state, pipeline_status)
+        if changed:
+            _event(
+                c, int(task_id), "SYSTEM", "mr_state", f"{ref}: state={state or '-'} pipeline={pipeline_status or '-'}"
+            )
+        return changed
+
+
+def _hydrate_stmts(ids):
+    """The five statements that enrich a set of task rows (dependencies in both directions,
+    unfinished dependencies, children, synced MR state). They depend only on the ids, so
+    they run as one pipeline. Parse the cursors with _Hydration."""
+    ids = [int(i) for i in ids]
+    kid_filter, kid_args0 = authz.read_filter("board")  # an epic never shows children from boards you cannot read
+    scope_sql, scope_args = authz.task_scope()
+    kid_filter += scope_sql
+    kid_args = [*kid_args0, *scope_args]
+    return [
+        (
+            "SELECT task_id, depends_on FROM task_deps WHERE task_id = ANY(%s::bigint[]) ORDER BY task_id, depends_on",
+            (ids,),
+        ),
+        (
+            "SELECT task_id, depends_on FROM task_deps WHERE depends_on = ANY(%s::bigint[]) ORDER BY depends_on, task_id",
+            (ids,),
+        ),
+        (
+            "SELECT d.task_id, d.depends_on FROM task_deps d JOIN tasks t ON t.id=d.depends_on "
+            "WHERE d.task_id = ANY(%s::bigint[]) AND t.status != 'done' ORDER BY d.task_id, d.depends_on",
+            (ids,),
+        ),
+        (
+            f"SELECT id, title, status, parent_id FROM tasks WHERE parent_id = ANY(%s::bigint[]){kid_filter} ORDER BY id",
+            (ids, *kid_args),
+        ),
+        ("SELECT task_id, ref, state, pipeline_status FROM mr_state WHERE task_id = ANY(%s::bigint[])", (ids,)),
+    ]
+
+
+HYDRATE_STMTS = 5
+
+
+class _Hydration:
+    """Parsed results of _hydrate_stmts(ids): fills task dicts with links (+MR state), stale,
+    dependency and epic fields without a query per row."""
+
+    def __init__(self, curs, ids):
+        ids = [int(i) for i in ids]
+        self.deps = {i: ([], [], []) for i in ids}  # depends_on, blocking, blocked_by
+        for r in curs[0]:
+            self.deps[r["task_id"]][0].append(r["depends_on"])
+        for r in curs[1]:
+            self.deps[r["depends_on"]][1].append(r["task_id"])
+        for r in curs[2]:
+            self.deps[r["task_id"]][2].append(r["depends_on"])
+        self.kids = {i: [] for i in ids}
+        for r in curs[3]:
+            self.kids[r["parent_id"]].append({"id": r["id"], "title": r["title"], "status": r["status"]})
+        self.mr = {}
+        for r in curs[4]:
+            self.mr.setdefault(r["task_id"], {})[r["ref"]] = {
+                "state": r["state"],
+                "pipeline_status": r["pipeline_status"],
+            }
+
+    def apply(self, d, *, deps=True, children=False):
+        d["links"] = _apply_mr_state(_links.merged(d), self.mr.get(d["id"]))
+        d["mrs"] = _links.mrs_csv(d["links"])
+        d["stale"] = _stale(d)
+        if deps:
+            d["depends_on"], d["blocking"], d["blocked_by"] = self.deps[d["id"]]
+            kids = self.kids[d["id"]]
+            if children:
+                d["children"] = kids
+            d["progress"] = _progress(kids)
+        return d
+
+
+def _task_stmts(task_id, events_limit=30, *, guard=False):
+    """The statements behind get_task (task row, hydration, recent events): all keyed by the
+    id, so one round trip. Parse the cursors with _task_from. guard=True restricts the row to
+    boards the caller can read (the write paths already passed their own gate)."""
+    tid = int(task_id)
+    # clamp so a bad value can't dump every event
+    limit = max(1, min(int(events_limit), 1000))
+    row_filter, row_args0 = authz.read_filter("board") if guard else ("", [])
+    if guard:
+        scope_sql, scope_args = authz.task_scope()
+        row_filter += scope_sql
+        row_args = [*row_args0, *scope_args]
+    else:
+        row_args = []
+    return [
+        (f"SELECT * FROM tasks WHERE id=%s{row_filter}", (tid, *row_args)),
+        *_hydrate_stmts([tid]),
+        ("SELECT agent,kind,message,ts FROM events WHERE task_id=%s ORDER BY id DESC LIMIT %s", (tid, limit)),
+    ]
+
+
+TASK_STMTS = 2 + HYDRATE_STMTS
+
+
+def _task_from(curs):
+    row = curs[0].fetchone()
+    if not row:
+        return None
+    t = dict(row)
+    _Hydration(curs[1 : 1 + HYDRATE_STMTS], [t["id"]]).apply(t, children=True)
+    t["events"] = [dict(e) for e in curs[1 + HYDRATE_STMTS]]
+    return t
+
+
+def _get_task(c, task_id, events_limit=30, *, last=False):
+    return _task_from(c.batch(*_task_stmts(task_id, events_limit, guard=True), last=last))
+
+
+def _progress(children):
+    """Epic progress: 'done' children count done; 'cancelled' count toward
+    total but not done."""
+    if not children:
+        return None
+    return {"done": sum(1 for ch in children if ch["status"] == "done"), "total": len(children)}
+
+
+def task_board(task_id):
+    """Board of a task, live or archived, or None. Not an ACL check: callers apply authz to the result."""
+    with _session(write=False) as c:
+        row = c.execute(
+            "SELECT board FROM tasks WHERE id=%s UNION ALL SELECT board FROM task_archive WHERE task_id=%s LIMIT 1",
+            (int(task_id), int(task_id)),
+            last=True,
+        ).fetchone()
+        return row["board"] if row else None
+
+
+def get_task(task_id, events_limit=30):
+    with _session(write=False) as c:
+        return _get_task(c, task_id, events_limit, last=True)
+
+
+def compact(task):
+    """Narrow view for CLI/MCP callers that don't need full event history:
+    id/status/lane/title/stale plus assignee/mrs (when set) and the single most recent
+    event.
+    `task` is the dict shape returned by get_task/add_task/claim/update (with an
+    `events` list ordered newest-first); None passes through unchanged.
+
+    A `redacted` marker event (see redact()) is always the newest event right
+    after the action it scrubbed, so it's skipped here: surfacing it as
+    last_event would hide the actual status/note/mr/etc. that just happened."""
+    if task is None:
+        return None
+    events = task.get("events") or []
+    last = next((e for e in events if e.get("kind") != "redacted"), events[0] if events else None)
+    out = {
+        "id": task["id"],
+        "status": task["status"],
+        "lane": task["lane"],
+        "title": task["title"],
+        "stale": task.get("stale", False),
+    }
+    # Empty fields cost tokens in every response; only the full shape keeps them.
+    for f in ("assignee", "mrs"):
+        if task.get(f):
+            out[f] = task[f]
+    if last:
+        out["last_event"] = last
+    if task.get("overlap_warning"):
+        out["overlap_warning"] = task["overlap_warning"]
+    return out
+
+
+def compact_list_item(task):
+    """Narrow view of one row from list_tasks() for kanban_list/CLI `list
+    --json`: id/status/priority/lane/title/updated_at plus assignee/mrs/repo when
+    non-empty — enough to triage without every description/report/links/lease field.
+    Two keys appear only when they carry information (plain tasks pay nothing):
+    `blocked_by` (ids of unfinished dependencies) and `progress` ([done, total]
+    for an epic with children), so a caller sees "blocked" / "epic" without
+    a kanban_get per task."""
+    out = {
+        "id": task["id"],
+        "status": task["status"],
+        "priority": task["priority"],
+        "lane": task["lane"],
+        "assignee": task["assignee"],
+        "title": task["title"],
+        "mrs": task["mrs"],
+        "repo": task["repo"],
+        "updated_at": task["updated_at"],
+    }
+    # Empty fields cost tokens on every row; they stay only in the full shape.
+    for f in ("assignee", "mrs", "repo"):
+        if not task.get(f):
+            del out[f]
+    if task.get("blocked_by"):
+        out["blocked_by"] = task["blocked_by"]
+    if task.get("progress"):
+        out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
+    return out
+
+
+# Every key a compact list item can carry, in wire order, with the cell a table row gets when the row
+# lacks it. Empty assignee/mrs/repo are dropped from JSON items, so a table column exists only when
+# some returned row carries a value.
+_COMPACT_ORDER = [
+    "id",
+    "status",
+    "priority",
+    "lane",
+    "assignee",
+    "title",
+    "mrs",
+    "repo",
+    "updated_at",
+    "blocked_by",
+    "progress",
+]
+_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocked_by": [], "progress": None}
+
+
+def list_table(items, full=False):
+    """{"columns":[...],"rows":[[...]]}: list items without repeating every key per row.
+    Compact items share the base columns in their canonical order; an optional column
+    (assignee, mrs, repo, blocked_by, progress) is added only when some row has it, so
+    tables without them cost nothing extra. Full items already share one key set.
+    Timestamps are left as they are."""
+    if full:
+        cols = list(items[0]) if items else []
+    else:
+        cols = [c for c in _COMPACT_ORDER if c not in _TABLE_OPTIONAL or any(c in t for t in items)]
+    return {"columns": cols, "rows": [[t[c] if c in t else _TABLE_OPTIONAL[c] for c in cols] for t in items]}
+
+
+def last_event_id():
+    """Highest events.id (0 when empty): the cursor for list_tasks(since=...). Global on purpose: a bare
+    counter reveals no content, and list_tasks(since=...) only returns tasks the caller can read."""
+    authz.effective()
+    with _session(write=False) as c:
+        return c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM events", last=True).fetchone()["n"]
+
+
+def _task_filter(b, lane, assignee, q):
+    """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q filters.
+    q matches case-insensitively (ILIKE). Scope first (per-user data
+    scope, SYSTEM unfiltered), then the plain board filters."""
+    rf, ra = authz.read_filter("board")
+    ss, sa = authz.task_scope()
+    sql, a = rf + ss, [*ra, *sa]
+    if b != "*":
+        sql += " AND board=%s"
+        a.append(b)
+    if lane:
+        sql += " AND lane=%s"
+        a.append(lane)
+    if assignee:
+        sql += " AND assignee=%s"
+        a.append(assignee)
+    if q:
+        sql += " AND (title ILIKE %s ESCAPE '\\' OR description ILIKE %s ESCAPE '\\')"
+        a += [f"%{_like_esc(q)}%", f"%{_like_esc(q)}%"]
+    return sql, a
+
+
+def _hydrate(c, rows):
+    """Add links (+MR state), stale, dependency and epic-progress fields to task dicts in place.
+    Last statement of a session: it commits."""
+    if not rows:
+        c.commit()
+        return
+    ids = [d["id"] for d in rows]
+    hyd = _Hydration(c.batch(*_hydrate_stmts(ids), last=True), ids)
+    for d in rows:
+        hyd.apply(d)
+
+
+def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None):
+    """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
+    (last_event_id) *before* calling, so a change landing in between is seen again, never lost."""
+    with _session(write=False) as c:
+        b = boards.resolve(board)[0]
+        sql, a = "SELECT * FROM tasks WHERE true", []
+        if status:
+            sql += " AND status=%s"
+            a.append(status)
+        elif not include_closed:
+            sql += " AND status = ANY(%s::text[])"
+            a.append(list(OPEN))
+        fsql, fa = _task_filter(b, lane, assignee, q)
+        sql += fsql
+        a += fa
+        if since is not None:
+            sql += " AND id IN (SELECT task_id FROM events WHERE id > %s)"
+            a.append(int(since))
+        sql += " ORDER BY priority, id"
+        rows = [dict(r) for r in c.execute(sql, a)]
+        _hydrate(c, rows)
+        return rows

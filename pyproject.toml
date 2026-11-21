@@ -1,0 +1,54 @@
+[project]
+name = "agent-kanban"
+version = "0.3.0rc2"
+description = "Local task board for multi-agent AI work: atomic claims, leases, heartbeats, MCP + CLI + web."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Fluxvane" }]
+keywords = ["ai-agents", "kanban", "mcp", "task-queue", "claude-code", "postgresql"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Hosted server: Postgres driver, optional Sentry, Jira token encryption. Client modules (CLI hooks,
+# plugin, MCP proxy) stay stdlib-only and import these lazily.
+server = ["psycopg[binary,pool]>=3.2", "sentry-sdk>=2.19", "cryptography>=43"]
+
+[project.urls]
+Homepage = "https://github.com/fluxvane/agent-kanban"
+Issues = "https://github.com/fluxvane/agent-kanban/issues"
+Changelog = "https://github.com/fluxvane/agent-kanban/blob/main/CHANGELOG.md"
+Security = "https://github.com/fluxvane/agent-kanban/security/policy"
+
+[project.scripts]
+agent-kanban = "agent_kanban.client.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_kanban"]
+
+[dependency-groups]
+dev = ["ruff"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

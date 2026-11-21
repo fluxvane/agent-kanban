@@ -1,0 +1,87 @@
+name: Image
+
+# Builds the server image and pushes it to ghcr.io.
+#   push to main -> ghcr.io/<owner>/agent-kanban:dev and :sha-<short>
+#   push of tag v*  -> ghcr.io/<owner>/agent-kanban:<tag>
+# Runs only in the upstream repository and never on pull requests.
+on:
+  push:
+    branches: [main]
+    # Docs-only pushes do not rebuild the image.
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+    tags: ["v*"]
+
+# Never cancel: every main commit keeps its own :sha-<short> image.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/fluxvane/agent-kanban
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    if: github.repository == 'fluxvane/agent-kanban'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute tags
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          short="${SHA::7}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            tags="${IMAGE}:${REF_NAME}"
+            version="$REF_NAME"
+          else
+            tags="${IMAGE}:dev ${IMAGE}:sha-${short}"
+            version="dev-${short}"
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          REVISION: ${{ github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          args=()
+          for t in $TAGS; do args+=(--tag "$t"); done
+          docker build "${args[@]}" \
+            --build-arg "VERSION=${VERSION}" \
+            --build-arg "REVISION=${REVISION}" \
+            --build-arg "SOURCE=${SOURCE}" \
+            .
+
+      - name: Smoke test
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          first="${TAGS%% *}"
+          docker run --rm --read-only --user 10001:10001 "$first" --version
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Push
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for t in $TAGS; do docker push "$t"; done

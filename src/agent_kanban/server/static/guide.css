@@ -1,0 +1,81 @@
+/* /guide: the public setup page. Same tokens as app.css, light by default, dark from the OS. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f1f1f4;
+  --border: #e3e3e8;
+  --text: #16161b;
+  --text-2: #55555f;
+  --accent: #5b5bd6;
+  --accent-soft: #ededfc;
+  --accent-text: #4a4ab8;
+  --code-bg: #f4f4f7;
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0d10;
+    --surface: #16161b;
+    --surface-2: #1c1c22;
+    --border: #26262d;
+    --text: #ececf1;
+    --text-2: #a3a3ae;
+    --accent: #7b7bf0;
+    --accent-soft: #23234a;
+    --accent-text: #a9a9fa;
+    --code-bg: #1c1c22;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--font); }
+a { color: var(--accent-text); }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.guide { max-width: 860px; margin: 0 auto; padding: 24px 16px 56px; }
+.g-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
+.g-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); text-decoration: none; }
+.g-logo { width: 22px; height: 22px; border-radius: 6px; background: url("favicon.svg") center / contain no-repeat; }
+.g-version { color: var(--text-2); font-size: 13px; font-family: var(--mono); }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+.g-lead { color: var(--text-2); margin: 0 0 32px; font-size: 16px; }
+.g-lead .origin { color: var(--text); font-family: var(--mono); font-size: 0.92em; }
+section { margin: 0 0 36px; }
+h2 { display: flex; align-items: center; gap: 10px; font-size: 20px; margin: 0 0 12px; }
+.g-step { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; }
+h3 { font-size: 16px; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.g-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent-text); background: var(--accent-soft); padding: 2px 8px; border-radius: 99px; }
+.g-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 0 0 14px; }
+.g-rec { border-color: var(--accent); }
+.g-note { color: var(--text-2); font-size: 13.5px; }
+pre { position: relative; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; padding-right: 76px; overflow-x: auto; margin: 10px 0; }
+pre code { background: none; padding: 0; font-size: 13px; line-height: 1.55; white-space: pre; }
+.g-copy { position: absolute; top: 8px; right: 8px; font: 600 12px var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+.g-copy:hover { border-color: var(--accent); }
+ol, ul { padding-left: 22px; }
+li { margin: 4px 0; }
+.g-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 14px; }
+.g-table th, .g-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.g-table th { background: var(--surface-2); font-weight: 600; }
+.g-table tr:last-child td { border-bottom: 0; }
+.g-foot { color: var(--text-2); font-size: 13px; border-top: 1px solid var(--border); padding-top: 16px; }
+@media (max-width: 600px) {
+  h1 { font-size: 24px; }
+  .g-table th:first-child, .g-table td:first-child { width: 40%; }
+}
+.g-table { table-layout: fixed; }
+.g-table td, .g-note, li, .g-lead { overflow-wrap: anywhere; }
+/* /oauth/consent */
+.c-wrap { max-width: 560px; }
+.c-card h1 { font-size: 24px; }
+.c-client { color: var(--accent-text); overflow-wrap: anywhere; }
+.c-roles { border: 0; padding: 0; margin: 0 0 16px; }
+.c-roles legend { font-weight: 600; margin-bottom: 6px; }
+.c-role { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.c-role input { margin-top: 5px; }
+.c-actions { display: flex; justify-content: flex-end; gap: 10px; margin: 8px 0 12px; }
+.c-btn { font: 600 14px var(--font); padding: 8px 18px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.c-btn:disabled { opacity: 0.6; cursor: default; }
+.c-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.c-error { color: #c4314b; margin: 0 0 8px; }

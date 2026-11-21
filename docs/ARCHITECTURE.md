@@ -1,0 +1,111 @@
+# Architecture: code map
+
+Short on purpose: use it to find the file you need, then read the module docstring. Rules for agents live in
+`AGENTS.md`. Running the server is covered in `docs/OPERATIONS.md`.
+
+## Packages (`src/agent_kanban/`)
+
+| Package | What lives there |
+| --- | --- |
+| `config.py`, `__init__.py` | Settings (env > `config.toml` > default), `__version__` |
+| `core/` | Task logic. `from agent_kanban import core as k` is the public surface |
+| `storage/` | Postgres pool, sessions and migrations, frozen `schema.sql`, GC, S3 bucket |
+| `auth/` | Principals and board ACL (`authz`), sessions, API tokens, OIDC login, the OAuth 2.1 server for MCP/CLI (`oauth`), the bearer brute-force damper, AES-GCM key ring for secrets at rest (`secretbox`) |
+| `server/` | Hosted HTTP server: handler and dispatch (`app`), runtime, `/api/rpc`, `/mcp`, static UI |
+| `client/` | Runs on the agent's machine: CLI, stdio MCP server, remote client, hooks, worktree binding, service, doctor |
+| `integrations/` | GitLab MR sync, merge poller, GitHub/GitLab webhooks, notifications, Jira (`jira` Atlassian OAuth + REST client, `jira_accounts` encrypted per-user tokens with locked refresh, `jira_sync` push job) |
+
+Everything a client runs is stdlib-only. psycopg, sentry-sdk and cryptography come from the `[server]` extra and
+are imported lazily (`storage/db.py`, `server/sentry_init.py`, `auth/secretbox.py`).
+
+## core/
+
+| Module | Contents |
+| --- | --- |
+| `__init__.py` | Re-exports every public and test-used name; holds no logic |
+| `_base.py` | `STATUSES`, `OPEN`, lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
+| `reaper.py` | `_session()` (every core call: throttled lazy reap, then one pooled transaction), `reap()`, `conn()` |
+| `ops.py` | `op_id` idempotency (scoped per user, advisory lock, replay from `ops`) |
+| `tasks.py` | `add_task`, hydration (links, deps, epics, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
+| `claims.py` | `claim` (WIP limits, deps, path-overlap warning), `update`, `pause` |
+| `presence.py` | `heartbeat`, `add_event`, `agents`, presence upserts |
+| `views.py` | `board_view`, `needs_me`, `context` |
+| `transitions.py` | State machine and role rules (`check_update`, `role_of`) |
+| `boards.py` | Board resolution (arg > env > `.agent-kanban.toml` > git repo > `default`) and board admin |
+| `links.py`, `pathglobs.py`, `redact.py` | Task links, glob overlap heuristic, secret redaction |
+| `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
+| `jira.py` | Board ↔ Jira project mapping (`jira_board*`, `jira_projects`, `jira_statuses`), `jira_import`, `jira_retry` |
+| `jira_outbox.py` | Statements that queue a Jira push when an anchor task enters a mapped status; they ride `update()`'s round trips |
+
+**Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
+Submodules therefore call them as `_k.<name>(...)` (`from agent_kanban import core as _k`), never as imported
+names. Keep that pattern when you add a caller.
+
+**Round trips are the budget.** `storage.db.Session.batch()` sends several statements in one pipeline. A claim
+is 2 round trips, an update 2, a heartbeat 1, a `get_task` 1. Build statements first and batch them.
+
+**Authorization choke point:** every core entry calls `authz` (`effective`, `require`, `read_filter`,
+`check_task`). A hidden board or task answers exactly like a missing one.
+
+## server/
+
+| Module | Contents |
+| --- | --- |
+| `app.py` | Settings, `ROUTE_AUTH` (every route's auth class), `route_class`, the handler `H` (HTTP/1.1 plumbing, desync guard, `_get`/`_write` dispatch), `KanbanServer`, `make_server`, `main` |
+| `routes/board.py` | Mixin: board data API (`/api/board`, `/api/task/*`, needs-me, metrics, history, members), board management (`/api/boards[/<name>[/rename\|archive]]`, logic in `core/boards.py`) and UI writes |
+| `routes/attachments.py` | Mixin: `/api/s3/*`, `/api/s3-list`, `/api/s3-upload` |
+| `routes/stream.py` | Mixin: `/api/stream` SSE and the stream caps |
+| `routes/auth.py`, `routes/tokens.py` | `/auth/*` login flow and invites; `/api/tokens`, `/api/oauth/grants` (connected apps) |
+| `routes/oauth.py` | OAuth 2.1 for MCP clients and `agent-kanban login`: `/.well-known/*`, `/oauth/{register,authorize,consent,token,revoke}` (logic in `auth/oauth.py`) |
+| `routes/jira.py` | Jira (404 while off): `/api/jira/{connect,account,projects}`, `/auth/jira/callback`, `/api/boards/<b>/jira[/statuses,/import]`, `/api/tasks/<id>/jira/push` |
+| `net.py` | Public URL, trusted proxies, client IP, Host/Origin allowlist |
+| `caching.py` | gzip negotiation, ETag from one whole-DB change token |
+| `rpc.py` | `POST /api/rpc`: allowlisted core calls for remote clients |
+| `mcp_http.py` | `POST /mcp` (Streamable HTTP, JSON mode); tool definitions come from `client/mcp_server.py` |
+| `runtime.py` | JSON logs, LISTEN/NOTIFY hub, leader election and leader-only jobs, readiness |
+| `static/` | Web UI, see below |
+
+New route: add it to `ROUTE_AUTH` (`tests/test_authz_web.py` fails on a route without a class). Then handle it in a `routes/`
+mixin, or a module called from `app.EXTRA_GET` / `EXTRA_WRITE`.
+
+## How calls reach core
+
+- **Local:** CLI, stdio MCP server and hooks call `core` directly against `KANBAN_DATABASE_URL`.
+- **Remote** (`KANBAN_URL` or `[remote] url` set; `agent-kanban login` signs in through the browser with
+  `client/oauth_login.py`, and `remote.OAuthSession` refreshes the token): `client/remote.py` sends the same calls to `POST /api/rpc`
+  with a bearer token. MCP clients can also use `POST /mcp` directly.
+- **Web UI:** `server/app.py` and its `routes/` call `core` as the signed-in principal (or SYSTEM when auth is
+  off).
+
+## Web UI (`server/static/`)
+
+Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them in this order:
+
+1. `md.js`, `auth.js`
+2. `app-base.js` (helpers, `api`, formatting, modal)
+3. `app-state.js`
+4. the views: `app-board.js`, `app-needs.js`, `app-agents.js`, `app-metrics.js`, `app-history.js`
+5. `app-drawer.js`
+6. `app.js` (keyboard shortcuts, live updates, init)
+7. `tokens.js`
+8. `jira.js` (user-menu Jira connection, board Jira modal; adds nothing while the server has Jira off)
+
+They share one global scope. Top-level code may only call what an earlier file defines. Text reaches the DOM
+through `textContent` (`el()`), never `innerHTML`. `/static/` serves only flat names (`[a-z0-9_-]+.(js|css|svg)`).
+`guide.html` (`/guide`) is the public setup page.
+
+**Shell.** `index.html` is a sidebar (`#side`: the view tabs, Guide, status, theme, account) next
+to a main column (top bar with the board switcher, search and New task; the views). `renderTabs()` fills every
+`nav.tabs`: the sidebar one and `#tabs-m`, the bottom bar phones use (≤ 860 px, where the sidebar is a drawer).
+Scripts find elements by id, so moving an element inside the shell needs no JS change.
+
+## Database
+
+`storage/schema.sql` is the frozen v10 base; later changes are ordered entries in `storage/db.py` `MIGRATIONS`.
+Tests run against local Postgres (`KANBAN_TEST_DATABASE_URL`), one schema per test (`tests/helpers.py`).
+
+## Tests
+
+`unittest`, one file per area (`tests/test_<area>.py`). `tests/test_compat_*.py` are the compatibility contract
+and must not be edited. Helpers: `TempDBTestCase` (fresh schema, `fake_clock()`), `WebServer` (port 0),
+`AuthzCase` (users, boards, tokens). `tests/js/` runs under node when it is installed.

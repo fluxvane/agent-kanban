@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Minimal MCP server (stdio, JSON-RPC 2.0, newline-delimited) over kanban_core. Stdlib only.
+
+Stdout carries JSON-RPC only. The startup board/db line goes to stderr.
+"""
+
+import json
+import sys
+
+from agent_kanban import __version__
+from agent_kanban import core as k
+from agent_kanban.core import boards
+from agent_kanban.server import rpc
+from agent_kanban.storage import db as _db
+
+SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
+
+S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
+STR, INT = {"type": "string"}, {"type": "integer"}
+STATUS = {"type": "string", "enum": k.STATUSES}
+
+BOARD, BOARD_SOURCE = None, None  # resolved in main()
+
+
+def _context(board=None):
+    ctx = k.context(board or BOARD)
+    # The fallback BOARD was resolved at startup (env/config/git), not passed as an arg,
+    # so context() reporting "arg" for it is wrong — restore its real source. An explicit
+    # board arg is genuinely "arg"; leave its source alone. A /mcp request has no BOARD.
+    if BOARD_SOURCE and not board:
+        ctx["board_source"] = BOARD_SOURCE
+    return ctx
+
+
+def _flag(a, name):
+    """Coerce a boolean-ish MCP argument. Some client stacks stringify booleans
+    (e.g. "false"), which bare truthiness would treat as True."""
+    v = a.get(name)
+    if isinstance(v, str):
+        return v.strip().lower() not in ("", "0", "false", "no")
+    return bool(v)
+
+
+def _shaped(a, t):
+    """Full task by default is opt-in (full=true); everything else compact."""
+    return t if _flag(a, "full") else k.compact(t)
+
+
+FORMATS = ["json", "table"]
+
+
+def _table(items, full):
+    """k.list_table() over items with timestamps rounded: row cells have no key for tool_text()
+    to recognise them by."""
+    return k.list_table(_whole_seconds(items), full)
+
+
+def _cursor(v):
+    """Validate the optional `since` event-id cursor (None = not given)."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or (isinstance(v, str) and not v.strip().isdigit()):
+        raise ValueError("since must be a non-negative integer event id")
+    v = int(v)
+    if v < 0:
+        raise ValueError("since must be a non-negative integer event id")
+    return v
+
+
+def _list(a):
+    fmt = a.get("format") or "json"
+    if fmt not in FORMATS:
+        raise ValueError(f"format must be one of {', '.join(FORMATS)}")
+    since = _cursor(a.get("since"))
+    cursor = k.last_event_id() if since is not None else None  # before the query: at-least-once
+    full = _flag(a, "full")
+    tasks = k.list_tasks(
+        a.get("status"),
+        a.get("lane"),
+        a.get("assignee"),
+        a.get("include_closed", False),
+        board=a.get("board") or BOARD,
+        since=since,
+    )
+    items = tasks if full else [k.compact_list_item(t) for t in tasks]
+    out = _table(items, full) if fmt == "table" else items
+    return out if since is None else {"cursor": cursor, "tasks": out}
+
+
+TOOLS = {
+    "kanban_list": (
+        "List tasks (open unless include_closed; board '*' = all). Compact; full=true for all fields. "
+        "format=table: {columns,rows}. since=<event id>: {cursor,tasks} changed since.",
+        S(
+            lane=STR,
+            status=STATUS,
+            assignee=STR,
+            board=STR,
+            include_closed={"type": "boolean"},
+            full={"type": "boolean"},
+            format={"type": "string", "enum": FORMATS},
+            since=INT,
+        ),
+        lambda a: _list(a),
+    ),
+    "kanban_get": (
+        "One task plus recent events (events_limit, default 30); compact=true: summary only.",
+        {**S(id=INT, events_limit=INT, compact={"type": "boolean"}), "required": ["id"]},
+        lambda a: (
+            k.compact(k.get_task(a["id"], a.get("events_limit", 30)))
+            if _flag(a, "compact")
+            else k.get_task(a["id"], a.get("events_limit", 30))
+        ),
+    ),
+    "kanban_add": (
+        "Create a task on the resolved board (lane must exist there).",
+        {
+            **S(
+                title=STR,
+                description=STR,
+                lane=STR,
+                repo=STR,
+                priority=INT,
+                created_by=STR,
+                assignee=STR,
+                board=STR,
+                depends_on={"type": "array", "items": INT},
+                parent_id=INT,
+                op_id=STR,
+                full={"type": "boolean"},
+            ),
+            "required": ["title"],
+        },
+        lambda a: _shaped(
+            a,
+            k.add_task(
+                a["title"],
+                a.get("description", ""),
+                a.get("lane", "worker"),
+                a.get("repo", ""),
+                a.get("priority", 2),
+                a.get("created_by", "MAIN"),
+                a.get("assignee", ""),
+                op_id=a.get("op_id"),
+                board=a.get("board") or BOARD,
+                depends_on=a.get("depends_on"),
+                parent_id=a.get("parent_id"),
+            ),
+        ),
+    ),
+    "kanban_claim": (
+        "Claim task id (any board) or the next todo in lane; null if none. lease_secs overrides the "
+        "lease; force=true steals a lapsed-lease task. repo+paths (globs) declare files touched "
+        "(overlap -> overlap_warning). op_id = safe retry.",
+        {
+            **S(
+                agent=STR,
+                id=INT,
+                lane=STR,
+                lease_secs=INT,
+                board=STR,
+                op_id=STR,
+                full={"type": "boolean"},
+                force={"type": "boolean"},
+                repo=STR,
+                paths={"type": "array", "items": STR},
+            ),
+            "required": ["agent"],
+        },
+        lambda a: _shaped(
+            a,
+            k.claim(
+                a["agent"],
+                a.get("id"),
+                a.get("lane"),
+                a.get("lease_secs"),
+                a.get("op_id"),
+                board=a.get("board") or BOARD,
+                force=_flag(a, "force"),
+                repo=a.get("repo"),
+                paths=a.get("paths"),
+            ),
+        ),
+    ),
+    "kanban_update": (
+        "Update status/note/mr/link/report; lane (orchestrator/owner only). Assignee updates extend "
+        "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
+        "unless force=true + note. op_id = safe retry.",
+        {
+            **S(
+                id=INT,
+                agent=STR,
+                status=STATUS,
+                note=STR,
+                mr=STR,
+                link=STR,
+                report=STR,
+                assignee=STR,
+                lane=STR,
+                op_id=STR,
+                full={"type": "boolean"},
+                force={"type": "boolean"},
+                repo=STR,
+                paths={"type": "array", "items": STR},
+            ),
+            "required": ["id", "agent"],
+        },
+        lambda a: _shaped(
+            a,
+            k.update(
+                a["id"],
+                a["agent"],
+                a.get("status"),
+                a.get("note"),
+                a.get("mr"),
+                a.get("report"),
+                a.get("assignee"),
+                op_id=a.get("op_id"),
+                link=a.get("link"),
+                lane=a.get("lane"),
+                force=_flag(a, "force"),
+                repo=a.get("repo"),
+                paths=a.get("paths"),
+            ),
+        ),
+    ),
+    "kanban_pause": (
+        "Pause your claimed/in_progress task (429/quota). until: 'HH:MM', ISO datetime or '+30m' "
+        "(<=7 days); returns to todo with resume_hint=you.",
+        {**S(id=INT, agent=STR, until=STR, note=STR, op_id=STR), "required": ["id", "agent", "until"]},
+        lambda a: k.pause(a["id"], a["agent"], a["until"], a.get("note"), op_id=a.get("op_id")),
+    ),
+    "kanban_heartbeat": (
+        "Alive ping (<=10 min apart); extends your lease on task_id.",
+        {**S(agent=STR, task_id=INT, note=STR), "required": ["agent"]},
+        lambda a: k.heartbeat(a["agent"], a.get("task_id"), a.get("note")),
+    ),
+    "kanban_agents": (
+        "Agents and stale flag ('*' = all boards); hides those idle >24h with no open task unless all=true.",
+        S(board=STR, all={"type": "boolean"}, full={"type": "boolean"}),
+        lambda a: [
+            (a_ if _flag(a, "full") else k.compact_agent(a_))
+            for a_ in k.agents(board=a.get("board") or BOARD)
+            if _flag(a, "all") or _flag(a, "full") or not k.agent_is_idle(a_)
+        ],
+    ),
+    "kanban_context": (
+        "Server version, resolved board, lanes, roles, event_cursor (first `since` for kanban_list).",
+        S(board=STR),
+        lambda a: _context(a.get("board")),
+    ),
+}
+
+
+# Authorization class of every tool (see authz): the board-level check lives in core, under the principal the
+# caller runs as (`with authz.use(p):`; the MCP HTTP entry point sets it per request, stdio has none and is
+# denied under KANBAN_AUTH=required). "any" = any authenticated principal. tests/test_authz_routes.py fails
+# when a tool is added without an entry here.
+TOOL_AUTH = {
+    "kanban_list": "read",
+    "kanban_get": "read",
+    "kanban_add": "write",
+    "kanban_claim": "write",
+    "kanban_update": "write",
+    "kanban_pause": "write",
+    "kanban_heartbeat": "write",
+    "kanban_agents": "read",
+    "kanban_context": "any",
+}
+
+
+# Keys that hold epoch seconds (REAL in the DB). MCP callers get whole seconds; the DB, CLI and web
+# API keep the float. Only these keys are rounded, never other numbers.
+TS_KEYS = frozenset(
+    {"ts", "created_at", "updated_at", "last_seen", "lease_expires_at", "paused_until", "reaped_at", "checked_at"}
+)
+
+
+def _whole_seconds(x):
+    if isinstance(x, dict):
+        return {k_: int(v) if k_ in TS_KEYS and type(v) is float else _whole_seconds(v) for k_, v in x.items()}
+    if isinstance(x, list):
+        return [_whole_seconds(v) for v in x]
+    return x
+
+
+def tool_text(out):
+    """Tool result text: minified JSON with integer-second timestamps (token-cheap for agents)."""
+    return dumps(_whole_seconds(out))
+
+
+def dumps(x):
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def message(id_, result=None, error=None):
+    msg = {"jsonrpc": "2.0", "id": id_}
+    msg["error" if error else "result"] = error or result
+    return msg
+
+
+def reply(id_, result=None, error=None):
+    sys.stdout.write(dumps(message(id_, result, error)) + "\n")
+    sys.stdout.flush()
+
+
+def handle(req):
+    """Answer one stdio message on stdout."""
+    return dispatch(req, lambda *a, **kw: reply(*a, **kw))
+
+
+def dispatch(req, reply):
+    """Run one JSON-RPC message; `reply(id, result=None, error=None)` receives the single answer. The
+    stdio loop prints it, the HTTP endpoint (mcp_http) returns it as the response body."""
+    m, id_, p = req.get("method"), req.get("id"), req.get("params") or {}
+    if id_ is None:
+        # JSON-RPC notification (or an id-less request): never answered, and
+        # never dispatched — a tools/call without id must not mutate state.
+        return
+    if m == "initialize":
+        requested = p.get("protocolVersion")
+        return reply(
+            id_,
+            {
+                "protocolVersion": requested if requested in SUPPORTED else SUPPORTED[0],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "kanban", "version": __version__},
+            },
+        )
+    if m == "tools/list":
+        return reply(
+            id_, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s, _) in TOOLS.items()]}
+        )
+    if m == "tools/call":
+        name, args = p.get("name"), p.get("arguments") or {}
+        if name not in TOOLS:
+            return reply(id_, error={"code": -32602, "message": f"unknown tool {name}"})
+        try:
+            out = TOOLS[name][2](args)
+            return reply(id_, {"content": [{"type": "text", "text": tool_text(out)}]})
+        except Exception as e:  # tool errors are results, not protocol errors
+            text = rpc.public_text(e)
+            if text is None:
+                rpc.log_internal(f"tool {name}", e)
+                text = "internal"
+            return reply(id_, {"content": [{"type": "text", "text": f"error: {text}"}], "isError": True})
+    if m == "ping":
+        return reply(id_, {})
+    reply(id_, error={"code": -32601, "message": f"method not found: {m}"})
+
+
+def main():
+    global BOARD, BOARD_SOURCE, k
+    BOARD, BOARD_SOURCE = boards.resolve()
+    from agent_kanban.client import remote
+
+    try:
+        rc = remote.from_config()
+    except (ValueError, RuntimeError) as e:
+        sys.stderr.write(f"agent-kanban mcp: {e}\n")
+        sys.exit(1)
+    if rc is not None:  # stdio proxy: the same tools, the data lives on the server
+        k = rc
+    where = f"remote={rc.url}" if rc is not None else f"db={_db.describe()}"
+    sys.stderr.write(f"agent-kanban mcp {__version__}: board={BOARD} ({BOARD_SOURCE}) {where}\n")
+    sys.stderr.flush()
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            handle(json.loads(line))
+        except Exception as e:
+            reply(None, error={"code": -32700, "message": str(e)})
+
+
+if __name__ == "__main__":
+    main()

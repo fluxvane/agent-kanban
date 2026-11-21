@@ -1,0 +1,214 @@
+"use strict";
+/* New task and help dialogs, keyboard shortcuts, live updates (SSE, polling fallback), and init. Loaded last of
+   the app-*.js files (see app-base.js); auth.js loads before them, tokens.js after. */
+
+// ---------------------------------------------------------------- new task + help
+function newTaskModal() {
+  const choices = visibleBoards();
+  if (!choices.length) return fail(new Error("No boards yet"));
+  const last = store.get("ak-last-board", "");
+  const initial = state.board !== "*" ? state.board : choices.some((b) => b.name === last) ? last : choices[0].name;
+
+  const title = el("input", { class: "modal-title-in", placeholder: "Task title", "aria-label": "Title", required: true, autofocus: true });
+  const desc = el("textarea", { class: "modal-desc-in", placeholder: "Describe the work. Agents read this as data, so be specific.", "aria-label": "Description" });
+  desc.addEventListener("paste", (e) => {
+    if (canUpload() && imageFiles(e.clipboardData).length) {
+      e.preventDefault();
+      toast("Create the task first, then paste images into its description", "err");
+    }
+  });
+  const boardSel = el("select", { "aria-label": "Board" }, choices.map((b) => el("option", { value: b.name, text: b.name })));
+  boardSel.value = initial;
+  const laneSel = el("select", { "aria-label": "Lane" });
+  const fillLanes = () => {
+    const lanes = lanesFor(boardSel.value);
+    laneSel.replaceChildren(...lanes.map((l) => el("option", { value: l, text: l })));
+    laneSel.value = lanes.includes("worker") ? "worker" : lanes[0];
+  };
+  fillLanes();
+  boardSel.addEventListener("change", fillLanes);
+  const prioSel = el("select", { "aria-label": "Priority" }, [1, 2, 3].map((n) => el("option", { value: n, text: PRIO_LABEL[n] })));
+  prioSel.value = "2";
+  const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
+  const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
+
+  const form = el(
+    "form",
+    { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "New task" },
+    el("div", { class: "modal-head" }, el("h2", { text: "New task" }), el("span", { class: "spacer" }), el("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: () => closeModal(false) }, icon("x"))),
+    el(
+      "div",
+      { class: "modal-body" },
+      title,
+      desc,
+      el(
+        "div",
+        { class: "modal-opts" },
+        el("label", { class: "opt" }, "Board", boardSel),
+        el("label", { class: "opt" }, "Lane", laneSel),
+        el("label", { class: "opt" }, "Priority", prioSel),
+        el("label", { class: "opt" }, "Repo", repo)
+      )
+    ),
+    el("div", { class: "modal-foot" }, el("span", { class: "save-hint", text: "⌘↵ to create · Esc to cancel" }), submit)
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!title.value.trim()) return title.focus();
+    submit.disabled = true;
+    try {
+      const t = await post("/api/add", { title: title.value.trim(), description: desc.value, board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim() });
+      store.set("ak-last-board", boardSel.value);
+      closeModal(true);
+      toast(`Created #${t.id}`);
+      scheduleRefresh(0);
+    } catch (err) {
+      fail(err);
+      submit.disabled = false;
+    }
+  });
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) form.requestSubmit();
+  });
+  openModal(form);
+}
+$("#new-btn").addEventListener("click", newTaskModal);
+
+function helpModal() {
+  const rows = [
+    ["Search tasks", ["/"]],
+    ["New task", ["n"]],
+    ["Inbox · Board · Agents", ["1", "2", "3"]],
+    ["Manage boards", ["b"]],
+    ["Open focused card", ["Enter"]],
+    ["Save description / note", ["⌘", "↵"]],
+    ["Close panel or dialog", ["Esc"]],
+    ["Show this help", ["?"]],
+  ];
+  openModal(
+    el(
+      "div",
+      { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Keyboard shortcuts" },
+      el("div", { class: "modal-head" }, el("h2", { text: "Keyboard shortcuts" }), el("span", { class: "spacer" }), el("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: () => closeModal(false) }, icon("x"))),
+      el("dl", { class: "shortcuts" }, rows.flatMap(([d, keys]) => [el("dt", { text: d }), el("dd", {}, keys.map((k) => el("kbd", { text: k })))]))
+    )
+  );
+}
+$("#help-btn").addEventListener("click", helpModal);
+
+document.addEventListener("keydown", (e) => {
+  const a = document.activeElement;
+  const typing = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
+  if (e.key === "Escape") {
+    if (!$("#modal").hidden) return closeModal(false);
+    if ($("#app").classList.contains("side-open")) return closeSide();
+    if (a === $("#f-q")) {
+      a.blur();
+      return;
+    }
+    if (state.task && !typing) return closeDrawer();
+    if (state.task && typing) return a.blur();
+    if (state.panel && !typing) return closeBoardPanel();
+    if (state.panel && typing) return a.blur();
+    return;
+  }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || !$("#modal").hidden) return;
+  if (e.key === "/") {
+    e.preventDefault();
+    focusSearch();
+  } else if (e.key === "n") {
+    e.preventDefault();
+    newTaskModal();
+  } else if (e.key === "b") {
+    e.preventDefault();
+    switchTab("boards");
+  } else if (e.key === "?") {
+    e.preventDefault();
+    helpModal();
+  } else if (["1", "2", "3"].includes(e.key)) {
+    switchTab(TABS[+e.key - 1][0]);
+  }
+});
+
+// ---------------------------------------------------------------- live updates
+let sse = null;
+let sseErrors = 0;
+let pollTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  setLive("poll");
+  pollTimer = setInterval(() => refresh().catch(() => {}), 10000);
+}
+function startStream() {
+  if (!window.EventSource) return startPolling();
+  sse = new EventSource("/api/stream");
+  sse.addEventListener("changed", () => {
+    flash($("#live"), "ping", 800); // something just happened on the board
+    scheduleRefresh();
+  });
+  // Heartbeat-only events: refresh presence/leases at most every 30s.
+  sse.addEventListener("presence", () => schedulePresenceRefresh());
+  sse.onopen = () => {
+    sseErrors = 0;
+    setLive("live");
+    // a healthy stream repairs whatever the first load failed to fetch
+    scheduleRefresh(0);
+  };
+  sse.onerror = () => {
+    sseErrors += 1;
+    if (sseErrors >= 3) {
+      sse.close();
+      startPolling();
+    } else setLive("connecting");
+  };
+}
+
+// ticking labels: countdowns every second, relative times every 30s
+setInterval(() => {
+  for (const w of $$(".lease[data-exp]")) tickLease(w);
+  for (const s of $$(".until[data-until]")) s.textContent = "Resumes in " + dur(+s.dataset.until - now());
+}, 1000);
+setInterval(() => {
+  for (const s of $$(".ago[data-ts]")) s.textContent = ago(+s.dataset.ts);
+}, 30000);
+// metrics are expensive on a busy board and change slowly: refetch only every
+// 60s while their tab is open (not on every SSE "changed")
+setInterval(() => {
+  if (state.tab === "metrics" && !document.hidden) loadMetrics().then(render).catch(() => {});
+}, 60000);
+
+// ---------------------------------------------------------------- init
+for (const n of $$("[data-icon]")) n.replaceChildren(icon(n.dataset.icon));
+const tabFromURL = readURL();
+$("#f-q").value = state.q;
+syncSearchOpen();
+render();
+
+let booted = false;
+function finishBoot() {
+  if (booted) return;
+  booted = true;
+  if (!tabFromURL && needs && needs.total > 0) state.tab = "needs";
+  // pin the resolved tab so a reload lands back on it (bare URL =
+  // first visit, the only case the Inbox auto-switch may fire)
+  writeURL();
+  render();
+  if (state.panel) openBoardPanel(state.panel);
+  else if (state.task) openDrawer(state.task);
+  if (state.tab === "boards") openBoardsManager();
+  if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
+  // a reload lands back on the pinned tab: History must fetch its own payload or it stays on the skeleton
+  if (state.tab === "history" && !historyData) loadHistory().then(render).catch(fail);
+}
+// the first successful refresh finishes the boot — also after a retried first load
+afterFirstRefresh = finishBoot;
+
+loadMeta()
+  .then(() => refresh())
+  .then(finishBoot)
+  .catch((e) => {
+    fail(e);
+    // a failed first load must not strand the skeletons: retry until it lands
+    scheduleRefresh(3000);
+  });
+startStream();

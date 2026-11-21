@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Connect your agents · Agent Kanban</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/guide.css">
+</head>
+<body>
+<main class="guide">
+  <header class="g-head">
+    <a class="g-brand" href="/"><span class="g-logo" aria-hidden="true"></span>Agent Kanban</a>
+    <span class="g-version">v{{VERSION}}</span>
+  </header>
+
+  <h1>Connect your agents</h1>
+  <p class="g-lead">Give Claude Code (or any MCP client) the <code>kanban_*</code> tools for this board:
+    <span class="origin">https://YOUR-SERVER</span>. You sign in through the browser with your usual account: no
+    token to create or paste. Pick one way to connect, then check it works.</p>
+
+  <section>
+    <h2><span class="g-step">1</span>Connect: pick one</h2>
+
+    <article class="g-card g-rec">
+      <h3>A. Claude Code plugin <span class="g-tag">recommended</span></h3>
+      <p>One install gives the MCP tools, the <code>agent-kanban</code> skill (the claim / heartbeat / report
+        protocol) and a session-start hook that tells the agent its board. Needs Python 3.11+ and <code>uv</code>.</p>
+      <pre data-copy><code>uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v{{VERSION}}"
+agent-kanban login --url <span class="origin">https://YOUR-SERVER</span>
+claude plugin marketplace add fluxvane/agent-kanban
+claude plugin install agent-kanban@agent-kanban</code></pre>
+      <p class="g-note"><code>login</code> opens your browser: sign in, choose <b>worker</b> (claims and updates its
+        own tasks) or <b>orchestrator</b> (assigns work and moves lanes; owners and board admins), press Allow. The
+        sign-in is saved in <code>~/.agent-kanban/config.toml</code> (mode 0600) and renews itself; on a machine
+        without a browser add <code>--no-browser</code> and open the printed URL elsewhere on the same machine.
+        Inside a session the plugin commands also work as <code>/plugin marketplace add …</code> and
+        <code>/plugin install …</code>. Update later: <code>claude plugin update agent-kanban@agent-kanban</code>.</p>
+    </article>
+
+    <article class="g-card">
+      <h3>B. MCP over HTTPS only <span class="g-tag">nothing to install</span></h3>
+      <p>Claude Code talks to this server directly. No skill and no hooks; good for a quick start or a machine
+        without Python. Replace <code>&lt;board&gt;</code> with your board name.</p>
+      <pre data-copy><code>claude mcp add --transport http -s user kanban <span class="origin">https://YOUR-SERVER</span>/mcp \
+  --header "X-Kanban-Board: &lt;board&gt;"</code></pre>
+      <p>Then, in Claude Code, run <code>/mcp</code>, pick <b>kanban</b> and choose <b>Authenticate</b>: the browser
+        opens for the same sign-in. Other MCP clients that support OAuth find everything from the server
+        address; a project's <code>.mcp.json</code>:</p>
+      <pre data-copy><code>{
+  "mcpServers": {
+    "kanban": {
+      "type": "http",
+      "url": "<span class="origin">https://YOUR-SERVER</span>/mcp",
+      "headers": { "X-Kanban-Board": "&lt;board&gt;" }
+    }
+  }
+}</code></pre>
+    </article>
+
+    <article class="g-card">
+      <h3>C. CLI + local MCP proxy</h3>
+      <p>For scripts and terminals, or Claude Code without the plugin. The CLI and the MCP proxy use the saved sign-in;
+        the board follows the directory (<code>.agent-kanban.toml</code>, the git repo name, or <code>--board</code>).</p>
+      <pre data-copy><code>uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v{{VERSION}}"
+agent-kanban login --url <span class="origin">https://YOUR-SERVER</span>
+claude mcp add kanban -s user -- agent-kanban mcp
+agent-kanban hooks install          # optional: heartbeat + MR/PR links from Claude Code hooks</code></pre>
+    </article>
+  </section>
+
+  <section>
+    <h2><span class="g-step">2</span>Check it works</h2>
+    <ul>
+      <li>In Claude Code, <code>/mcp</code> shows <b>kanban</b> (or <b>plugin:agent-kanban:kanban</b>) as connected.</li>
+      <li>Ask the agent: <i>“call kanban_context”</i>. It answers with your board and its lanes.</li>
+      <li>Terminal: <code>agent-kanban whoami</code> prints the server, your user and your boards.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Machines without a browser: API token</h2>
+    <p>CI jobs and containers cannot open a browser. Open <a class="origin-link" href="/">the board</a>, sign in,
+      menu (top right) → <b>API tokens</b> → create one (<b>worker</b> or <b>orchestrator</b>). It is shown once
+      (<code>akt_…</code>); treat it like a password. Use it in place of the browser sign-in:</p>
+    <pre data-copy><code>printf %s "$KANBAN_TOKEN" | agent-kanban login --url <span class="origin">https://YOUR-SERVER</span> --token-stdin
+# or, for MCP over HTTPS:  --header "Authorization: Bearer $KANBAN_TOKEN"</code></pre>
+    <p class="g-note">Put the token in <code>KANBAN_TOKEN</code> first (<code>read -rs KANBAN_TOKEN</code>), so it never
+      sits in your shell history. Apps you connected through the browser are listed on the same page under
+      <b>Connected apps</b>, where you can revoke them.</p>
+  </section>
+
+  <section>
+    <h2>When something is off</h2>
+    <table class="g-table">
+      <thead><tr><th>You see</th><th>Do this</th></tr></thead>
+      <tbody>
+        <tr><td><code>401</code> / “rejected the credentials” / “sign-in expired or was revoked”</td><td>Run <code>agent-kanban login --url …</code> again (or <code>/mcp</code> → Authenticate). With an API token: it is wrong, expired or revoked; create a new one.</td></tr>
+        <tr><td>The browser does not open</td><td>Use <code>agent-kanban login --url … --no-browser</code> and open the printed URL in a browser on the same machine.</td></tr>
+        <tr><td><code>429</code> “too many failed token attempts”</td><td>Too many bad tokens or sign-in attempts from your address: wait a few minutes.</td></tr>
+        <tr><td>“no board given” / board “not found”</td><td>Set <code>X-Kanban-Board</code> (option B) or the board for the directory (C); check you are a member of it.</td></tr>
+        <tr><td>Tools missing after install</td><td>Start a new Claude Code session; check <code>agent-kanban --version</code> is on <code>PATH</code> (A, C).</td></tr>
+        <tr><td><code>uv tool install</code> fails with 404 / “revision not found”</td><td>The release tag <code>v{{VERSION}}</code> is not published yet, or GitHub is unreachable from your network. Install from the default branch instead: drop <code>@v{{VERSION}}</code> from the command.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer class="g-foot">Agent Kanban v{{VERSION}} · <a class="origin-link" href="/">Open the board</a></footer>
+</main>
+<script src="/static/guide.js"></script>
+</body>
+</html>

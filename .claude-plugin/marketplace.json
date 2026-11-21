@@ -1,0 +1,14 @@
+{
+  "name": "agent-kanban",
+  "owner": {
+    "name": "Fluxvane"
+  },
+  "description": "Shared task board for multi-agent work: MCP tools, the agent-kanban skill and a session-start hook.",
+  "plugins": [
+    {
+      "name": "agent-kanban",
+      "source": "./plugin",
+      "description": "kanban_* MCP tools (agent-kanban mcp, local or as a proxy to a hosted server), the agent-kanban skill, and a SessionStart hook that tells the agent its board."
+    }
+  ]
+}

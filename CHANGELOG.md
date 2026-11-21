@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- **Board management.** Create, rename, describe, archive and delete boards, edit lanes and WIP limits, and see a
+  board's details (counts, members, recent activity) as a full page with a Back to Boards button, from the web board (`GET|POST /api/boards`,
+  `GET|PUT|DELETE /api/boards/<name>`, `/rename`, `/archive`). Schema v19 adds `boards.description` and
+  `boards.archived_at`. A board is deleted only when nothing references it.
+- **A new web shell.** Sidebar navigation that collapses to an icon rail, a slimmer top bar, a bottom tab bar and a
+  navigation drawer on phones, a larger and higher-contrast type scale, calmer stale-work styling.
+- **Loading feedback.** A thin progress bar and a spinner on the button that triggered a write.
+- **Live-update motion.** When an agent changes something while the board is open, new cards drop in, cards fly to
+  their new column, the open task's timeline slides in new events, and the Inbox badge bumps. Off for
+  `prefers-reduced-motion` and hidden tabs.
+- **`/guide`**: a public page on every server that explains how to connect agents (token, Claude Code plugin, MCP
+  over HTTPS, CLI and stdio proxy, troubleshooting), with the server's address filled in.
+- **One-command plugin install**: the repository is a Claude Code plugin marketplace
+  (`claude plugin marketplace add fluxvane/agent-kanban`).
+- **Images in task descriptions**: paste, drop or pick an image in the drawer; it is stored in the S3-compatible
+  screenshot bucket under `<task-id>/` and inserted as markdown (`POST /api/s3-upload`, `KANBAN_MAX_UPLOAD_BYTES`,
+  png/jpeg/gif/webp checked by content). The S3 key needs `s3:PutObject`.
+- Open-source project files: Code of Conduct, issue and pull request templates, Dependabot, gitleaks config, a
+  rewritten security policy and contributor guide.
+
+### Changed
+- **No board or token roles.** Signing in is enough: a user and their API token can do the same things on every
+  board. Membership is flat (every member administers the board); a role other than `admin` in the members API is
+  refused instead of being silently upgraded.
+- CI runs on GitHub-hosted runners and a secret scan config ships with the repo.
+- **launchd label** is now `io.github.fluxvane.agent-kanban`. An existing service installed under the old label
+  is not detected any more: unload it by hand, then run `agent-kanban service install --force`.
+- **S3 screenshot proxy has no default endpoint.** Set `KANBAN_S3_ENDPOINT` (or `[s3] endpoint`) to enable it; the
+  web page reads it from `/api/meta`.
+- **OIDC has no default provider.** With several providers configured, `/auth/login` needs `?provider=<name>`.
+
+### Removed
+- **The 3D office view (`/vibe`)**, its Office link and the `o` shortcut, and the vendored three.js (681 KB).
+- **The SQLite importer (`agent-kanban db import-sqlite`)** and the migration notes for the pre-release prototype.
+- Internal operations material that does not belong to a public project: deployment manifests, planning documents
+  and scripts tied to one organization's infrastructure.
+
+### Fixed
+- A client could forge the owner of a task through `add_task(user_id=...)`; the owner is now the server's stamp.
+- With `KANBAN_AUTH=required` every claim stored a `NULL` lease, so nothing went stale or could be reaped. The lease
+  now follows the agent name's role, as it does with the auth off.
+- A task belongs to the user that holds it, not to whoever uses its agent name (schema v16, `assignee_user_id`).
+- A stolen refresh token is caught whatever its age: spent hashes are kept (schema v17, `oauth_refresh_used`) and a
+  replay of any of them revokes the whole grant.
+- The remote client sent a saved token to whatever server `KANBAN_URL` pointed at; a saved credential is now used
+  only for the server it was saved for.
+- `secretbox.open_` rejected the seal of an empty string.
+- The mutating CLI commands honour `--json`; `login` and `logout` accept the global flags after the subcommand; a
+  heartbeat for a task that is gone says so; the Jira board modal opens even when the account request fails.
+- History stayed on its loading skeleton after a reload on that tab.
+
+## [0.3.0rc2] - 2026-10-06
+
+### Security
+- HTTP/1.1 keep-alive with `Connection: close` on any response sent before the body was read, and a refusal of a
+  request with several `Content-Length` headers.
+- Login flooding limit per client IP, bad-credential damper, per-user stream cap, a connection cap, an absolute
+  session lifetime (`KANBAN_SESSION_MAX_AGE_SECS`), owner-only process details in `/api/health`, and
+  `base-uri 'none'; form-action 'self'` in the page CSP.
+
+### Added
+- `scripts/smoke.py`: an end-to-end check of a deployed server.
+- Optional Sentry for the hosted server when `SENTRY_DSN` is set.
+
+## Earlier pre-releases
+
+`0.3.0rc1` moved the server to PostgreSQL only (the SQLite runtime was removed) and added remote mode for the CLI,
+MCP proxy and hooks, OAuth login with per-board access control, API tokens, GitHub and GitLab webhooks, server-sent
+events over Postgres LISTEN/NOTIFY, and the container image. The `0.2.0` series packaged the original local board as
+an installable CLI, MCP server and web board with atomic claims, leases, heartbeats, pause on 429 and the Claude Code
+plugin.

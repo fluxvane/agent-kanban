@@ -1,0 +1,11 @@
+title = "agent-kanban gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials used by the test suite (assembled at runtime or obviously fake) and throwaway CI values."
+paths = [
+  '''^tests/''',
+  '''^\.github/workflows/ci\.yml$''',
+]

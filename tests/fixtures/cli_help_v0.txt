@@ -1,0 +1,135 @@
+===== kanban.py  --help
+usage: kanban [-h] {list,add,claim,update,done,block,pause,hb,show,agents} ...
+
+positional arguments:
+  {list,add,claim,update,done,block,pause,hb,show,agents}
+
+options:
+  -h, --help            show this help message and exit
+===== kanban.py list --help
+usage: kanban list [-h] [--lane LANE] [--status STATUS] [--assignee ASSIGNEE]
+                   [--all]
+
+options:
+  -h, --help           show this help message and exit
+  --lane LANE
+  --status STATUS
+  --assignee ASSIGNEE
+  --all
+===== kanban.py add --help
+usage: kanban add [-h] [--desc DESC] [--lane LANE] [--repo REPO] [--prio PRIO]
+                  [--by BY] [--assignee ASSIGNEE] [--status STATUS]
+                  [--op-id OP_ID]
+                  title
+
+positional arguments:
+  title
+
+options:
+  -h, --help           show this help message and exit
+  --desc DESC
+  --lane LANE
+  --repo REPO
+  --prio PRIO
+  --by BY
+  --assignee ASSIGNEE
+  --status STATUS
+  --op-id OP_ID
+===== kanban.py claim --help
+usage: kanban claim [-h] [--id ID] [--lane LANE] [--lease LEASE]
+                    [--op-id OP_ID]
+                    agent
+
+positional arguments:
+  agent
+
+options:
+  -h, --help     show this help message and exit
+  --id ID
+  --lane LANE
+  --lease LEASE  lease seconds override (default KANBAN_LEASE_SECS or 1200)
+  --op-id OP_ID
+===== kanban.py update --help
+usage: kanban update [-h] [--status STATUS] [--note NOTE] [--mr MR]
+                     [--report REPORT] [--assignee ASSIGNEE] [--prio PRIO]
+                     [--op-id OP_ID]
+                     id agent
+
+positional arguments:
+  id
+  agent
+
+options:
+  -h, --help           show this help message and exit
+  --status STATUS
+  --note NOTE
+  --mr MR
+  --report REPORT
+  --assignee ASSIGNEE
+  --prio PRIO
+  --op-id OP_ID
+===== kanban.py done --help
+usage: kanban done [-h] [--note NOTE] [--report REPORT] [--mr MR]
+                   [--op-id OP_ID]
+                   id agent
+
+positional arguments:
+  id
+  agent
+
+options:
+  -h, --help       show this help message and exit
+  --note NOTE
+  --report REPORT
+  --mr MR
+  --op-id OP_ID
+===== kanban.py block --help
+usage: kanban block [-h] [--note NOTE] [--report REPORT] [--mr MR]
+                    [--op-id OP_ID]
+                    id agent
+
+positional arguments:
+  id
+  agent
+
+options:
+  -h, --help       show this help message and exit
+  --note NOTE
+  --report REPORT
+  --mr MR
+  --op-id OP_ID
+===== kanban.py pause --help
+usage: kanban pause [-h] --until UNTIL [--note NOTE] [--op-id OP_ID] id agent
+
+positional arguments:
+  id
+  agent
+
+options:
+  -h, --help     show this help message and exit
+  --until UNTIL  "HH:MM", ISO datetime, or "+30m"
+  --note NOTE
+  --op-id OP_ID
+===== kanban.py hb --help
+usage: kanban hb [-h] [--task TASK] [--note NOTE] agent
+
+positional arguments:
+  agent
+
+options:
+  -h, --help   show this help message and exit
+  --task TASK
+  --note NOTE
+===== kanban.py show --help
+usage: kanban show [-h] id
+
+positional arguments:
+  id
+
+options:
+  -h, --help  show this help message and exit
+===== kanban.py agents --help
+usage: kanban agents [-h]
+
+options:
+  -h, --help  show this help message and exit
