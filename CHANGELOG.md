@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-23
+
+### Changed
+- **Release flow.** A merge into `develop` deploys the hosted dev board on its own; a merge into `main` deploys
+  nothing; production is deployed only by publishing a GitHub Release `vX.Y.Z` on `main`. The release pipeline
+  checks the tag, the versions and the changelog, refuses a version that was already published, pins the image by
+  digest, verifies that production serves exactly that version, and rolls back automatically only when the
+  database schema did not change. Running it on an older release tag redeploys that version.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added
