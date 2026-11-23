@@ -23,9 +23,10 @@ permissions:
 jobs:
   test:
     name: py${{ matrix.python-version }}
-    # GitHub-hosted runners only: this workflow runs on pull requests from forks, so it must never be
-    # pointed at self-hosted runners.
-    runs-on: ubuntu-latest
+    # Self-hosted runner. Pull requests from forks must never execute here (untrusted code on our network),
+    # so those runs are skipped; maintainers push branches to this repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, lan]
     timeout-minutes: 40
     # Real PostgreSQL for the suite (Postgres is the only runtime database). Every test makes its own schema,
     # so one server per job is enough. The password is a throwaway for this job-scoped container, not a secret.

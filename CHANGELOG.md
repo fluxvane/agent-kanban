@@ -33,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **No board or token roles.** Signing in is enough: a user and their API token can do the same things on every
   board. Membership is flat (every member administers the board); a role other than `admin` in the members API is
   refused instead of being silently upgraded.
-- CI runs on GitHub-hosted runners and a secret scan config ships with the repo.
+- CI, image and release run on the organization's self-hosted runners (pull requests from forks are skipped); a secret scan config ships with the repo.
 - **launchd label** is now `io.github.fluxvane.agent-kanban`. An existing service installed under the old label
   is not detected any more: unload it by hand, then run `agent-kanban service install --force`.
 - **S3 screenshot proxy has no default endpoint.** Set `KANBAN_S3_ENDPOINT` (or `[s3] endpoint`) to enable it; the
