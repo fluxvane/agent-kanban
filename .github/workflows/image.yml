@@ -1,12 +1,12 @@
 name: Image
 
 # Builds the server image and pushes it to ghcr.io.
-#   push to main -> ghcr.io/<owner>/agent-kanban:dev and :sha-<short>
+#   push to develop (dev) -> ghcr.io/<owner>/agent-kanban:dev and :sha-<short>
 #   push of tag v*  -> ghcr.io/<owner>/agent-kanban:<tag>
 # Runs only in the upstream repository and never on pull requests.
 on:
   push:
-    branches: [main]
+    branches: [develop]
     # Docs-only pushes do not rebuild the image.
     paths-ignore:
       - "docs/**"
@@ -14,7 +14,7 @@ on:
       - "LICENSE"
     tags: ["v*"]
 
-# Never cancel: every main commit keeps its own :sha-<short> image.
+# Never cancel: every develop commit keeps its own :sha-<short> image.
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false

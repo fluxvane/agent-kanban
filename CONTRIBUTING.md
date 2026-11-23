@@ -35,7 +35,7 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 ## Workflow
 
 1. Open an issue first for anything bigger than a small fix, so we can agree on the approach.
-2. Branch from `main` and open the pull request against `main`.
+2. Branch from `develop` and open the pull request against `develop`. `main` is the production branch and only receives release merges.
 3. Write the failing test first, then make it pass. Keep the change focused.
 4. Run the checks:
 
@@ -68,5 +68,6 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 
 ## Releases
 
-Maintainers tag `vX.Y.Z` on `main`; publishing the GitHub release builds the wheel and publishes to PyPI (trusted
+`develop` builds the `:dev` image. To ship, maintainers merge `develop` into `main`, tag `vX.Y.Z` on `main` and
+publish a GitHub release; publishing the GitHub release builds the wheel and publishes to PyPI (trusted
 publishing), and the tag builds the container image on ghcr.io.

@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-uv tool install '<path-or-wheel>[server]'   # e.g. 'dist/agent_kanban-0.3.0rc2-py3-none-any.whl[server]'
+uv tool install '<path-or-wheel>[server]'   # e.g. 'dist/agent_kanban-0.3.0-py3-none-any.whl[server]'
 agent-kanban --version
 ```
 

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-23
+
 ### Added
 - **Board management.** Create, rename, describe, archive and delete boards, edit lanes and WIP limits, and see a
   board's details (counts, members, recent activity) as a full page with a Back to Boards button, from the web board (`GET|POST /api/boards`,

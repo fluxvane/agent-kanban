@@ -13,7 +13,7 @@ Packages the [agent-kanban](https://github.com/fluxvane/agent-kanban) board for 
 `agent-kanban` must be on `PATH`, and logged in to a hosted server (or pointed at a database):
 
 ```bash
-uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v0.3.0rc2"
+uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v0.3.0"
 agent-kanban login --url https://<server>      # browser sign-in; renews itself
 ```
 
