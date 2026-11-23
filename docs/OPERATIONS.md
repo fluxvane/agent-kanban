@@ -400,6 +400,8 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_SESSION_MAX_AGE_SECS` | `2592000` (`[auth] session_max_age_secs`)   | absolute session lifetime from login (30 days); the 7-day expiry slides only inside it |
 | `KANBAN_LOGIN_MAX_PER_IP`   | `20` (`[auth] login_max_per_ip`)              | login starts (and OAuth registrations/authorizations) per client IP per 10 minutes, more get 429; `0` = no cap |
 | `KANBAN_OAUTH_REDIRECT_HOSTS` | `claude.ai,www.cursor.com,api.devin.ai` (`[oauth] redirect_hosts`) | https hosts an OAuth client may use as redirect URI (comma-separated); loopback http is always allowed |
+| `KANBAN_HOME_URL`           | (none) (`[server] home_url`)                  | the operator's own site (absolute http(s) URL), linked from the sign-in screen and the sidebar; public via `GET /auth/site` |
+| `KANBAN_HOME_LABEL`         | the URL's host (`[server] home_label`)        | text of that link ("Back to <label>" on the sign-in screen) |
 | `LOG_FORMAT`                | text                                          | `json` = one JSON object per log/access line |
 | `SENTRY_DSN`                | (none)                                        | hosted `serve` only: Sentry DSN; unset = no telemetry. Not a config.toml key |
 | `SENTRY_ENVIRONMENT`        | (none)                                        | Sentry environment tag (`dev`, `prod`) |
