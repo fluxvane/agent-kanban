@@ -1,6 +1,7 @@
 """Web login routes: `/auth/*` and the board invitation endpoint.
 
     GET  /auth/providers          [{name, label}] of the configured providers (for the sign-in screen)
+    GET  /auth/site               {home_url, home_label}: the operator's own site (both null when not configured)
     GET  /auth/login?provider=&next=   302 to the IdP (authorization code + PKCE S256, state, nonce)
     GET  /auth/callback?code=&state=   finish the login, set the session cookie, 302 to `next`
     POST /auth/logout             end the session; {"ok": true, "logout_url": <IdP end-session URL> | null}
@@ -244,6 +245,9 @@ def handle_get(h, path, q):
     """Dispatch GET /auth/*. `q` is the parsed query string (parse_qs)."""
     if path == "/auth/providers":
         return _json(h, 200, [{"name": p.name, "label": p.label} for p in oidc.providers().values()])
+    if path == "/auth/site":
+        url, label = config.home_link()
+        return _json(h, 200, {"home_url": url, "home_label": label})
     if path == "/auth/login":
         return _login(h, (q.get("provider") or [""])[0], (q.get("next") or ["/"])[0])
     if path == "/auth/callback":

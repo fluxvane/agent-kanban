@@ -51,6 +51,7 @@ const ICONS = {
   panel: [["rect", { x: 3, y: 3, width: 18, height: 18, rx: 2 }], P("M9 3v18")],
   book: [P("M4 19.5A2.5 2.5 0 0 1 6.5 17H20"), P("M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z")],
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
+  home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
 };
 
 function icon(name, cls) {

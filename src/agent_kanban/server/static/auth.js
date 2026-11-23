@@ -5,6 +5,20 @@
 
 const auth = { me: null, shown: false };
 
+// The operator's own site (KANBAN_HOME_URL), public like /auth/providers: shown in the sidebar and on the
+// sign-in screen. The server only answers an absolute http(s) URL, so it is safe as an href.
+const authSite = fetch("/auth/site")
+  .then((r) => (r.ok ? r.json() : {}))
+  .catch(() => ({}));
+authSite.then((s) => {
+  const a = document.getElementById("home-link");
+  if (!a || !s.home_url) return;
+  a.href = s.home_url;
+  a.title = `Back to ${s.home_label}`;
+  document.getElementById("home-label").textContent = s.home_label;
+  a.hidden = false;
+});
+
 // Called by app-base.js (httpError) when any request answers 401: cover the page with the sign-in screen (once).
 function onAuthRequired() {
   if (auth.shown) return;
@@ -30,7 +44,10 @@ function onAuthRequired() {
       card.querySelector("a").focus();
     })
     .catch(() => card.append(el("p", { class: "auth-note", text: "Could not load the sign-in options. Reload to retry." })))
-    .finally(() => card.append(guide));
+    .finally(() => {
+      card.append(guide);
+      authSite.then((s) => s.home_url && card.append(el("p", { class: "auth-note" }, el("a", { href: s.home_url, text: `← Back to ${s.home_label}` }))));
+    });
 }
 
 const boardRole = (board) => (auth.me && auth.me.boards && auth.me.boards[board]) || null;
