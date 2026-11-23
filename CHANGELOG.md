@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-23
+
+### Added
+- **Link back to your own site.** `KANBAN_HOME_URL` (and optional `KANBAN_HOME_LABEL`) adds a link to the
+  operator's site in the sidebar and a "Back to ..." link on the sign-in screen; `GET /auth/site` serves it without
+  sign-in. Only absolute http(s) URLs are accepted.
+
 ## [0.3.1] - 2026-11-23
 
 ### Changed

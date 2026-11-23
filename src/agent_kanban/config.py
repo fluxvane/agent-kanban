@@ -5,6 +5,7 @@ Priority for every setting: env var > config.toml > default.
 
 import os
 import tomllib
+import urllib.parse
 
 _LOAD_CACHE = {}  # path -> (mtime_ns, size, parsed dict)
 
@@ -29,6 +30,20 @@ def public_url():
     slash, or None. It decides the OAuth redirect URI and the cookie `Secure` flag."""
     v = setting("server", "public_url", None, env="KANBAN_PUBLIC_URL", cast=str)
     return (str(v).strip().rstrip("/") or None) if v else None
+
+
+def home_link():
+    """`KANBAN_HOME_URL` / `[server] home_url` and `KANBAN_HOME_LABEL` / `[server] home_label`: the operator's own
+    site, linked from the sign-in screen and the sidebar. Returns (url, label) or (None, None). Only an absolute
+    http(s) URL with a host is accepted, so a configured value can never become a `javascript:` link; the label
+    defaults to the URL's host and is cut to 60 characters."""
+    url = str(setting("server", "home_url", "", env="KANBAN_HOME_URL", cast=str) or "").strip()
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None, None
+    label = str(setting("server", "home_label", "", env="KANBAN_HOME_LABEL", cast=str) or "")
+    label = " ".join("".join(ch if ch.isprintable() else " " for ch in label).split())[:60] or parts.hostname
+    return url, label
 
 
 def load():
