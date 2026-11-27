@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Board members panel.** Opening Members (modal or board details) failed with "BOARD_ROLES is not defined" and
+  the list never loaded: a merge had brought back the removed per-member role picker. Membership has a single role,
+  so the panel lists members with invite and remove only.
+
 ## [0.3.2] - 2026-11-23
 
 ### Added
