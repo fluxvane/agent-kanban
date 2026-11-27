@@ -823,7 +823,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 @media (max-width: 820px) {
   .view-boards .btn, .view-bdetails .btn, .view-bdetails .btn-sm, .modal.bm .btn { height: 40px; }
   .view-bdetails .icon-btn, .modal.bm .icon-btn { width: 40px; height: 40px; }
-  .view-bdetails .input, .modal.bm .input, .view-bdetails .member-role, .view-bdetails .member-invite .opt, .view-bdetails .member-invite .opt input { min-height: 40px; }
+  .view-bdetails .input, .modal.bm .input, .view-bdetails .member-invite .opt, .view-bdetails .member-invite .opt input { min-height: 40px; }
   .view-bdetails .member-invite .opt { height: auto; }
   .view-bdetails .member-invite .opt select, .view-bdetails select { min-height: 40px; }
   .view-bdetails .lane-wip-in { height: 40px; }
