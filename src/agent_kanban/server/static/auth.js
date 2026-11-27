@@ -103,13 +103,6 @@ async function signOut() {
 const sendJSON = (method, path, body) =>
   api(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-function roleSelect(value, onchange) {
-  const s = el("select", { class: "member-role", "aria-label": "Role" }, BOARD_ROLES.map((r) => el("option", { value: r, text: r })));
-  s.value = value;
-  s.addEventListener("change", onchange);
-  return s;
-}
-
 // The members list and the invite form for one board, as a node that can sit in a modal or a drawer.
 // `load()` fetches and paints the list; the caller decides what to do when it rejects.
 function membersPanel(board) {
@@ -131,16 +124,6 @@ function membersPanel(board) {
       ...members.map((m) => {
         const label = m.name || m.email || `user #${m.user_id}`;
         const isMe = !!(auth.me && auth.me.user && auth.me.user.id === m.user_id);
-        const sel = roleSelect(m.role, async () => {
-          try {
-            await sendJSON("PUT", `${base}/members/${m.user_id}`, { role: sel.value });
-            toast(`${label} is now ${sel.value}`);
-            if (isMe) location.reload(); // our own permissions changed
-          } catch (e) {
-            fail(e);
-            sel.value = m.role;
-          }
-        });
         const rm = el("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${label}`, title: "Remove" }, icon("x"));
         rm.addEventListener("click", async () => {
           rm.disabled = true;
