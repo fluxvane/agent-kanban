@@ -4,7 +4,7 @@ import json
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
-from agent_kanban.core import boards
+from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import jira_outbox as _jira_outbox
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
@@ -343,13 +343,14 @@ def update(
     force=False,
     repo=None,
     paths=None,
+    type=None,
 ):
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     note_only = (
         status is None
         and assignee is None
-        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths))
+        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths, type))
     )
     with _session(write=True) as c:
         tid = int(task_id)
@@ -363,6 +364,10 @@ def update(
             stmts.append(("SELECT lanes FROM boards WHERE name=(SELECT board FROM tasks WHERE id=%s)", (tid,)))
         if status is not None:
             stmts.append(_jira_outbox.lookup_stmt(tid))  # is this an anchor of a Jira-mapped board?
+        if type is not None:
+            # The hierarchy around the task: its parent's type and its children's types.
+            stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
+            stmts.append(("SELECT DISTINCT type FROM tasks WHERE parent_id=%s", (tid,)))
         curs = c.batch(*pre, *stmts)
         hit, result = _op_replay(curs, op_id, "update")
         if hit:
@@ -377,9 +382,16 @@ def update(
             mr_cur, nxt = curs[nxt], nxt + 1
         if lane is not None:
             lanes_cur, nxt = curs[nxt], nxt + 1
-        jira_row = curs[nxt].fetchone() if status is not None else None
+        jira_row = None
+        if status is not None:
+            jira_row, nxt = curs[nxt].fetchone(), nxt + 1
         if status is not None and status not in STATUSES:
             raise ValueError(f"bad status {status}; one of {STATUSES}")
+        type_changed = type is not None and type != r["type"]
+        if type is not None:
+            parent = curs[nxt].fetchone()
+            hierarchy.check_parent(type, parent["type"] if parent else None)
+            hierarchy.check_children(type, [x["type"] for x in curs[nxt + 1]])
 
         if priority is not None:
             priority = _priority(priority)
@@ -389,6 +401,7 @@ def update(
         other_fields = (
             any(x is not None for x in (mr, link, report, title, description, priority))
             or lane_changed
+            or type_changed
             or repo_changed
             or paths_changed
         )
@@ -516,6 +529,7 @@ def update(
             ("lane", lane),
             ("repo", repo_clean),
             ("paths", json.dumps(paths) if paths is not None else None),
+            ("type", type if type_changed else None),
         ):
             if val is not None:
                 sets.append(f"{col}=%s")
@@ -547,6 +561,8 @@ def update(
             # move is never silently dropped when combined with a status/note
             # change in the same call.
             writes.append(_event_stmt(tid, agent, "lane", f"{r['lane']} -> {lane}"))
+        if type_changed:
+            writes.append(_event_stmt(tid, agent, "type", f"{r['type']} -> {type}"))
         if blocking_mrs and force:
             writes.append(_event_stmt(tid, agent, "done_forced", f"reason={note_clean}; mrs={','.join(blocking_mrs)}"))
         redacted_fields = [

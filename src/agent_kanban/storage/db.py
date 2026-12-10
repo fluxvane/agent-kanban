@@ -287,6 +287,16 @@ ALTER TABLE boards ADD COLUMN description TEXT NOT NULL DEFAULT '';
 ALTER TABLE boards ADD COLUMN archived_at DOUBLE PRECISION;
 """
 
+# v20: issue types (epic > story/task/bug > subtask, rules in core/hierarchy.py). A parent with children was
+# called an epic before types existed, so every existing parent becomes one; its children stay tasks.
+_V20_TYPES_BACKFILL = (
+    "UPDATE tasks SET type='epic' WHERE id IN (SELECT parent_id FROM tasks WHERE parent_id IS NOT NULL)"
+)
+_V20_ISSUE_TYPES = f"""
+ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task';
+{_V20_TYPES_BACKFILL};
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -298,6 +308,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (17, _V17_OAUTH_REFRESH_USED),
     (18, _V18_PRESENCE_PER_USER),
     (19, _V19_BOARD_MANAGE),
+    (20, _V20_ISSUE_TYPES),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

@@ -60,6 +60,7 @@ from agent_kanban.core.claims import (  # noqa: F401
     pause,
     update,
 )
+from agent_kanban.core.hierarchy import TYPES  # noqa: F401  (re-export)
 from agent_kanban.core.jira import (  # noqa: F401
     jira_board,
     jira_board_remove,

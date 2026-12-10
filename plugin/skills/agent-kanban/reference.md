@@ -112,12 +112,17 @@ real note at each phase change is still expected.
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
 | `kanban_list {lane?, status?, assignee?, board?, include_closed?, full?, format?, since?}` | open tasks; `board:"*"` = all boards |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, board?, op_id?}` | new task (priority 1 = high); lane must exist on the board |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?}` | progress / MR / link / close; extends your lease if you're the assignee |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
+
+**Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
+parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
+no children. Without `type`, a new task follows its parent: none or an epic gives `task`, anything else
+`subtask`. `kanban_get` shows `type`, `children` and `ancestors` (root first).
 
 The MCP tools only appear in sessions where the `kanban` MCP server is registered (by the plugin, or
 `claude mcp add`) and that started after registration. If you don't see them, use the CLI; it's identical.

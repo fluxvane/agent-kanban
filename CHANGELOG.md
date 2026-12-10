@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+- **Issue types and a three-level hierarchy, Jira style.** A task is an `epic`, `story`, `task`, `bug` or
+  `subtask`: epic > story/task/bug > subtask. `kanban_add` / `kanban_update` take an optional `type`, the CLI
+  `add` / `update` take `--type`, and the web API takes `type` on `/api/add` and `/api/update`. A type that does
+  not fit its parent or children is refused with the reason. Left out, the type follows the parent (none or an
+  epic: `task`; a story, task or bug: `subtask`), so callers that predate types keep working. Changing a type
+  records a `type` event.
+- **Board UI for issue types.** Cards show a type icon, the epic they belong to, the parent of a subtask, and a
+  progress bar on parents. New filters for type and epic, and **Group by: Epic** shows one swimlane per epic with
+  its progress. The new-task dialog picks a type and parent; the drawer changes the type, links to the parents and
+  lists the children with an "Add issue" / "Add subtask" button.
+- Task rows (`kanban_get`, the board API) carry `type` and `ancestors` (parent and grandparent, root first).
+  Compact list items stay as they were (token budget).
+
+### Changed
+- A child can now have children of its own (subtasks), up to three levels. Before, any parent was an "epic" and
+  children could not nest.
+
+### Fixed
+- **Dialogs fit the screen.** A tall dialog (API tokens right after creating a token, a long new task) ran off the
+  bottom of a desktop screen: its Close button was out of view and the whole dialog scrolled instead of its body.
+  Dialogs now stop above the bottom edge and scroll inside. In API tokens, the connected-apps table keeps readable
+  columns and scrolls sideways on a phone, and a long token no longer widens the dialog.
+
+### Upgrade notes
+- Migration 20 adds `tasks.type` (default `task`) and marks every existing parent as an `epic`. A production
+  release with this migration is not rolled back automatically if its deploy fails.
+
 ## [0.3.5] - 2026-12-10
 
 ### Fixed

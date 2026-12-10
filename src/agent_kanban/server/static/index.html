@@ -72,6 +72,9 @@
         <label class="chip-select"><span class="chip-label">Lane</span><select id="f-lane"></select></label>
         <label class="chip-select"><span class="chip-label">Repo</span><select id="f-repo"></select></label>
         <label class="chip-select"><span class="chip-label">Assignee</span><select id="f-assignee"></select></label>
+        <label class="chip-select"><span class="chip-label">Type</span><select id="f-type"></select></label>
+        <label class="chip-select"><span class="chip-label">Epic</span><select id="f-epic"></select></label>
+        <label class="chip-select"><span class="chip-label">Group by</span><select id="f-group"></select></label>
         <label class="toggle"><input type="checkbox" id="f-closed"><span class="toggle-track"></span><span>Show closed</span></label>
         <button class="btn btn-ghost btn-sm" id="clear-filters" type="button" hidden>Clear filters</button>
       </div>
@@ -97,6 +100,7 @@
 <div class="modal-wrap" id="modal" hidden></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="/static/md.js"></script>
+<script src="/static/hierarchy.js"></script>
 <script src="/static/auth.js"></script>
 <script src="/static/loading.js"></script>
 <script src="/static/app-base.js"></script>
