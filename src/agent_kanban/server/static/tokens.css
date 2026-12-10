@@ -1,5 +1,6 @@
 /* API tokens modal (tokens.js). Uses the theme variables of app.css. */
 .tk-modal { width: min(480px, 94vw); }
+.tk-modal .modal-body { min-width: 0; overflow-x: hidden; }
 .tk-lead { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
 .tk-form { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; }
 .tk-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 560; color: var(--text-2); }
@@ -21,13 +22,16 @@
 .tk-warn { margin: 0; font-weight: 650; color: var(--danger); }
 .tk-next { margin: 0; font-size: 13px; color: var(--text-2); }
 .tk-secret-row { display: flex; gap: 8px; }
-.tk-secret { flex: 1; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.tk-secret { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
 .tk-code { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--surface); border-radius: 8px; }
 .tk-reveal .btn { align-self: flex-start; }
 .tk-grants { margin-top: 18px; }
 .tk-grants h3 { font-size: 14px; margin: 0 0 4px; }
 .tk-grants p { margin: 0 0 8px; }
-.tk-table { width: 100%; border-collapse: collapse; }
+/* the table keeps readable columns and scrolls sideways on a narrow screen */
+.tk-table-wrap { overflow-x: auto; margin: 0 -2px; }
+.tk-table { width: 100%; min-width: 420px; border-collapse: collapse; }
+.tk-table td:first-child { overflow-wrap: anywhere; }
 .tk-table th, .tk-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .tk-table th { font-size: 11.5px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
 .tk-table th:last-child, .tk-table td:last-child { text-align: right; }
