@@ -12,6 +12,9 @@ const state = {
   repo: "",
   assignee: "",
   q: "",
+  type: "", // issue type filter
+  epic: "", // epic filter: an epic id, "none" (no epic) or "" (any)
+  group: "", // "epic": one swimlane per epic
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
@@ -36,6 +39,9 @@ function readURL() {
   state.repo = p.get("repo") || "";
   state.assignee = p.get("assignee") || "";
   state.q = p.get("q") || "";
+  state.type = TYPES.includes(p.get("type")) ? p.get("type") : "";
+  state.epic = p.get("epic") || "";
+  state.group = p.get("group") === "epic" ? "epic" : "";
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
   state.tab = ["needs", "board", "agents", "metrics", "history", "boards"].includes(p.get("tab")) ? p.get("tab") : "board";
@@ -60,6 +66,9 @@ function writeURL() {
   if (state.repo) p.set("repo", state.repo);
   if (state.assignee) p.set("assignee", state.assignee);
   if (state.q) p.set("q", state.q);
+  if (state.type) p.set("type", state.type);
+  if (state.epic) p.set("epic", state.epic);
+  if (state.group) p.set("group", state.group);
   if (state.closed) p.set("closed", "1");
   if (state.task) p.set("task", state.task);
   if (state.panel) {
@@ -315,8 +324,33 @@ function filteredTasks() {
       (!state.lane || t.lane === state.lane) &&
       (!state.repo || t.repo === state.repo) &&
       (!state.assignee || t.assignee === state.assignee) &&
+      (!state.type || typeOf(t) === state.type) &&
+      matchesEpic(t, state.epic) &&
       matchesQuery(t, state.q)
   );
+}
+function matchesEpic(t, epic) {
+  if (!epic) return true;
+  const ep = epicOf(t);
+  return epic === HIER.NO_EPIC ? !ep : !!ep && String(ep.id) === epic;
+}
+// Like fillChip, with [value, label] pairs.
+function fillChipPairs(id, pairs, current, allText) {
+  const sel = $("#" + id);
+  const keep = pairs.some(([v]) => v === current) ? current : "";
+  sel.replaceChildren(el("option", { value: "", text: allText }), ...pairs.map(([v, t]) => el("option", { value: v, text: t })));
+  sel.value = keep;
+  sel.closest(".chip-select").classList.toggle("active", !!keep);
+  return keep;
+}
+// Every epic the payload knows: epic rows and the epics named as ancestors (an epic may be closed or filtered out).
+function knownEpics() {
+  const m = new Map();
+  for (const t of data.tasks) {
+    const ep = epicOf(t);
+    if (ep && !m.has(ep.id)) m.set(ep.id, ep.title);
+  }
+  return [...m].sort((a, b) => a[0] - b[0]);
 }
 function fillChip(id, values, current, allText) {
   const sel = $("#" + id);
@@ -333,8 +367,12 @@ function renderFilters() {
   state.lane = fillChip("f-lane", lanesFor(state.board).sort(), state.lane, "All");
   state.repo = fillChip("f-repo", repos, state.repo, "All");
   state.assignee = fillChip("f-assignee", people, state.assignee, "Anyone");
+  state.type = fillChipPairs("f-type", TYPES.map((t) => [t, TYPE_META[t].label]), state.type, "All");
+  const epics = knownEpics();
+  state.epic = fillChipPairs("f-epic", [...epics.map(([id, title]) => [String(id), `#${id} ${title}`]), [HIER.NO_EPIC, "No epic"]], state.epic, "All");
+  fillChipPairs("f-group", [["epic", "Epic"]], state.group, "None");
   $("#f-closed").checked = state.closed;
-  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q);
+  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic);
 
   const ts = filteredTasks();
   const open = ts.filter((t) => !CLOSED.has(t.status)).length;

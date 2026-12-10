@@ -52,6 +52,11 @@ const ICONS = {
   book: [P("M4 19.5A2.5 2.5 0 0 1 6.5 17H20"), P("M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z")],
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
   home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
+  // issue types
+  bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
+  bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],
+  bug: [["circle", { cx: 12, cy: 12, r: 6 }]],
+  subtask: [P("M7 4v9a3 3 0 0 0 3 3h7"), P("m14 13 3 3-3 3")],
 };
 
 function icon(name, cls) {
@@ -302,6 +307,24 @@ function statusPill(s) {
 }
 function laneTag(l) {
   return el("span", { class: "tag lane-" + l, text: l });
+}
+
+// Issue types: the rules live in hierarchy.js (loaded before this file).
+const { TYPES, TYPE_META, typeOf, childTypes, allowedTypes, epicOf, epicLanes } = HIER;
+function typeIcon(type) {
+  const m = TYPE_META[type] || TYPE_META.task;
+  return el("span", { class: "type-icon", "data-type": type, title: m.label, role: "img", "aria-label": m.label }, icon(m.icon, "sm"));
+}
+function progressBar(p) {
+  const pct = p.total ? Math.round((100 * p.done) / p.total) : 0;
+  const fill = el("div", { class: "child-progress-fill" });
+  fill.style.width = pct + "%";
+  return el(
+    "div",
+    { class: "child-progress", title: `${p.done} of ${p.total} done` },
+    el("div", { class: "child-progress-bar" }, fill),
+    el("span", { class: "child-progress-text", text: `${p.done}/${p.total}` })
+  );
 }
 
 // ---------------------------------------------------------------- toasts + modal

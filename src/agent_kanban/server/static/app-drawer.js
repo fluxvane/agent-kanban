@@ -160,6 +160,42 @@ function drawerEditing() {
   const a = document.activeElement;
   return !!(a && $("#drawer").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
 }
+// "Epic #12 Login › Story #14 SSO": each step opens that task.
+function breadcrumb(t) {
+  const anc = t.ancestors || [];
+  if (!anc.length) return t.parent_id ? el("span", { text: "#" + t.parent_id }) : null;
+  const out = el("nav", { class: "crumbs", "aria-label": "Parents" });
+  anc.forEach((a, i) => {
+    if (i) out.append(el("span", { class: "crumb-sep", text: "›", "aria-hidden": "true" }));
+    out.append(el("button", { class: "crumb", type: "button", title: `Open #${a.id}`, onclick: () => openDrawer(a.id) }, typeIcon(a.type || "task"), el("span", { text: `#${a.id} ${a.title}` })));
+  });
+  return out;
+}
+function childrenSection(t) {
+  const kids = t.children || [];
+  const canAdd = childTypes(t).length && !CLOSED.has(t.status);
+  if (!kids.length && !canAdd) return null;
+  const noun = typeOf(t) === "epic" ? "Issues in this epic" : "Subtasks";
+  const add = canAdd ? el("button", { class: "btn btn-sm", type: "button", onclick: () => newTaskModal(t) }, icon("plus", "sm"), el("span", { text: typeOf(t) === "epic" ? "Add issue" : "Add subtask" })) : null;
+  const list = el(
+    "ul",
+    { class: "child-list" },
+    kids.map((c) =>
+      el(
+        "li",
+        {},
+        el("button", { class: "child-row", type: "button", title: `Open #${c.id}`, onclick: () => openDrawer(c.id) }, typeIcon(c.type || "task"), el("span", { class: "card-id", text: "#" + c.id }), el("span", { class: "child-title", text: c.title }), statusPill(c.status))
+      )
+    )
+  );
+  return el(
+    "div",
+    { class: "section" },
+    el("div", { class: "section-head" }, el("h3", { text: noun }), t.progress ? progressBar(t.progress) : null, el("span", { class: "spacer" }), add),
+    kids.length ? list : el("p", { class: "save-hint", text: "None yet." })
+  );
+}
+
 async function save(id, fields, okMsg) {
   try {
     await post("/api/update", { id, ...fields });
@@ -297,9 +333,19 @@ async function renderDrawer(id, quiet) {
   laneSel.value = t.lane;
   laneSel.addEventListener("change", () => save(id, { lane: laneSel.value }, "Lane updated"));
 
+  const types = allowedTypes(t);
+  if (!types.includes(typeOf(t))) types.unshift(typeOf(t));
+  const typeSel = el("select", { class: "field", "aria-label": "Type" }, types.map((x) => el("option", { value: x, text: TYPE_META[x].label })));
+  typeSel.value = typeOf(t);
+  typeSel.addEventListener("change", () => save(id, { type: typeSel.value }, `#${id} is now a ${TYPE_META[typeSel.value].label.toLowerCase()}`));
+
   const props = el(
     "dl",
     { class: "props" },
+    el("dt", { text: "Type" }),
+    el("dd", {}, typeIcon(typeOf(t)), typeSel),
+    t.parent_id ? el("dt", { text: "Parent" }) : null,
+    t.parent_id ? el("dd", {}, breadcrumb(t)) : null,
     el("dt", { text: "Assignee" }),
     el("dd", {}, t.assignee ? avatar(t.assignee, p ? p.level : null) : null, assignee, names),
     el("dt", { text: "Priority" }),
@@ -314,17 +360,6 @@ async function renderDrawer(id, quiet) {
     (t.depends_on || []).length ? el("dd", { text: t.depends_on.map((d) => "#" + d).join(", ") }) : null,
     (t.blocking || []).length ? el("dt", { text: "Blocking" }) : null,
     (t.blocking || []).length ? el("dd", { text: t.blocking.map((d) => "#" + d).join(", ") }) : null,
-    t.parent_id ? el("dt", { text: "Parent" }) : null,
-    t.parent_id ? el("dd", { text: "#" + t.parent_id }) : null,
-    t.progress ? el("dt", { text: "Epic" }) : null,
-    t.progress
-      ? el(
-          "dd",
-          {},
-          el("div", { text: `${t.progress.done}/${t.progress.total} done` }),
-          el("div", { class: "save-hint", text: (t.children || []).map((ch) => `#${ch.id} ${ch.status}`).join(" · ") })
-        )
-      : null,
     el("dt", { text: "Created" }),
     el("dd", { title: absTime(t.created_at), text: `${ago(t.created_at)} by ${t.created_by || "?"}` }),
     el("dt", { text: "Updated" }),
@@ -438,6 +473,7 @@ async function renderDrawer(id, quiet) {
     props,
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Description" }), el("span", { class: "save-hint" }, descEdit, descImage, " Saves when you click away · ⌘↵")), descView, desc, picker),
     gallerySection(id),
+    childrenSection(t),
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Links" })), linkList, el("div", { class: "link-add" }, linkIn, linkBtn)),
     t.report ? el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Report" })), md(t.report, "report")) : null,
     el(

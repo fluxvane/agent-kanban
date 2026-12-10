@@ -95,7 +95,11 @@ def _parser():
     x.add_argument("--status", default="todo")
     x.add_argument("--op-id")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
-    x.add_argument("--parent", type=int, help="parent (epic) task id; epics cannot nest")
+    x.add_argument("--parent", type=int, help="parent task id (epic > story/task/bug > subtask)")
+    x.add_argument(
+        "--type",
+        help="epic, story, task, bug or subtask; default follows --parent (none/epic: task, otherwise subtask)",
+    )
     x = s.add_parser("claim")
     _globals(x, suppress=True)
     x.add_argument("agent")
@@ -125,6 +129,7 @@ def _parser():
     x.add_argument("--lane", help="move to another lane; only orchestrator/owner roles may do this")
     x.add_argument("--repo", help="repo this task touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this task touches, for the overlap warning")
+    x.add_argument("--type", help="change the issue type (must fit its parent and children)")
     x.add_argument("--op-id")
     x.add_argument(
         "--force",
@@ -500,6 +505,7 @@ def main(argv=None):
                 board=board_arg,
                 depends_on=[int(i) for i in a.depends_on.split(",")] if a.depends_on else None,
                 parent_id=a.parent,
+                type=a.type,
             )
             print(k.dumps(t) if as_json else f"created #{t['id']}")
         elif a.cmd == "claim":
@@ -534,6 +540,7 @@ def main(argv=None):
                 force=a.force,
                 repo=a.repo,
                 paths=_split_paths(a.paths),
+                type=a.type,
             )
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "move":

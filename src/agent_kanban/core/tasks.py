@@ -2,7 +2,7 @@
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
-from agent_kanban.core import boards
+from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
     LEASE_SECS_DEFAULT,
@@ -36,6 +36,7 @@ def add_task(
     board=None,
     depends_on=None,
     parent_id=None,
+    type=None,
 ):
     if status not in STATUSES:
         raise ValueError(f"bad status {status}")
@@ -63,7 +64,7 @@ def add_task(
             *pre,
             boards.ensure_stmt(b),
             boards.lanes_stmt(b),
-            (f"SELECT id, parent_id FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (refs, *ref_args)),
+            (f"SELECT id, parent_id, type FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (refs, *ref_args)),
         )
         hit, result = _op_replay(curs, op_id, "add")
         if hit:
@@ -76,12 +77,11 @@ def add_task(
                 f"lane {lane!r} is not a lane of board {b!r} ({', '.join(board_lanes)}); "
                 f"add it with: agent-kanban board add-lane {b} {lane}"
             )
-        existing = {r["id"]: r["parent_id"] for r in curs[len(pre) + 2]}
+        existing = {r["id"]: r["type"] for r in curs[len(pre) + 2]}
         missing = [d for d in refs if d not in existing]
         if missing:
             raise ValueError(f"task #{missing[0]} not found")
-        if parent_id is not None and existing[parent_id] is not None:
-            raise ValueError("epics cannot nest: the parent task is itself a child")
+        task_type = hierarchy.resolve(type, existing[parent_id] if parent_id is not None else None)
         title_clean, title_hit = redact(title)
         desc_clean, desc_hit = redact(description) if description else (description, False)
         repo_clean, repo_hit = redact(repo) if repo else (repo, False)
@@ -95,8 +95,8 @@ def add_task(
         tid = c.execute(
             """INSERT INTO tasks(title,description,lane,repo,priority,status,assignee,created_by,
                            created_at,updated_at,lease_expires_at,lease_secs,board,parent_id,user_id,
-                           assignee_user_id)
-                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                           assignee_user_id,type)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
                 title_clean,
                 desc_clean,
@@ -116,6 +116,7 @@ def add_task(
                 # The holder is the user the server attributes the agent to (2026-10-22); the
                 # agent name alone is ambiguous when two users share one on a board.
                 authz.stamp() if assignee else None,
+                task_type,
             ),
         ).fetchone()["id"]
         # Round trip 3: deps, events and the response in one pipeline.
@@ -186,9 +187,9 @@ def sync_mr_state(task_id, ref, state, pipeline_status):
 
 
 def _hydrate_stmts(ids):
-    """The five statements that enrich a set of task rows (dependencies in both directions,
-    unfinished dependencies, children, synced MR state). They depend only on the ids, so
-    they run as one pipeline. Parse the cursors with _Hydration."""
+    """The statements that enrich a set of task rows (dependencies in both directions, unfinished
+    dependencies, children, synced MR state, parent and grandparent). They depend only on the ids,
+    so they run as one pipeline. Parse the cursors with _Hydration."""
     ids = [int(i) for i in ids]
     kid_filter, kid_args0 = authz.read_filter("board")  # an epic never shows children from boards you cannot read
     scope_sql, scope_args = authz.task_scope()
@@ -209,14 +210,33 @@ def _hydrate_stmts(ids):
             (ids,),
         ),
         (
-            f"SELECT id, title, status, parent_id FROM tasks WHERE parent_id = ANY(%s::bigint[]){kid_filter} ORDER BY id",
+            f"SELECT id, title, status, type, parent_id FROM tasks "
+            f"WHERE parent_id = ANY(%s::bigint[]){kid_filter} ORDER BY id",
             (ids, *kid_args),
         ),
         ("SELECT task_id, ref, state, pipeline_status FROM mr_state WHERE task_id = ANY(%s::bigint[])", (ids,)),
+        _ancestor_stmt(ids, "p", "c.parent_id"),
+        _ancestor_stmt(ids, "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id"),
     ]
 
 
-HYDRATE_STMTS = 5
+def _ancestor_stmt(ids, alias, parent_col, join=""):
+    """Parent (alias p) or grandparent (alias g) of each task. Every joined ancestor passes the same read
+    filters as the rows, so a hidden parent hides the grandparent behind it too."""
+    sql, args = "", []
+    for a in ("p", alias) if join else (alias,):
+        rf, ra = authz.read_filter(f"{a}.board")
+        ss, sa = authz.task_scope(alias=a)
+        sql += rf + ss
+        args += [*ra, *sa]
+    return (
+        f"SELECT c.id AS task_id, {alias}.id, {alias}.title, {alias}.type, {alias}.status FROM tasks c {join} "
+        f"JOIN tasks {alias} ON {alias}.id = {parent_col} WHERE c.id = ANY(%s::bigint[]){sql}",
+        (ids, *args),
+    )
+
+
+HYDRATE_STMTS = 7
 
 
 class _Hydration:
@@ -234,13 +254,22 @@ class _Hydration:
             self.deps[r["task_id"]][2].append(r["depends_on"])
         self.kids = {i: [] for i in ids}
         for r in curs[3]:
-            self.kids[r["parent_id"]].append({"id": r["id"], "title": r["title"], "status": r["status"]})
+            self.kids[r["parent_id"]].append(
+                {"id": r["id"], "title": r["title"], "status": r["status"], "type": r["type"]}
+            )
         self.mr = {}
         for r in curs[4]:
             self.mr.setdefault(r["task_id"], {})[r["ref"]] = {
                 "state": r["state"],
                 "pipeline_status": r["pipeline_status"],
             }
+        # root first: grandparent, then parent
+        self.ancestors = {i: [] for i in ids}
+        for cur in (curs[6], curs[5]):
+            for r in cur:
+                self.ancestors[r["task_id"]].append(
+                    {"id": r["id"], "title": r["title"], "type": r["type"], "status": r["status"]}
+                )
 
     def apply(self, d, *, deps=True, children=False):
         d["links"] = _apply_mr_state(_links.merged(d), self.mr.get(d["id"]))
@@ -252,6 +281,7 @@ class _Hydration:
             if children:
                 d["children"] = kids
             d["progress"] = _progress(kids)
+            d["ancestors"] = self.ancestors[d["id"]]
         return d
 
 
@@ -355,8 +385,8 @@ def compact_list_item(task):
     non-empty — enough to triage without every description/report/links/lease field.
     Two keys appear only when they carry information (plain tasks pay nothing):
     `blocked_by` (ids of unfinished dependencies) and `progress` ([done, total]
-    for an epic with children), so a caller sees "blocked" / "epic" without
-    a kanban_get per task."""
+    for a parent with children), so a caller sees "blocked" / "parent" without
+    a kanban_get per task. The type and the parents stay in kanban_get (token budget)."""
     out = {
         "id": task["id"],
         "status": task["status"],

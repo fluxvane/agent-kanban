@@ -87,8 +87,23 @@ function tickLease(w) {
   w.dataset.level = left < 180 ? "bad" : frac < 0.4 ? "warn" : "ok";
 }
 
-function buildCard(t, showBoard) {
+// The parent chip of a card: the epic (unless the swimlane already says it) and, for a subtask, its parent.
+function hierarchyChips(t, inLane) {
+  const out = [];
+  const ep = epicOf(t);
+  if (ep && ep.id !== t.id && !inLane) {
+    out.push(el("span", { class: "tag epic-chip", title: `Epic #${ep.id}: ${ep.title}` }, icon("bolt", "sm"), el("span", { text: ep.title })));
+  }
+  const parent = (t.ancestors || [])[(t.ancestors || []).length - 1];
+  if (parent && parent.type !== "epic") {
+    out.push(el("span", { class: "tag parent-chip", title: `Subtask of #${parent.id}: ${parent.title}` }, icon("subtask", "sm"), el("span", { text: `#${parent.id} ${parent.title}` })));
+  }
+  return out;
+}
+
+function buildCard(t, showBoard, inLane) {
   const stale = isStaleHolder(t);
+  const type = typeOf(t);
   const card = el("div", {
     class: "card" + (stale ? " stale" : ""),
     draggable: "true",
@@ -96,19 +111,22 @@ function buildCard(t, showBoard) {
     role: "button",
     "data-id": t.id,
     "data-status": t.status,
-    "aria-label": `#${t.id} ${t.title}, ${label(t.status)}`,
+    "data-type": type,
+    "aria-label": `${TYPE_META[type].label} #${t.id} ${t.title}, ${label(t.status)}`,
   });
   card.append(
     el(
       "div",
       { class: "card-top" },
-      prio(t.priority),
+      typeIcon(type),
       el("span", { class: "card-id", text: "#" + t.id }),
+      prio(t.priority),
       showBoard ? el("span", { class: "card-board", text: t.board }) : null
     ),
     el("div", { class: "card-title", text: t.title })
   );
-  const tags = el("div", { class: "card-tags" }, laneTag(t.lane));
+  if (t.progress) card.append(progressBar(t.progress));
+  const tags = el("div", { class: "card-tags" }, ...hierarchyChips(t, inLane), laneTag(t.lane));
   if (t.repo) tags.append(el("span", { class: "tag repo", text: t.repo }));
   card.append(tags);
 
@@ -156,15 +174,42 @@ function syncChildren(parent, nodes) {
   while (parent.children.length > nodes.length) parent.lastElementChild.remove();
 }
 
-function makeCol(s) {
+function makeCol(s, key = s) {
   const col = el(
     "div",
     { class: "col", "data-status": s },
     el("div", { class: "col-head" }, el("span", { class: "dot" }), el("span", { class: "col-name", text: label(s) }), el("span", { class: "col-count" })),
     el("div", { class: "cards" })
   );
-  colNodes.set(s, col);
+  colNodes.set(key, col);
   return col;
+}
+
+// ---------------------------------------------------------------- swimlanes (group by epic)
+const laneNodes = new Map(); // lane key -> {node, head}
+function laneHead(lane) {
+  const collapsed = collapsedLanes.has(lane.key);
+  const toggle = el(
+    "button",
+    { class: "lane-toggle", type: "button", "aria-expanded": String(!collapsed), "data-lane": lane.key, title: collapsed ? "Expand" : "Collapse" },
+    icon("chevl", "sm")
+  );
+  const head = el("div", { class: "lane-head" }, toggle);
+  if (lane.epic) {
+    head.append(
+      el(
+        "button",
+        { class: "lane-title", type: "button", "data-open": lane.epic.id, title: `Open epic #${lane.epic.id}` },
+        typeIcon("epic"),
+        el("span", { class: "card-id", text: "#" + lane.epic.id }),
+        el("span", { class: "lane-name", text: lane.epic.title })
+      )
+    );
+    if (lane.epic.status && CLOSED.has(lane.epic.status)) head.append(statusPill(lane.epic.status));
+    if (lane.epic.progress) head.append(progressBar(lane.epic.progress));
+  } else head.append(el("span", { class: "lane-title muted" }, el("span", { class: "lane-name", text: "No epic" })));
+  head.append(el("span", { class: "col-count", text: lane.tasks.length }));
+  return head;
 }
 
 function renderBoard() {
@@ -186,38 +231,71 @@ function renderBoard() {
     return;
   }
   setBusy($("#board"), false);
-  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q].join("|");
+  const grouped = state.group === "epic";
+  $("#board").classList.toggle("grouped", grouped);
+  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.group].join("|");
   const live = !!paintedData && paintedData !== data && paintedScope === scope && motionOK();
   const before = new Map();
   if (live) for (const [id, c] of cardCache) if (c.node.isConnected) before.set(id, { rect: c.node.getBoundingClientRect(), node: c.node, u: c.u, s: c.s });
   const bumped = [];
   const showBoard = state.board === "*";
-  const by = {};
-  for (const t of filteredTasks()) (by[t.status] = by[t.status] || []).push(t);
   const statuses = data.statuses.filter((s) => state.closed || !CLOSED.has(s));
   const seen = new Set();
-  const cols = statuses.map((s) => {
-    const col = colNodes.get(s) || makeCol(s);
-    const ts = by[s] || [];
-    const count = $(".col-count", col);
-    if (live && count.textContent !== String(ts.length)) bumped.push(count);
-    count.textContent = ts.length;
-    const nodes = ts.map((t) => {
-      seen.add(t.id);
-      const p = t.assignee && presence.get(t.assignee);
-      const key = [t.updated_at, showBoard, p ? p.level : "", t.links ? t.links.length : 0].join("|");
-      let c = cardCache.get(t.id);
-      if (!c || c.key !== key) {
-        c = { node: buildCard(t, showBoard), key, u: t.updated_at, s: t.status };
-        cardCache.set(t.id, c);
-      }
-      return c.node;
+  const cardNode = (t) => {
+    seen.add(t.id);
+    const p = t.assignee && presence.get(t.assignee);
+    // ancestors and progress change without touching this task's updated_at
+    const rel = [(t.ancestors || []).map((a) => a.id + a.title).join(","), t.progress ? t.progress.done + "/" + t.progress.total : ""];
+    const key = [t.updated_at, showBoard, grouped, p ? p.level : "", t.links ? t.links.length : 0, ...rel].join("|");
+    let c = cardCache.get(t.id);
+    if (!c || c.key !== key) {
+      c = { node: buildCard(t, showBoard, grouped), key, u: t.updated_at, s: t.status };
+      cardCache.set(t.id, c);
+    }
+    return c.node;
+  };
+  // One row of status columns; `prefix` keys the column nodes of a swimlane apart from the flat board's.
+  const columns = (tasks, prefix) => {
+    const by = {};
+    for (const t of tasks) (by[t.status] = by[t.status] || []).push(t);
+    return statuses.map((s) => {
+      const key = prefix + s;
+      const col = colNodes.get(key) || makeCol(s, key);
+      const ts = by[s] || [];
+      const count = $(".col-count", col);
+      if (live && count.textContent !== String(ts.length)) bumped.push(count);
+      count.textContent = ts.length;
+      const nodes = ts.map(cardNode);
+      if (!nodes.length && !prefix) nodes.push(el("div", { class: "col-empty", text: "No tasks" }));
+      syncChildren($(".cards", col), nodes);
+      return col;
     });
-    if (!nodes.length) nodes.push(el("div", { class: "col-empty", text: "No tasks" }));
-    syncChildren($(".cards", col), nodes);
-    return col;
-  });
-  syncChildren($("#board"), cols);
+  };
+  const tasks = filteredTasks();
+  if (!grouped) syncChildren($("#board"), columns(tasks, ""));
+  else {
+    // a header row of status names, then one swimlane per epic
+    const headRow = laneNodes.get("") || { node: el("div", { class: "lane-head-row" }) };
+    laneNodes.set("", headRow);
+    const counts = {};
+    for (const t of tasks) if (typeOf(t) !== "epic") counts[t.status] = (counts[t.status] || 0) + 1;
+    syncChildren(
+      headRow.node,
+      statuses.map((s) =>
+        el("div", { class: "col-head", "data-status": s }, el("span", { class: "dot" }), el("span", { class: "col-name", text: label(s) }), el("span", { class: "col-count", text: counts[s] || 0 }))
+      )
+    );
+    const lanes = epicLanes(tasks, data.tasks).map((lane) => {
+      const ln = laneNodes.get(lane.key) || { node: el("section", { class: "swimlane", "data-lane": lane.key }), cols: el("div", { class: "lane-cols" }) };
+      laneNodes.set(lane.key, ln);
+      ln.node.classList.toggle("collapsed", collapsedLanes.has(lane.key));
+      syncChildren(ln.cols, columns(lane.tasks, "lane:" + lane.key + "|"));
+      syncChildren(ln.node, [laneHead(lane), ln.cols]);
+      return ln.node;
+    });
+    if (!lanes.length) lanes.push(el("div", { class: "empty" }, el("h2", { text: "No tasks match" }), el("p", { text: "Try clearing the filters." })));
+    syncChildren($("#board"), [headRow.node, ...lanes]);
+  }
   for (const id of [...cardCache.keys()]) if (!seen.has(id)) cardCache.delete(id);
   if (live) animateBoard(before, bumped);
   paintedData = data;
@@ -273,7 +351,17 @@ boardEl.addEventListener("drop", async (e) => {
   }
   scheduleRefresh(0);
 });
+const collapsedLanes = new Set(); // swimlanes the user folded, kept until reload
 boardEl.addEventListener("click", (e) => {
+  const toggle = e.target.closest(".lane-toggle");
+  if (toggle) {
+    const key = toggle.dataset.lane;
+    if (collapsedLanes.has(key)) collapsedLanes.delete(key);
+    else collapsedLanes.add(key);
+    return renderBoard();
+  }
+  const open = e.target.closest(".lane-title[data-open]");
+  if (open) return openDrawer(+open.dataset.open);
   const card = e.target.closest(".card");
   if (card) openDrawer(+card.dataset.id);
 });
@@ -290,6 +378,9 @@ for (const [id, key] of [
   ["f-lane", "lane"],
   ["f-repo", "repo"],
   ["f-assignee", "assignee"],
+  ["f-type", "type"],
+  ["f-epic", "epic"],
+  ["f-group", "group"],
 ]) {
   $("#" + id).addEventListener("change", (e) => {
     state[key] = e.target.value;
@@ -339,7 +430,7 @@ $("#f-q").addEventListener("input", (e) => {
   }, 250);
 });
 $("#clear-filters").addEventListener("click", () => {
-  Object.assign(state, { lane: "", repo: "", assignee: "", q: "" });
+  Object.assign(state, { lane: "", repo: "", assignee: "", q: "", type: "", epic: "" });
   $("#f-q").value = "";
   syncSearchOpen();
   writeURL();
