@@ -208,7 +208,9 @@ jobs:
             [ "$code" = 200 ] || { echo "$PROD_URL$path answered $code (403 = the Host header does not reach the app)" >&2; exit 1; }
           done
           # /guide is public and prints the running package version.
-          curl -fsS "$PROD_URL/guide" | grep -q ">v$VERSION<" || { echo "$PROD_URL/guide does not show v$VERSION" >&2; exit 1; }
+          # Capture first: under pipefail, `curl | grep -q` fails when grep matches early (curl error 23).
+          guide=$(curl -fsS "$PROD_URL/guide")
+          grep -qF ">v$VERSION<" <<<"$guide" || { echo "$PROD_URL/guide does not show v$VERSION" >&2; exit 1; }
           echo "production serves $TAG ($REF)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Roll back
