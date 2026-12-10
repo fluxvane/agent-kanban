@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-10
+
 ### Fixed
 - **Production release verify step.** The check that production serves the new version piped `curl` into
   `grep -q` under `pipefail`, so a successful match could fail the step (curl error 23) and roll back a healthy
