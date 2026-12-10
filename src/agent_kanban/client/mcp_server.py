@@ -18,6 +18,7 @@ SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
 S = lambda **p: {"type": "object", "properties": p}  # noqa: E731
 STR, INT = {"type": "string"}, {"type": "integer"}
 STATUS = {"type": "string", "enum": k.STATUSES}
+TYPE = {"type": "string", "enum": list(k.TYPES)}
 
 BOARD, BOARD_SOURCE = None, None  # resolved in main()
 
@@ -113,7 +114,8 @@ TOOLS = {
         ),
     ),
     "kanban_add": (
-        "Create a task on the resolved board (lane must exist there).",
+        "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
+        "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask).",
         {
             **S(
                 title=STR,
@@ -126,6 +128,7 @@ TOOLS = {
                 board=STR,
                 depends_on={"type": "array", "items": INT},
                 parent_id=INT,
+                type=TYPE,
                 op_id=STR,
                 full={"type": "boolean"},
             ),
@@ -145,6 +148,7 @@ TOOLS = {
                 board=a.get("board") or BOARD,
                 depends_on=a.get("depends_on"),
                 parent_id=a.get("parent_id"),
+                type=a.get("type"),
             ),
         ),
     ),
@@ -202,6 +206,7 @@ TOOLS = {
                 force={"type": "boolean"},
                 repo=STR,
                 paths={"type": "array", "items": STR},
+                type=TYPE,
             ),
             "required": ["id", "agent"],
         },
@@ -221,6 +226,7 @@ TOOLS = {
                 force=_flag(a, "force"),
                 repo=a.get("repo"),
                 paths=a.get("paths"),
+                type=a.get("type"),
             ),
         ),
     ),

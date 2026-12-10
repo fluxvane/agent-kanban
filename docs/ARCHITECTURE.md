@@ -26,7 +26,8 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`, `auth/secretbox.p
 | `_base.py` | `STATUSES`, `OPEN`, lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
 | `reaper.py` | `_session()` (every core call: throttled lazy reap, then one pooled transaction), `reap()`, `conn()` |
 | `ops.py` | `op_id` idempotency (scoped per user, advisory lock, replay from `ops`) |
-| `tasks.py` | `add_task`, hydration (links, deps, epics, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
+| `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
+| `tasks.py` | `add_task`, hydration (links, deps, children and ancestors, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
 | `claims.py` | `claim` (WIP limits, deps, path-overlap warning), `update`, `pause` |
 | `presence.py` | `heartbeat`, `add_event`, `agents`, presence upserts |
 | `views.py` | `board_view`, `needs_me`, `context` |
@@ -81,7 +82,7 @@ mixin, or a module called from `app.EXTRA_GET` / `EXTRA_WRITE`.
 
 Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them in this order:
 
-1. `md.js`, `auth.js`
+1. `md.js`, `hierarchy.js` (issue-type rules, mirrors `core/hierarchy.py`; node-tested), `auth.js`
 2. `app-base.js` (helpers, `api`, formatting, modal)
 3. `app-state.js`
 4. the views: `app-board.js`, `app-needs.js`, `app-agents.js`, `app-metrics.js`, `app-history.js`

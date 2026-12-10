@@ -169,6 +169,7 @@ class BoardRoutes:
                 board=a.get("board"),
                 depends_on=a.get("depends_on"),
                 parent_id=a.get("parent_id"),
+                type=a.get("type"),
             )
         elif self.path == "/api/update":
             prio = a.get("priority")
@@ -193,6 +194,7 @@ class BoardRoutes:
                 op_id=a.get("op_id"),
                 link=a.get("link"),
                 lane=a.get("lane"),
+                type=a.get("type"),
             )
         elif self.path == "/api/note":
             out = k.update(a["id"], "OWNER", note=a["note"])

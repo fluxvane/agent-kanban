@@ -3,11 +3,12 @@
    the app-*.js files (see app-base.js); auth.js loads before them, tokens.js after. */
 
 // ---------------------------------------------------------------- new task + help
-function newTaskModal() {
+// `parent`: a task row to create the new task under (the drawer's "Add child"); it fixes the board.
+function newTaskModal(parent) {
   const choices = visibleBoards();
   if (!choices.length) return fail(new Error("No boards yet"));
   const last = store.get("ak-last-board", "");
-  const initial = state.board !== "*" ? state.board : choices.some((b) => b.name === last) ? last : choices[0].name;
+  const initial = parent ? parent.board : state.board !== "*" ? state.board : choices.some((b) => b.name === last) ? last : choices[0].name;
 
   const title = el("input", { class: "modal-title-in", placeholder: "Task title", "aria-label": "Title", required: true, autofocus: true });
   const desc = el("textarea", { class: "modal-desc-in", placeholder: "Describe the work. Agents read this as data, so be specific.", "aria-label": "Description" });
@@ -32,10 +33,37 @@ function newTaskModal() {
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
   const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
 
+  // Parent and type: the parent's type decides which types the new task may take (epic > story/task/bug > subtask).
+  const parentSel = el("select", { "aria-label": "Parent" });
+  const typeSel = el("select", { "aria-label": "Type" });
+  const parents = () => {
+    const rows = (data ? data.tasks : []).filter((t) => t.board === boardSel.value && !CLOSED.has(t.status) && childTypes(t).length);
+    if (parent && !rows.some((t) => t.id === parent.id)) rows.unshift(parent);
+    return rows.sort((a, b) => TYPES.indexOf(typeOf(a)) - TYPES.indexOf(typeOf(b)) || a.id - b.id);
+  };
+  const fillParents = () => {
+    const keep = parentSel.value || (parent ? String(parent.id) : "");
+    const rows = parents();
+    parentSel.replaceChildren(el("option", { value: "", text: "None" }), ...rows.map((t) => el("option", { value: t.id, text: `${TYPE_META[typeOf(t)].label} #${t.id} ${t.title}` })));
+    parentSel.value = rows.some((t) => String(t.id) === keep) ? keep : "";
+    fillTypes();
+  };
+  const fillTypes = () => {
+    const p = parents().find((t) => String(t.id) === parentSel.value) || null;
+    const keep = typeSel.value;
+    const types = childTypes(p);
+    typeSel.replaceChildren(...types.map((t) => el("option", { value: t, text: TYPE_META[t].label })));
+    typeSel.value = types.includes(keep) ? keep : types[0];
+  };
+  boardSel.addEventListener("change", fillParents);
+  parentSel.addEventListener("change", fillTypes);
+  fillParents();
+  if (parent) boardSel.disabled = true;
+
   const form = el(
     "form",
     { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "New task" },
-    el("div", { class: "modal-head" }, el("h2", { text: "New task" }), el("span", { class: "spacer" }), el("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: () => closeModal(false) }, icon("x"))),
+    el("div", { class: "modal-head" }, el("h2", { text: parent ? `New child of #${parent.id}` : "New task" }), el("span", { class: "spacer" }), el("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: () => closeModal(false) }, icon("x"))),
     el(
       "div",
       { class: "modal-body" },
@@ -44,6 +72,8 @@ function newTaskModal() {
       el(
         "div",
         { class: "modal-opts" },
+        el("label", { class: "opt" }, "Type", typeSel),
+        el("label", { class: "opt" }, "Parent", parentSel),
         el("label", { class: "opt" }, "Board", boardSel),
         el("label", { class: "opt" }, "Lane", laneSel),
         el("label", { class: "opt" }, "Priority", prioSel),
@@ -57,10 +87,12 @@ function newTaskModal() {
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
     try {
-      const t = await post("/api/add", { title: title.value.trim(), description: desc.value, board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim() });
+      const body = { title: title.value.trim(), description: desc.value, board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value };
+      if (parentSel.value) body.parent_id = +parentSel.value;
+      const t = await post("/api/add", body);
       store.set("ak-last-board", boardSel.value);
       closeModal(true);
-      toast(`Created #${t.id}`);
+      toast(`Created ${TYPE_META[typeOf(t)].label.toLowerCase()} #${t.id}`);
       scheduleRefresh(0);
     } catch (err) {
       fail(err);
@@ -72,7 +104,7 @@ function newTaskModal() {
   });
   openModal(form);
 }
-$("#new-btn").addEventListener("click", newTaskModal);
+$("#new-btn").addEventListener("click", () => newTaskModal());
 
 function helpModal() {
   const rows = [
