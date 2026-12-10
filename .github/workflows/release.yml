@@ -14,7 +14,10 @@ jobs:
     if: github.repository == 'fluxvane/agent-kanban'
     timeout-minutes: 10
     environment: pypi
+    # Job-level permissions replace the workflow-level block, so contents: read must be repeated here:
+    # without it the checkout of this private repository fails with "Repository not found".
     permissions:
+      contents: read
       id-token: write # trusted publishing (OIDC): configure the publisher on PyPI first
     steps:
       - uses: actions/checkout@v4

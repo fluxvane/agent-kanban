@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **PyPI publish.** The release job's own `permissions:` block replaced the workflow's `contents: read`, so it could
+  not check out the repository and no version since 0.3.0 reached PyPI. The job now keeps `contents: read`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

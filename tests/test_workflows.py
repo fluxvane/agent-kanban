@@ -20,5 +20,57 @@ class TestNoEarlyExitGrepAfterNetworkPipe(unittest.TestCase):
         self.assertEqual(offenders, [])
 
 
+def _jobs(text):
+    """Yield (name, lines) for each job: a 2-space-indented key under the top-level `jobs:`."""
+    in_jobs, name, body = False, None, []
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            if name:
+                yield name, body
+            in_jobs, name, body = line.rstrip() == "jobs:", None, []
+        elif in_jobs and re.match(r"^  [\w-]+:\s*$", line):
+            if name:
+                yield name, body
+            name, body = line.strip()[:-1], []
+        elif name:
+            body.append(line)
+    if name:
+        yield name, body
+
+
+def _job_permissions(body):
+    """The keys of the job-level `permissions:` block (4-space indent), or None when the job sets none."""
+    keys, inside = None, False
+    for line in body:
+        if re.match(r"^    permissions:", line):
+            keys, inside = set(), True
+        elif inside and re.match(r"^      [\w-]+:", line):
+            keys.add(line.split(":")[0].strip())
+        elif inside and not line.startswith("      "):
+            inside = False
+    return keys
+
+
+class TestJobPermissionsKeepCheckout(unittest.TestCase):
+    def test_job_permissions_that_check_out_keep_contents_read(self):
+        # A job-level `permissions:` block replaces the workflow-level one. A job that set only `id-token: write`
+        # lost `contents: read`, so checking out this private repository failed ("Repository not found") and
+        # every PyPI publish since 0.3.0 failed.
+        offenders = []
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for name, body in _jobs(path.read_text(encoding="utf-8")):
+                keys = _job_permissions(body)
+                if keys is not None and any("actions/checkout" in line for line in body) and "contents" not in keys:
+                    offenders.append(f"{path.name}: job {name}")
+        self.assertEqual(offenders, [])
+
+    def test_parser_sees_the_release_job(self):
+        jobs = dict(_jobs((WORKFLOWS / "release.yml").read_text(encoding="utf-8")))
+        self.assertIn("build-and-publish", jobs)
+        self.assertEqual(_job_permissions(jobs["build-and-publish"]), {"contents", "id-token"})
+
+
 if __name__ == "__main__":
     unittest.main()
