@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 - **Issue types and a three-level hierarchy, Jira style.** A task is an `epic`, `story`, `task`, `bug` or
   `subtask`: epic > story/task/bug > subtask. `kanban_add` / `kanban_update` take an optional `type`, the CLI
