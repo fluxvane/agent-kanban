@@ -555,7 +555,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 /* ---------- modal ---------- */
 .modal-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; align-content: start; padding: 10vh 16px 16px; background: var(--scrim); animation: fade .15s ease-out; overflow-y: auto; }
 .modal-wrap[hidden] { display: none; }
-.modal { width: min(560px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); animation: pop .18s cubic-bezier(.2, .8, .2, 1); }
+/* max-height: the viewport minus the wrapper's padding (10vh top, 16px bottom), so the body scrolls, not the page */
+.modal { width: min(560px, 100%); max-height: calc(90vh - 16px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg); animation: pop .18s cubic-bezier(.2, .8, .2, 1); }
 @keyframes pop { from { transform: translateY(8px) scale(.98); opacity: 0; } }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; flex: none; }
 .modal-head h2 { margin: 0; font-size: 16px; }
@@ -657,6 +658,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   .props { grid-template-columns: 92px 1fr; }
   .toasts { left: 12px; right: 12px; bottom: calc(70px + env(safe-area-inset-bottom)); align-items: stretch; }
   .modal-wrap { padding: 12px; }
+  .modal { max-height: calc(100dvh - 24px); }
   .view-needs, .view-agents, .view-metrics, .view-history, .view-boards { padding: 16px 12px 32px; }
 }
 @media (prefers-reduced-motion: reduce) {

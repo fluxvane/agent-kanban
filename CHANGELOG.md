@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Dialogs fit the screen.** A tall dialog (API tokens right after creating a token, a long new task) ran off the
+  bottom of a desktop screen: its Close button was out of view and the whole dialog scrolled instead of its body.
+  Dialogs now stop above the bottom edge and scroll inside. In API tokens, the connected-apps table keeps readable
+  columns and scrolls sideways on a phone, and a long token no longer widens the dialog.
+
 ## [0.3.5] - 2026-12-10
 
 ### Fixed

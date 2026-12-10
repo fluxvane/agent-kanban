@@ -130,10 +130,14 @@
       el("h3", { text: "Connected apps" }),
       el("p", { class: "muted", text: "Apps you allowed by signing in through the browser. They renew their access on their own until you revoke them." }),
       el(
-        "table",
-        { class: "tk-table" },
-        el("thead", {}, el("tr", {}, ...["App", "Connected", "Last used", ""].map((h) => el("th", { text: h })))),
-        el("tbody", {}, ...grants.map((g) => grantRow(g)))
+        "div",
+        { class: "tk-table-wrap" },
+        el(
+          "table",
+          { class: "tk-table" },
+          el("thead", {}, el("tr", {}, ...["App", "Connected", "Last used", ""].map((h) => el("th", { text: h })))),
+          el("tbody", {}, ...grants.map((g) => grantRow(g)))
+        )
       )
     );
   }
