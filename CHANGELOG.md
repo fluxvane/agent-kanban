@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Server logs in Sentry.** When `SENTRY_DSN` is set, the server now mirrors its own log lines into Sentry Logs
+  (`enable_logs`), not just unhandled exceptions. `SENTRY_LOGS_LEVEL` (default `info`) sets the minimum forwarded
+  level; the per-request access lines forward at `debug`, so they only ship with `SENTRY_LOGS_LEVEL=debug`.
+  Credential-named attributes (`token`, `secret`, `password`, `authorization`, `cookie`, api keys) are redacted
+  before a line leaves the process.
+
 ## [0.4.1] - 2026-12-14
 
 ### Fixed
