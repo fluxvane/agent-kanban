@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 - **Server logs in Sentry.** When `SENTRY_DSN` is set, the server now mirrors its own log lines into Sentry Logs
   (`enable_logs`), not just unhandled exceptions. `SENTRY_LOGS_LEVEL` (default `info`) sets the minimum forwarded
