@@ -80,6 +80,17 @@ class TestIssueTypesUiSource(unittest.TestCase):
         self.assertIn("progressBar(t.progress)", board)
         self.assertIn("epicLanes(tasks, data.tasks)", board)
 
+    def test_long_chips_do_not_widen_the_column(self):
+        # A flex item does not shrink below its min-content width unless min-width is 0: a long, nowrap epic chip
+        # used to stretch its card and the whole column sideways.
+        css = self.read("app.css")
+        self.assertIn(".col, .card, .card-tags { min-width: 0; }", css)
+        self.assertIn(".card-tags > .tag { max-width: 100%; min-width: 0; overflow: hidden; }", css)
+        self.assertIn(".tag.epic-chip span, .tag.parent-chip span { min-width: 0; overflow: hidden;", css)
+        self.assertIn(".card-tags > .tag.repo { display: block; line-height: 18px; text-overflow: ellipsis; }", css)
+        # the Epic and Repo filters list full titles; a select grows to its longest option
+        self.assertIn("max-width: 220px; text-overflow: ellipsis;", css)
+
     def test_new_task_sends_type_and_parent(self):
         app = self.read("app.js")
         self.assertIn("type: typeSel.value", app)

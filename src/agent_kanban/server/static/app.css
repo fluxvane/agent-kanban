@@ -286,6 +286,7 @@ a.btn:hover { text-decoration: none; }
   padding: 0 26px 0 6px; height: 100%; font-size: 13px; color: var(--text); font-weight: 580;
   background: url("chevron.svg") no-repeat right 10px center;
   border-radius: 99px;
+  max-width: 220px; text-overflow: ellipsis; /* a select is as wide as its longest option: a long epic title */
 }
 .chip-select.active select { color: var(--accent-text); }
 .chip-select select:focus { outline: none; }
@@ -324,6 +325,10 @@ a.btn:hover { text-decoration: none; }
 .cards { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 10px; overflow-y: auto; min-height: 60px; }
 .col-empty { margin: 2px 4px 6px; padding: 18px 10px; border: 1px dashed var(--border-strong); border-radius: 9px; text-align: center; color: var(--text-3); font-size: 12.5px; }
 .col.dim { opacity: .35; }
+/* flex items default to min-width: auto, so one long nowrap chip would widen its card and the whole column */
+.col, .card, .card-tags { min-width: 0; }
+.card-tags > .tag { max-width: 100%; min-width: 0; overflow: hidden; }
+.card-tags > .tag.repo { display: block; line-height: 18px; text-overflow: ellipsis; } /* ellipsis needs a block box */
 .col.over { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .col.over .col-empty { border-color: var(--accent); color: var(--accent-text); }
 
@@ -376,7 +381,8 @@ a.btn:hover { text-decoration: none; }
 .card[data-type="epic"] { border-left: 3px solid var(--accent); }
 .tag.epic-chip { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; max-width: 100%; }
 .tag.parent-chip { max-width: 100%; }
-.tag.epic-chip span, .tag.parent-chip span { overflow: hidden; text-overflow: ellipsis; }
+.tag.epic-chip span, .tag.parent-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.epic-chip svg.i, .tag.parent-chip svg.i { flex: none; }
 .tag.epic-chip svg.i { fill: currentColor; }
 
 .child-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 120px; }
