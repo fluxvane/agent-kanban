@@ -28,6 +28,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from agent_kanban.server import sentry_init
 from agent_kanban.storage import db as _db
 
 NOTIFY_CHANNEL = "kanban_events"
@@ -66,12 +67,14 @@ def _ts():
 
 
 def log(msg, level="info", **fields):
-    """One log line on stdout. Callers must not pass secrets, headers, cookies, bodies or queries."""
+    """One log line on stdout. Callers must not pass secrets, headers, cookies, bodies or queries.
+    The line is also mirrored to Sentry Logs when sentry_init is active (no-op otherwise)."""
     if json_logs():
         _write_line(json.dumps({"ts": _ts(), "level": level, "msg": msg, **fields}, default=str))
     else:
         extra = "".join(f" {k}={_clean(v)}" for k, v in fields.items())
         _write_line(f"{_ts()} {level} {_clean(msg)}{extra}")
+    sentry_init.forward(level, msg, **fields)
 
 
 def access(method, path, status, ms, rid):
@@ -94,6 +97,8 @@ def access(method, path, status, ms, rid):
         )
     else:
         _write_line(f"{_ts()} access {_clean(method, 16)} {_clean(path, 200)} {status} {ms:.1f}ms rid={rid}")
+    # Per-request lines ship only when SENTRY_LOGS_LEVEL=debug: they are one per request.
+    sentry_init.forward("debug", "access", method=method, path=path, status=status, ms=round(ms, 1), rid=rid)
 
 
 def new_request_id(incoming=None):
