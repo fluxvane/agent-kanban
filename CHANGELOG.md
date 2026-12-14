@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+### Fixed
+- **Board: a long epic title no longer widens its column.** The epic chip on a card (and a long repo name) kept
+  the column from shrinking, so one card could stretch a column across the screen. Chips now end with "…", and
+  the Epic and Repo filters cap their width the same way.
+- **PyPI publish.** The release job's own `permissions:` block replaced the workflow's `contents: read`, so it could
+  not check out the repository and no version since 0.3.0 reached PyPI. The job now keeps `contents: read`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
