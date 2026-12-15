@@ -1,7 +1,8 @@
 """Compact responses.
 
 kanban_add/kanban_claim/kanban_update (MCP) and CLI `claim` return a compact
-summary by default ({id,status,lane,title,stale,last_event} plus assignee/mrs when set); pass
+summary by default ({id,status,lane,title,stale,last_event} plus assignee/mrs/worktree/blocker_kind/
+lease_expires_at when set); pass
 full=true / --full for the old full-task shape. kanban_get/CLI `show` keep the
 old full-task shape by default (see tests/test_compat_mcp.py::test_worker_happy_path,
 which relies on it) and grow an opt-in compact=true / --compact instead.
@@ -16,8 +17,21 @@ import unittest
 from agent_kanban import core as k
 from tests.helpers import McpClient, TempDBTestCase
 
-# Compact summaries only carry these keys; empty ones (assignee, mrs, last_event) drop out.
-COMPACT_KEYS = {"id", "status", "lane", "title", "stale", "assignee", "mrs", "last_event"}
+# Compact summaries only carry these keys; empty ones (assignee, mrs, worktree, blocker_kind,
+# lease_expires_at, last_event) drop out.
+COMPACT_KEYS = {
+    "id",
+    "status",
+    "lane",
+    "title",
+    "stale",
+    "assignee",
+    "mrs",
+    "worktree",
+    "blocker_kind",
+    "lease_expires_at",
+    "last_event",
+}
 COMPACT_REQUIRED = {"id", "status", "lane", "title", "stale"}
 
 

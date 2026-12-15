@@ -459,7 +459,7 @@ _TABLE_OPTIONAL = {
     "mrs": "",
     "repo": "",
     "worktree": "",
-    "lease_expires_at": None,
+    "lease_expires_at": "",
     "blocker_kind": "",
     "blocked_by": [],
     "progress": None,
