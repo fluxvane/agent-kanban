@@ -5,6 +5,7 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
+    BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
     OPEN,
     STATUSES,
@@ -369,7 +370,7 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs"):
+    for f in ("assignee", "mrs", "blocker_kind"):
         if task.get(f):
             out[f] = task[f]
     if last:
@@ -406,6 +407,8 @@ def compact_list_item(task):
         out["blocked_by"] = task["blocked_by"]
     if task.get("progress"):
         out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
+    if task.get("blocker_kind"):
+        out["blocker_kind"] = task["blocker_kind"]
     return out
 
 
@@ -421,11 +424,12 @@ _COMPACT_ORDER = [
     "title",
     "mrs",
     "repo",
+    "blocker_kind",
     "updated_at",
     "blocked_by",
     "progress",
 ]
-_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocked_by": [], "progress": None}
+_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocker_kind": "", "blocked_by": [], "progress": None}
 
 
 def list_table(items, full=False):
@@ -449,7 +453,7 @@ def last_event_id():
         return c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM events", last=True).fetchone()["n"]
 
 
-def _task_filter(b, lane, assignee, q):
+def _task_filter(b, lane, assignee, q, blocker_kind=None):
     """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q filters.
     q matches case-insensitively (ILIKE). Scope first (per-user data
     scope, SYSTEM unfiltered), then the plain board filters."""
@@ -468,6 +472,9 @@ def _task_filter(b, lane, assignee, q):
     if q:
         sql += " AND (title ILIKE %s ESCAPE '\\' OR description ILIKE %s ESCAPE '\\')"
         a += [f"%{_like_esc(q)}%", f"%{_like_esc(q)}%"]
+    if blocker_kind:
+        sql += " AND blocker_kind=%s"
+        a.append(blocker_kind)
     return sql, a
 
 
@@ -483,7 +490,9 @@ def _hydrate(c, rows):
         hyd.apply(d)
 
 
-def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None):
+def list_tasks(
+    status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None, blocker_kind=None
+):
     """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
     (last_event_id) *before* calling, so a change landing in between is seen again, never lost."""
     with _session(write=False) as c:
@@ -495,7 +504,9 @@ def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, b
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
             a.append(list(OPEN))
-        fsql, fa = _task_filter(b, lane, assignee, q)
+        if blocker_kind and blocker_kind not in BLOCKER_KINDS:
+            raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
         sql += fsql
         a += fa
         if since is not None:

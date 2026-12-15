@@ -26,7 +26,9 @@ N_TASKS = 30
 # empty fields (assignee/mrs/repo/open_task_ids/last_event) drop out of compact shapes and
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
 BUDGET = {
-    "tools_list": 4300,
+    # raised 4300 -> 4800 for ticket #8041: the blocker_kind enum property on kanban_list/kanban_update
+    # (4465 B measured).
+    "tools_list": 4800,
     "list_item": 170,  # one compact kanban_list item as it appears on the wire
     "agents_row": 100,  # one compact kanban_agents row
     "skill_md": 3700,

@@ -73,6 +73,7 @@ def _parser():
     x.add_argument("--lane")
     x.add_argument("--status")
     x.add_argument("--assignee")
+    x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="only blocked tasks with this blocker kind")
     x.add_argument("--all", action="store_true")
     x.add_argument(
         "--full", action="store_true", help="with --json, print the full task shape instead of a compact summary"
@@ -130,6 +131,7 @@ def _parser():
     x.add_argument("--repo", help="repo this task touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this task touches, for the overlap warning")
     x.add_argument("--type", help="change the issue type (must fit its parent and children)")
+    x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="why the task is blocked (blocked tasks only)")
     x.add_argument("--op-id")
     x.add_argument(
         "--force",
@@ -162,6 +164,12 @@ def _parser():
                 "--force",
                 action="store_true",
                 help="override a block from an open/failed-pipeline MR (requires --note as the reason)",
+            )
+        if name == "block":
+            x.add_argument(
+                "--blocker-kind",
+                choices=list(_BLOCKER_KINDS),
+                help="why it is blocked: decision, credential, external, upstream or infra",
             )
     x = s.add_parser("pause")
     _globals(x, suppress=True)
@@ -328,6 +336,9 @@ def _parser():
 
 
 _HOOK_EVENTS = ("post-tool-use", "session-end")
+# Mirrors core.BLOCKER_KINDS (pinned equal by tests/test_blocker_kind.py): the parser runs before core
+# is imported, and a new import here would need classifying in remote.CLIENT_MODULES.
+_BLOCKER_KINDS = ("decision", "credential", "external", "upstream", "infra")
 
 
 def _hook(event):
@@ -470,7 +481,7 @@ def main(argv=None):
                 rc = remote.from_config()  # same call surface as core: everything below is unchanged
                 k, boards = rc, rc.boards
         if a.cmd == "list":
-            rows = k.list_tasks(a.status, a.lane, a.assignee, a.all, board=board_arg)
+            rows = k.list_tasks(a.status, a.lane, a.assignee, a.all, board=board_arg, blocker_kind=a.blocker_kind)
             if as_json:
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
@@ -541,6 +552,7 @@ def main(argv=None):
                 repo=a.repo,
                 paths=_split_paths(a.paths),
                 type=a.type,
+                blocker_kind=a.blocker_kind,
             )
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "move":
@@ -550,7 +562,17 @@ def main(argv=None):
             out = k.update(a.id, a.agent, "done", a.note, a.mr, a.report, op_id=a.op_id, link=a.link, force=a.force)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "block":
-            out = k.update(a.id, a.agent, "blocked", a.note, a.mr, a.report, op_id=a.op_id, link=a.link)
+            out = k.update(
+                a.id,
+                a.agent,
+                "blocked",
+                a.note,
+                a.mr,
+                a.report,
+                op_id=a.op_id,
+                link=a.link,
+                blocker_kind=a.blocker_kind,
+            )
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "pause":
             out = k.pause(a.id, a.agent, a.until, a.note, op_id=a.op_id)
