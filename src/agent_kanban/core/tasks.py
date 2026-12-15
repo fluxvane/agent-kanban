@@ -372,6 +372,10 @@ def compact(task):
     for f in ("assignee", "mrs"):
         if task.get(f):
             out[f] = task[f]
+    # A leased task shows until when it is held, so a second agent can see a live holder (and how
+    # soon the lease lapses) without opening the card.
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     if last:
         out["last_event"] = last
     if task.get("overlap_warning"):
@@ -406,6 +410,8 @@ def compact_list_item(task):
         out["blocked_by"] = task["blocked_by"]
     if task.get("progress"):
         out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     return out
 
 
@@ -421,11 +427,12 @@ _COMPACT_ORDER = [
     "title",
     "mrs",
     "repo",
+    "lease_expires_at",
     "updated_at",
     "blocked_by",
     "progress",
 ]
-_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocked_by": [], "progress": None}
+_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "lease_expires_at": None, "blocked_by": [], "progress": None}
 
 
 def list_table(items, full=False):

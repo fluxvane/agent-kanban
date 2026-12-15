@@ -115,6 +115,7 @@ def _parser():
     )
     x.add_argument("--repo", help="repo this claim touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this claim touches, for the overlap warning")
+    x.add_argument("--note", help="required with --force: why this expired-lease task is being stolen")
     x = s.add_parser("update")
     _globals(x, suppress=True)
     x.add_argument("id", type=int)
@@ -519,6 +520,7 @@ def main(argv=None):
                 force=a.force,
                 repo=a.repo,
                 paths=_split_paths(a.paths),
+                note=a.note,
             )
             if not t:
                 print("no todo task available")
