@@ -149,7 +149,7 @@ class TestLeaseFollowsTheAgentName(AuthzCase):
         clock.advance(1.3)
         outcome, _ = self.run_as("editor", lambda: k.claim("W2", tid))
         self.assertEqual(outcome, "error")
-        outcome, _ = self.run_as("editor", lambda: k.claim("W2", tid, force=True))
+        outcome, _ = self.run_as("editor", lambda: k.claim("W2", tid, force=True, note="W1 gone"))
         self.assertEqual(outcome, "ok")
         row = self.sql("SELECT assignee, status FROM tasks WHERE id=%s", (tid,))[0]
         self.assertEqual((row["assignee"], row["status"]), ("W2", "claimed"))

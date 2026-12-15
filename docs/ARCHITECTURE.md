@@ -83,7 +83,7 @@ mixin, or a module called from `app.EXTRA_GET` / `EXTRA_WRITE`.
 Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them in this order:
 
 1. `md.js`, `hierarchy.js` (issue-type rules, mirrors `core/hierarchy.py`; node-tested), `auth.js`
-2. `app-base.js` (helpers, `api`, formatting, modal)
+2. `app-base.js` (helpers, `api`, formatting, modal), then `mdfield.js` (the shared markdown editor field: toolbar, Write/Preview tabs, image upload; calls `md.js`/`el` from earlier files)
 3. `app-state.js`
 4. the views: `app-board.js`, `app-needs.js`, `app-agents.js`, `app-metrics.js`, `app-history.js`
 5. `app-drawer.js`

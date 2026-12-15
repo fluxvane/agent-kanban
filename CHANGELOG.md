@@ -11,6 +11,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `upstream` or `infra` (`block --blocker-kind`, `update --blocker-kind`, MCP `blocker_kind`). It shows on
   the card and in list rows, filters with `list --blocker-kind credential`, and clears when the task
   leaves `blocked`. (#8041)
+- **`list --query` / `kanban_list query`.** Text search over title and description (case-insensitive,
+  wildcards literal), combining with the lane/status/assignee filters, so "does a card like this
+  already exist?" no longer means dumping the board. (#8040)
+- **A claim can bind its worktree.** The `claim --worktree DIR` flag (and `update --worktree DIR`) records
+  the directory on the task, so the card shows it, `worktree_bindings` lists it and a cleanup cannot sweep
+  a live agent's directory: `agent-kanban worktree show` lists every binding, and `worktree gc` removes only done tasks whose worktree is clean and merged. (#8038)
+- **`board set-description`.** Set or clear a board's description from the terminal (`agent-kanban board set-description NAME TEXT|--clear`); it was already readable in `board show`/the UI but had no CLI setter (and no RPC path). (#8037)
+- **A Markdown editor in the board.** The description and note fields share one editor: a formatting toolbar,
+  Write / Preview tabs, ⌘B / ⌘I / ⌘K / ⌘E shortcuts, and image paste, drop or pick. In the New task dialog images
+  are attached while you write and uploaded when the task is created, and a Template picker fills in a bug,
+  story or investigation skeleton.
+- **Tables, task lists and nested lists render.** Task text written by agents often contains pipe tables,
+  `- [ ]` checkboxes and indented sub-lists; they used to collapse into flat paragraphs.
+- **`kanban_attach` and `kanban_render` MCP tools.** `kanban_attach {id, path | data_base64}` uploads an image
+  to a task's screenshot folder and answers with the markdown to embed in its description or a note (an agent
+  could not attach a screenshot before). `kanban_render {text}` answers with the block tree the board will
+  build plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render).
+  `/guide` now documents the Markdown subset the board renders. `tools/list` grows by about 800 bytes.
+
+### Changed
+- **Stealing an expired lease needs a note.** `claim --force` (CLI) / `force=true` (MCP) now requires a reason, recorded on the `stolen` event — mirroring `update --force`. The refusal names the holder, how long ago the lease expired and when the task was last touched; the compact shapes carry `lease_expires_at` for leased tasks so a live holder is visible in `list`. (#8039)
 
 ## [0.5.0] - 2026-12-14
 

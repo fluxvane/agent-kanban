@@ -370,9 +370,13 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "blocker_kind"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind"):
         if task.get(f):
             out[f] = task[f]
+    # A leased task shows until when it is held, so a second agent can see a live holder (and how
+    # soon the lease lapses) without opening the card.
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     if last:
         out["last_event"] = last
     if task.get("overlap_warning"):
@@ -407,8 +411,12 @@ def compact_list_item(task):
         out["blocked_by"] = task["blocked_by"]
     if task.get("progress"):
         out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
+    if task.get("worktree"):
+        out["worktree"] = task["worktree"]
     if task.get("blocker_kind"):
         out["blocker_kind"] = task["blocker_kind"]
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     return out
 
 
@@ -424,12 +432,23 @@ _COMPACT_ORDER = [
     "title",
     "mrs",
     "repo",
+    "worktree",
+    "lease_expires_at",
     "blocker_kind",
     "updated_at",
     "blocked_by",
     "progress",
 ]
-_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocker_kind": "", "blocked_by": [], "progress": None}
+_TABLE_OPTIONAL = {
+    "assignee": "",
+    "mrs": "",
+    "repo": "",
+    "worktree": "",
+    "lease_expires_at": None,
+    "blocker_kind": "",
+    "blocked_by": [],
+    "progress": None,
+}
 
 
 def list_table(items, full=False):
@@ -488,6 +507,24 @@ def _hydrate(c, rows):
     hyd = _Hydration(c.batch(*_hydrate_stmts(ids), last=True), ids)
     for d in rows:
         hyd.apply(d)
+
+
+def worktree_bindings(board=None):
+    """Every task carrying a bound worktree path: [{id, title, status, assignee, lane, board, worktree}].
+
+    The list a cleanup consults before removing a directory, so it cannot delete a live agent's
+    worktree by mistake. Board-readable scope (not per-user): a binding is meant to be seen by
+    whoever might sweep it."""
+    with _session(write=False) as c:
+        rf, ra = authz.read_filter("board")
+        sql = f"SELECT id, title, status, assignee, lane, board, worktree FROM tasks WHERE worktree != ''{rf}"
+        a = list(ra)
+        b = boards.resolve(board)[0]
+        if b != "*":
+            sql += " AND board=%s"
+            a.append(b)
+        sql += " ORDER BY id"
+        return [dict(r) for r in c.execute(sql, a)]
 
 
 def list_tasks(

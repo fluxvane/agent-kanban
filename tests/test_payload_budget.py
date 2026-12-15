@@ -26,10 +26,12 @@ N_TASKS = 30
 # empty fields (assignee/mrs/repo/open_task_ids/last_event) drop out of compact shapes and
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
 BUDGET = {
-    # raised 4300 -> 4800 for ticket #8041: the blocker_kind enum property on kanban_list/kanban_update
-    # (4465 B measured).
-    "tools_list": 4800,
-    "list_item": 170,  # one compact kanban_list item as it appears on the wire
+    # tools_list: 4300 -> 4700 (#8038) -> 5150 (#65 attach/render) -> 5550 (#8041 blocker_kind props;
+    # 5207 B measured on the merged tree).
+    "tools_list": 5550,
+    # 148 -> 173 B (raised 170 -> 185): a leased row now carries lease_expires_at, so a second
+    # orchestrator sees the holder AND until when before claiming (ticket #8039).
+    "list_item": 185,  # one compact kanban_list item as it appears on the wire
     "agents_row": 100,  # one compact kanban_agents row
     "skill_md": 3700,
 }
@@ -91,16 +93,17 @@ class TestPayloadBudget(TempDBTestCase):
 
     def test_compact_list_without_deps_or_epics_pays_nothing_extra(self):
         # blocked_by/progress: blocked_by/progress and empty assignee/mrs ride along only when present;
-        # this board has no deps/epics, every task carries a repo, a third carry an assignee.
-        optional = {"assignee", "mrs", "repo", "blocked_by", "progress"}
+        # this board has no deps/epics, every task carries a repo, a third carry an assignee (and a lease).
+        optional = {"assignee", "mrs", "repo", "lease_expires_at", "blocked_by", "progress"}
         items = json.loads(tool_text("kanban_list"))
         for item in items:
             self.assertLessEqual(set(item), set(LIST_KEYS) | optional)
             self.assertLessEqual(set(LIST_KEYS), set(item))
         table = json.loads(tool_text("kanban_list", format="table"))
-        # Columns keep the canonical order: repo+assignee have data, mrs/blocked_by/progress do not.
+        # Columns keep the canonical order: repo+assignee+lease have data, mrs/blocked_by/progress do not.
         self.assertEqual(
-            table["columns"], ["id", "status", "priority", "lane", "assignee", "title", "repo", "updated_at"]
+            table["columns"],
+            ["id", "status", "priority", "lane", "assignee", "title", "repo", "lease_expires_at", "updated_at"],
         )
 
     def test_compact_list_with_dep_and_epic_stays_within_budget(self):
@@ -110,7 +113,7 @@ class TestPayloadBudget(TempDBTestCase):
         text = tool_text("kanban_list")
         items = json.loads(text)
         self.assertEqual(
-            {"blocked_by", "progress", "assignee", "repo"},
+            {"blocked_by", "progress", "assignee", "repo", "lease_expires_at"},
             {key for i in items for key in i} - set(LIST_KEYS),
         )
         per_item = len(text.encode()) / len(items)

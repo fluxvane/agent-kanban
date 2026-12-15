@@ -297,9 +297,15 @@ ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task';
 {_V20_TYPES_BACKFILL};
 """
 
-# v21: the structured reason a task is blocked ('' = none / not blocked). Filterable in list, so
+# v21: the worktree a claim is bound to ('' = none). A cleanup consults it (worktree_bindings) before
+# removing a directory, so a live agent's worktree is never swept by mistake (ticket #8038).
+_V21_TASK_WORKTREE = """
+ALTER TABLE tasks ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+"""
+
+# v22: the structured reason a task is blocked ('' = none / not blocked). Filterable in list, so
 # "what can actually be finished" is a query, not a reading exercise (ticket #8041).
-_V21_BLOCKER_KIND = """
+_V22_BLOCKER_KIND = """
 ALTER TABLE tasks ADD COLUMN blocker_kind TEXT NOT NULL DEFAULT '';
 """
 
@@ -315,7 +321,8 @@ MIGRATIONS: list[tuple[int, str]] = [
     (18, _V18_PRESENCE_PER_USER),
     (19, _V19_BOARD_MANAGE),
     (20, _V20_ISSUE_TYPES),
-    (21, _V21_BLOCKER_KIND),
+    (21, _V21_TASK_WORKTREE),
+    (22, _V22_BLOCKER_KIND),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 
