@@ -30,11 +30,15 @@ class TestCompactListMcp(TempDBTestCase):
         self.assertEqual(rows[0]["repo"], "be-app")
 
     def test_list_full_opt_out(self):
+        # A full list pages and previews (#8050); with_description is the way back to full text.
         with McpClient(self.dbpath) as mcp:
             mcp.tool("kanban_add", title="x")
-            rows = mcp.tool("kanban_list", full=True)
-        self.assertIn("description", rows[0])
-        self.assertIn("created_at", rows[0])
+            env = mcp.tool("kanban_list", full=True)
+            full = mcp.tool("kanban_list", full=True, with_description=True)
+        self.assertNotIn("description", env["tasks"][0])
+        self.assertIn("description_preview", env["tasks"][0])
+        self.assertIn("created_at", env["tasks"][0])
+        self.assertIn("description", full["tasks"][0])
 
     def test_compat_list_still_has_id_and_board_scoping(self):
         # test_compat_mcp.py / test_mcp_v2.py only ever check `id` on list items.
@@ -123,8 +127,10 @@ class TestCompactListAgentsCli(TempDBTestCase):
     def test_list_json_full_flag(self):
         self._run("add", "x")
         r = self._run("list", "--json", "--full")
-        rows = json.loads(r.stdout)
-        self.assertIn("description", rows[0])
+        env = json.loads(r.stdout)
+        self.assertEqual(env["total"], 1)
+        self.assertNotIn("description", env["tasks"][0])
+        self.assertIn("description_preview", env["tasks"][0])
 
     def test_list_text_mode_unaffected(self):
         self._run("add", "x")

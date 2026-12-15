@@ -96,8 +96,15 @@ def _parser():
     x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="only blocked tasks with this blocker kind")
     x.add_argument("--all", action="store_true")
     x.add_argument(
-        "--full", action="store_true", help="with --json, print the full task shape instead of a compact summary"
+        "--full",
+        action="store_true",
+        help="with --json, print the full task shape instead of a compact summary (paged at 100 by default; "
+        "descriptions ship as previews unless --with-description)",
     )
+    x.add_argument("--limit", type=int, help="page size (with --offset); a --full list defaults to 100")
+    x.add_argument("--offset", type=int, default=0, help="skip this many matching tasks")
+    x.add_argument("--fields", help="comma-separated fields to keep per task (with --json)")
+    x.add_argument("--with-description", action="store_true", help="with --full, ship full descriptions, not previews")
     x.add_argument(
         "--format",
         choices=["json", "table"],
@@ -517,17 +524,41 @@ def main(argv=None):
                 rc = remote.from_config()  # same call surface as core: everything below is unchanged
                 k, boards = rc, rc.boards
         if a.cmd == "list":
+            paged = a.limit is not None or a.full
+            eff_limit = a.limit if a.limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
             rows = k.list_tasks(
-                a.status, a.lane, a.assignee, a.all, board=board_arg, q=a.query or None, blocker_kind=a.blocker_kind
+                a.status,
+                a.lane,
+                a.assignee,
+                a.all,
+                board=board_arg,
+                q=a.query or None,
+                blocker_kind=a.blocker_kind,
+                limit=eff_limit,
+                offset=a.offset,
+            )
+            total = (
+                k.count_tasks(
+                    a.status, a.lane, a.assignee, a.all, board=board_arg, q=a.query or None, blocker_kind=a.blocker_kind
+                )
+                if paged
+                else None
             )
             if as_json:
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
+                if a.full and not a.with_description:
+                    items = k.preview_descriptions(items)
+                if a.fields:
+                    items = k.project_fields(items, a.fields.split(","))
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
                     import json
 
-                    print(
-                        json.dumps(k.list_table(items, a.full), ensure_ascii=False, separators=(",", ":"), default=str)
-                    )
+                    payload = k.list_table(items, a.full)
+                    if paged:
+                        payload = {"tasks": payload, "total": total, "limit": eff_limit, "offset": a.offset}
+                    print(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str))
+                elif paged:
+                    print(k.dumps({"tasks": items, "total": total, "limit": eff_limit, "offset": a.offset}))
                 else:
                     print(k.dumps(items))
             else:
@@ -539,7 +570,10 @@ def main(argv=None):
                         + f"[{t['status']:<11}] p{t['priority']} {t['lane']:<7} {t['assignee'] or '-':<8} {t['title']}"
                         + (f"  ({t['mrs']})" if t["mrs"] else "")
                     )
-                print(f"{len(rows)} task(s)")
+                if paged:
+                    print(f"showing {len(rows)} of {total} task(s); page with --offset {a.offset + len(rows)}")
+                else:
+                    print(f"{len(rows)} task(s)")
         elif a.cmd == "add":
             t = k.add_task(
                 a.title,

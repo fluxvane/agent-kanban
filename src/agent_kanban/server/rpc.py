@@ -33,6 +33,7 @@ CORE = (
     "add_event",
     "get_task",
     "list_tasks",
+    "count_tasks",
     "agents",
     "context",
     "needs_me",
@@ -62,6 +63,7 @@ READ_ONLY = frozenset(
     {
         "get_task",
         "list_tasks",
+        "count_tasks",
         "agents",
         "context",
         "needs_me",
@@ -85,6 +87,8 @@ LOCAL_PURE = {
     "core": frozenset(
         {
             "compact",
+            "preview_descriptions",
+            "project_fields",
             "compact_list_item",
             "list_table",
             "agent_is_idle",
@@ -93,13 +97,14 @@ LOCAL_PURE = {
             "STATUSES",
             "TYPES",
             "BLOCKER_KINDS",
+            "LIST_PAGE_DEFAULT",
         }
     ),
     "boards": frozenset({"resolve"}),
 }
 # Calls whose result depends on the caller's DEFAULT board when no `board` is passed: the client sends
 # the board it resolved (heartbeat: only for presence-only calls, see core.heartbeat).
-NEEDS_DEFAULT_BOARD = frozenset({"add_task", "claim", "list_tasks", "agents", "context", "heartbeat"})
+NEEDS_DEFAULT_BOARD = frozenset({"add_task", "claim", "list_tasks", "count_tasks", "agents", "context", "heartbeat"})
 
 MISSING_BOARD = "no board given: pass `board` (the client resolves it from .agent-kanban.toml, git or KANBAN_BOARD)"
 

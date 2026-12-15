@@ -78,7 +78,8 @@ class TestListSince(TempDBTestCase):
             table = mcp.tool("kanban_list", since=cur, format="table")
         self.assertEqual(none["tasks"], [])
         self.assertEqual(self.ids(full), [self.a, self.b])
-        self.assertIn("description", full["tasks"][0])
+        self.assertIn("description_preview", full["tasks"][0])  # a full list previews (#8050)
+        self.assertNotIn("description", full["tasks"][0])
         self.assertEqual(set(table["tasks"]), {"columns", "rows"})
         self.assertEqual(len(table["tasks"]["rows"]), 2)
 

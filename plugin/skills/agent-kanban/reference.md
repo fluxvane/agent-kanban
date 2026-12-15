@@ -134,6 +134,8 @@ The MCP tools only appear in sessions where the `kanban` MCP server is registere
 ```bash
 agent-kanban list --board myrepo                 # open tasks on a board (add --all for closed)
 agent-kanban list --json --format table         # {columns,rows} like kanban_list format=table (add --full for every field)
+agent-kanban list --all --full --json           # paged at 100: {tasks,total,limit,offset}; descriptions are previews (--with-description for full text)
+agent-kanban list --limit 20 --offset 40 --fields id,title,status --json   # page + field projection (--json only)
 agent-kanban list --board '*'                    # every board, each line prefixed [<board>]
 agent-kanban --db "$URL" list                      # global flags work before or after the subcommand
 agent-kanban claim W97 --lane worker             # next todo in lane (atomic)
