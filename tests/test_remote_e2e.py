@@ -313,6 +313,20 @@ class TestCli(RemoteCase):
         r = self.cli("list", "--json", "--all")
         self.assertEqual([t["status"] for t in json.loads(r.stdout) if t["id"] == tid], ["done"])
 
+    def test_list_full_pages_in_remote_mode(self):
+        # #8050: --full pages and counts; the count must resolve the default board client-side
+        # like list_tasks does (NEEDS_DEFAULT_BOARD), or the server answers "no board given".
+        r = self.cli("add", "paged remotely", "--desc", "x" * 300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.cli("list", "--all", "--full", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = json.loads(r.stdout)
+        self.assertGreaterEqual(env["total"], 1)
+        mine = [t for t in env["tasks"] if t["title"] == "paged remotely"]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["description_preview"], "x" * 200)
+        self.assertNotIn("description", mine[0])
+
     def test_output_is_identical_to_direct_mode(self):
         with self.as_system():
             k.add_task("same output", "d", board="alpha")

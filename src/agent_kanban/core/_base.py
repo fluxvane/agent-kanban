@@ -16,6 +16,14 @@ STATUSES = ["todo", "claimed", "in_progress", "waiting_ci", "review", "blocked",
 # Why a task is blocked, structured (#8041): '' means no kind recorded (unblocked, or blocked without one).
 BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"]
 
+# List paging (#8050): a --full list defaults to one page of this size (compact lists stay unbounded);
+# no list may ask for more than LIST_PAGE_MAX rows in one call.
+LIST_PAGE_DEFAULT = 100
+LIST_PAGE_MAX = 1000
+
+# How much of a description a bulk list carries (the board payload's preview); full text is per-card.
+DESCRIPTION_PREVIEW_CHARS = 200
+
 
 OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
 

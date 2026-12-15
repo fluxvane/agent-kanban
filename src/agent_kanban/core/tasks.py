@@ -6,7 +6,9 @@ from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
     BLOCKER_KINDS,
+    DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
+    LIST_PAGE_MAX,
     OPEN,
     STATUSES,
     _agent_role,
@@ -542,11 +544,92 @@ def worktree_bindings(board=None):
         return [dict(r) for r in c.execute(sql, a)]
 
 
+# The fields a list caller may project to (`fields=`): the compact keys plus the full-shape ones worth
+# asking for in bulk. Anything else is refused rather than silently dropped.
+LIST_FIELDS = frozenset(
+    {
+        "id",
+        "title",
+        "description",
+        "description_preview",
+        "status",
+        "lane",
+        "repo",
+        "priority",
+        "assignee",
+        "board",
+        "type",
+        "parent_id",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "lease_expires_at",
+        "blocker_kind",
+        "worktree",
+        "paused_until",
+        "resume_hint",
+        "report",
+        "links",
+        "mrs",
+        "paths",
+        "stale",
+        "blocked_by",
+        "blocking",
+        "depends_on",
+        "progress",
+        "children",
+    }
+)
+
+
+def _page(limit, offset):
+    """Validate a list page: limit None (all) or 0..LIST_PAGE_MAX, offset >= 0."""
+    if isinstance(offset, bool) or not isinstance(offset, int) or 0 > offset:
+        raise ValueError("offset must be a non-negative integer")
+    if limit is None:
+        return None, offset
+    if isinstance(limit, bool) or not isinstance(limit, int) or 0 > limit:
+        raise ValueError("limit must be a non-negative integer")
+    if limit > LIST_PAGE_MAX:
+        raise ValueError(f"limit must be at most {LIST_PAGE_MAX}")
+    return limit, offset
+
+
+def project_fields(items, fields):
+    """Keep only `fields` in each item (a caller's projection); refuses unknown field names."""
+    fields = [f.strip() for f in fields if f and f.strip()]
+    unknown = [f for f in fields if f not in LIST_FIELDS]
+    if unknown:
+        raise ValueError(f"unknown field(s) {', '.join(unknown)}; fields: {', '.join(sorted(LIST_FIELDS))}")
+    return [{k: v for k, v in item.items() if k in fields} for item in items]
+
+
+def preview_descriptions(items):
+    """Swap each item's description for a preview (the bulk-list shape): full text ships only for a
+    single card (show/get). Items without a description are untouched."""
+    for t in items:
+        if "description" in t:
+            t["description_preview"] = (t.pop("description") or "")[:DESCRIPTION_PREVIEW_CHARS]
+    return items
+
+
 def list_tasks(
-    status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None, blocker_kind=None
+    status=None,
+    lane=None,
+    assignee=None,
+    include_closed=False,
+    *,
+    board=None,
+    q=None,
+    since=None,
+    blocker_kind=None,
+    limit=None,
+    offset=0,
 ):
     """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
-    (last_event_id) *before* calling, so a change landing in between is seen again, never lost."""
+    (last_event_id) *before* calling, so a change landing in between is seen again, never lost.
+    limit/offset page the (priority, id)-ordered result; limit=None means no cap."""
+    limit, offset = _page(limit, offset)
     with _session(write=False) as c:
         b = boards.resolve(board)[0]
         sql, a = "SELECT * FROM tasks WHERE true", []
@@ -565,6 +648,29 @@ def list_tasks(
             sql += " AND id IN (SELECT task_id FROM events WHERE id > %s)"
             a.append(int(since))
         sql += " ORDER BY priority, id"
+        if limit is not None:
+            sql += " LIMIT %s OFFSET %s"
+            a += [limit, offset]
+        elif offset:
+            sql += " OFFSET %s"
+            a.append(offset)
         rows = [dict(r) for r in c.execute(sql, a)]
         _hydrate(c, rows)
         return rows
+
+
+def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, blocker_kind=None):
+    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, no `since`."""
+    if blocker_kind and blocker_kind not in BLOCKER_KINDS:
+        raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+    with _session(write=False) as c:
+        b = boards.resolve(board)[0]
+        sql, a = "SELECT COUNT(*) AS n FROM tasks WHERE true", []
+        if status:
+            sql += " AND status=%s"
+            a.append(status)
+        elif not include_closed:
+            sql += " AND status = ANY(%s::text[])"
+            a.append(list(OPEN))
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
+        return c.execute(sql + fsql, a + fa).fetchone()["n"]

@@ -36,16 +36,13 @@ def _closed_window(q):
     return days, limit
 
 
-DESCRIPTION_PREVIEW_CHARS = 200
-
-
 def _board_payload(**kw):
     """core.board_view() for the UI: the full `description` of every task is
     swapped for `description_preview` (the drawer loads the full text from
     /api/task/<id>; search goes through the server's `q`)."""
     view = k.board_view(**kw)
     for t in view["tasks"]:
-        t["description_preview"] = (t.pop("description", None) or "")[:DESCRIPTION_PREVIEW_CHARS]
+        t["description_preview"] = (t.pop("description", None) or "")[: k.DESCRIPTION_PREVIEW_CHARS]
     return view
 
 

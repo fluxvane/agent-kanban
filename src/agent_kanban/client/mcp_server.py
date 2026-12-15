@@ -152,6 +152,20 @@ def _cursor(v):
     return v
 
 
+def _page_value(v, name):
+    """A limit/offset argument: None, or a non-negative integer (digit strings accepted, like `since`)."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int):
+        if isinstance(v, str) and v.strip().isdigit():
+            v = int(v)
+        else:
+            raise ValueError(f"{name} must be a non-negative integer")
+    if 0 > v:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return v
+
+
 def _list(a):
     fmt = a.get("format") or "json"
     if fmt not in FORMATS:
@@ -159,25 +173,48 @@ def _list(a):
     since = _cursor(a.get("since"))
     cursor = k.last_event_id() if since is not None else None  # before the query: at-least-once
     full = _flag(a, "full")
-    tasks = k.list_tasks(
-        a.get("status"),
-        a.get("lane"),
-        a.get("assignee"),
-        a.get("include_closed", False),
-        board=a.get("board") or BOARD,
-        q=a.get("query") or None,
-        since=since,
-        blocker_kind=a.get("blocker_kind") or None,
-    )
+    limit = _page_value(a.get("limit"), "limit")
+    offset = _page_value(a.get("offset"), "offset") or 0
+    # A full list is paged by default (the bulk payload); an explicit limit always pages. Compact
+    # lists stay unbounded and bare, as before.
+    paged = limit is not None or full
+    eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
+    filters = {
+        "status": a.get("status"),
+        "lane": a.get("lane"),
+        "assignee": a.get("assignee"),
+        "include_closed": a.get("include_closed", False),
+        "board": a.get("board") or BOARD,
+        "q": a.get("query") or None,
+        "blocker_kind": a.get("blocker_kind") or None,
+    }
+    tasks = k.list_tasks(**filters, since=since, limit=eff_limit, offset=offset)
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
+    if full and not _flag(a, "with_description"):
+        items = k.preview_descriptions(items)
+    fields = a.get("fields")
+    if fields:
+        items = k.project_fields(items, fields.split(",") if isinstance(fields, str) else fields)
     out = _table(items, full) if fmt == "table" else items
-    return out if since is None else {"cursor": cursor, "tasks": out}
+    if since is None and not paged:
+        return out
+    env = {}
+    if since is not None:
+        env["cursor"] = cursor
+    env["tasks"] = out
+    if paged:
+        env["total"] = k.count_tasks(**filters)
+        env["limit"] = eff_limit
+        env["offset"] = offset
+    return env
 
 
 TOOLS = {
     "kanban_list": (
         "List tasks (open unless include_closed; board '*' = all). Compact; full=true for all fields. "
-        "query = text the title or description must contain. "
+        "query = text the title or description must contain. limit/offset page the result (a full list "
+        "pages at 100 by default and ships description_preview unless with_description); fields projects "
+        "each item to those keys. "
         "format=table: {columns,rows}. since=<event id>: {cursor,tasks} changed since.",
         S(
             lane=STR,
@@ -190,6 +227,10 @@ TOOLS = {
             since=INT,
             query=STR,
             blocker_kind={"type": "string", "enum": list(k.BLOCKER_KINDS)},
+            limit=INT,
+            offset=INT,
+            fields=STR,
+            with_description={"type": "boolean"},
         ),
         lambda a: _list(a),
     ),

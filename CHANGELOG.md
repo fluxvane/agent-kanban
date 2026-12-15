@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the ref, so an infrastructure timeout can be classified without leaving the CLI. (#8042)
 
 ### Added
+- **Paged, projected list output.** `list --full` / `kanban_list full=true` now pages at 100 by default
+  (`--limit`/`--offset`, capped at 1000) and returns `{tasks, total, limit, offset}` instead of every card's
+  full text; bulk lists ship `description_preview` (full text stays with `show`/`get`, or `--with-description`),
+  and `--fields` / `fields` projects each item to the requested keys. Compact lists are unchanged. (#8050)
 - **File links as evidence.** A card can link a repository path (`knowledge/50-Reports/brief.md`, `./x.md`,
   or an explicit `file:` prefix) as a `file` link next to its MR links — visible in `show` and the task
   panel (file icon), never counted as an MR. Plain URLs were already `link` kind. (#8044)

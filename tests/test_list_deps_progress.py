@@ -17,7 +17,10 @@ class TestCompactDepsProgress(TempDBTestCase):
 
     def items(self, **args):
         with McpClient(self.dbpath) as mcp:
-            return {t["id"]: t for t in mcp.tool("kanban_list", **args)}
+            rows = mcp.tool("kanban_list", **args)
+        if isinstance(rows, dict):  # a paged/full call (#8050) is an envelope
+            rows = rows["tasks"]
+        return {t["id"]: t for t in rows}
 
     def test_blocked_task_lists_unfinished_dependencies(self):
         got = self.items()
@@ -99,12 +102,14 @@ class TestTableColumns(TempDBTestCase):
         self.assertEqual(len(rows), 1)
 
     def test_full_table_unchanged(self):
+        # Both shapes page (#8050): envelopes whose `tasks` payloads carry the same data.
         a = k.add_task("a")["id"]
         k.add_task("b", depends_on=[a])
         with McpClient(self.dbpath) as mcp:
             full = mcp.tool("kanban_list", full=True)
             t = mcp.tool("kanban_list", full=True, format="table")
-        self.assertEqual([dict(zip(t["columns"], r)) for r in t["rows"]], full)
+        t = t["tasks"]
+        self.assertEqual([dict(zip(t["columns"], r)) for r in t["rows"]], full["tasks"])
 
 
 if __name__ == "__main__":
