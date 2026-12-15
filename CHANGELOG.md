@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
 ### Fixed
 - **The remote client retries a 502 on reads and op-id writes, and says why a write may have landed.**
   GETs, read-only RPC calls and calls carrying an `op_id` are retried twice with a short backoff; a failed
