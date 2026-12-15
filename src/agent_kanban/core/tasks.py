@@ -145,44 +145,55 @@ def add_task(
 
 
 def _apply_mr_state(links, state_map):
-    """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status}}
-    map (both '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
+    """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status, pipeline_detail}}
+    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
     for link in links:
         if link.get("kind") == "mr":
             found = (state_map or {}).get(link["ref"], {})
             link["state"] = found.get("state", "")
             link["pipeline_status"] = found.get("pipeline_status", "")
+            link["pipeline_detail"] = found.get("pipeline_detail", "")
     return links
 
 
-def set_mr_state(c, task_id, ref, state, pipeline_status):
+def set_mr_state(c, task_id, ref, state, pipeline_status, detail=""):
     """Upsert one MR's synced state; returns True iff it actually changed
-    (new ref, or a different state/pipeline_status than last time) so the
-    caller only logs an event when there's real news. One round trip."""
+    (new ref, or a different state/pipeline_status/detail than last time) so the
+    caller only logs an event when there's real news. One round trip. An empty
+    `detail` never erases a recorded one (a webhook sync knows no job detail)."""
     old, _ = c.batch(
-        ("SELECT state, pipeline_status FROM mr_state WHERE task_id=%s AND ref=%s", (task_id, ref)),
+        ("SELECT state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s AND ref=%s", (task_id, ref)),
         (
-            """INSERT INTO mr_state(task_id, ref, state, pipeline_status, checked_at) VALUES(%s,%s,%s,%s,%s)
-                 ON CONFLICT(task_id, ref) DO UPDATE SET state=excluded.state,
-                   pipeline_status=excluded.pipeline_status, checked_at=excluded.checked_at""",
-            (task_id, ref, state or "", pipeline_status or "", _k._now()),
+            """INSERT INTO mr_state(task_id, ref, state, pipeline_status, pipeline_detail, checked_at)
+               VALUES(%s,%s,%s,%s,%s,%s)
+               ON CONFLICT(task_id, ref) DO UPDATE SET state=excluded.state,
+                 pipeline_status=excluded.pipeline_status, checked_at=excluded.checked_at,
+                 pipeline_detail=CASE WHEN excluded.pipeline_detail != '' THEN excluded.pipeline_detail
+                                      ELSE mr_state.pipeline_detail END""",
+            (task_id, ref, state or "", pipeline_status or "", detail or "", _k._now()),
         ),
     )
     row = old.fetchone()
-    return row is None or row["state"] != state or row["pipeline_status"] != pipeline_status
+    return (
+        row is None
+        or row["state"] != state
+        or row["pipeline_status"] != pipeline_status
+        or (bool(detail) and row["pipeline_detail"] != detail)
+    )
 
 
-def sync_mr_state(task_id, ref, state, pipeline_status):
+def sync_mr_state(task_id, ref, state, pipeline_status, detail=""):
     """Public wrapper for `agent-kanban mr-sync`: upsert one MR's state and, if
     it actually changed, record a `mr_state` event (agent SYSTEM). Returns
     True iff it changed. SYSTEM only (mr-sync, webhooks)."""
     authz.require_system("sync_mr_state")
     with _session(write=True) as c:
-        changed = set_mr_state(c, int(task_id), ref, state, pipeline_status)
+        changed = set_mr_state(c, int(task_id), ref, state, pipeline_status, detail)
         if changed:
-            _event(
-                c, int(task_id), "SYSTEM", "mr_state", f"{ref}: state={state or '-'} pipeline={pipeline_status or '-'}"
-            )
+            msg = f"{ref}: state={state or '-'} pipeline={pipeline_status or '-'}"
+            if detail:
+                msg += f" ({detail})"
+            _event(c, int(task_id), "SYSTEM", "mr_state", msg)
         return changed
 
 
@@ -214,7 +225,10 @@ def _hydrate_stmts(ids):
             f"WHERE parent_id = ANY(%s::bigint[]){kid_filter} ORDER BY id",
             (ids, *kid_args),
         ),
-        ("SELECT task_id, ref, state, pipeline_status FROM mr_state WHERE task_id = ANY(%s::bigint[])", (ids,)),
+        (
+            "SELECT task_id, ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id = ANY(%s::bigint[])",
+            (ids,),
+        ),
         _ancestor_stmt(ids, "p", "c.parent_id"),
         _ancestor_stmt(ids, "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id"),
     ]
@@ -262,6 +276,7 @@ class _Hydration:
             self.mr.setdefault(r["task_id"], {})[r["ref"]] = {
                 "state": r["state"],
                 "pipeline_status": r["pipeline_status"],
+                "pipeline_detail": r["pipeline_detail"],
             }
         # root first: grandparent, then parent
         self.ancestors = {i: [] for i in ids}

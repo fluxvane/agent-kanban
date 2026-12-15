@@ -297,6 +297,12 @@ ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task';
 {_V20_TYPES_BACKFILL};
 """
 
+# v21: why a pipeline failed (the failing job and its failure_reason), so a done-block can say it
+# without leaving the CLI (ticket #8042). '' = unknown / not failed.
+_V21_PIPELINE_DETAIL = """
+ALTER TABLE mr_state ADD COLUMN pipeline_detail TEXT NOT NULL DEFAULT '';
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -309,6 +315,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (18, _V18_PRESENCE_PER_USER),
     (19, _V19_BOARD_MANAGE),
     (20, _V20_ISSUE_TYPES),
+    (21, _V21_PIPELINE_DETAIL),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 
