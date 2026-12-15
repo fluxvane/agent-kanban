@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **`list --query` / `kanban_list query`.** Text search over title and description (case-insensitive,
+  wildcards literal), combining with the lane/status/assignee filters, so "does a card like this
+  already exist?" no longer means dumping the board. (#8040)
 - **A claim can bind its worktree.** The `claim --worktree DIR` flag (and `update --worktree DIR`) records
   the directory on the task, so the card shows it, `worktree_bindings` lists it and a cleanup cannot sweep
   a live agent's directory: `agent-kanban worktree show` lists every binding, and `worktree gc` removes only done tasks whose worktree is clean and merged. (#8038)

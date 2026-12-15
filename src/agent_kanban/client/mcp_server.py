@@ -165,6 +165,7 @@ def _list(a):
         a.get("assignee"),
         a.get("include_closed", False),
         board=a.get("board") or BOARD,
+        q=a.get("query") or None,
         since=since,
     )
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
@@ -175,6 +176,7 @@ def _list(a):
 TOOLS = {
     "kanban_list": (
         "List tasks (open unless include_closed; board '*' = all). Compact; full=true for all fields. "
+        "query = text the title or description must contain. "
         "format=table: {columns,rows}. since=<event id>: {cursor,tasks} changed since.",
         S(
             lane=STR,
@@ -185,6 +187,7 @@ TOOLS = {
             full={"type": "boolean"},
             format={"type": "string", "enum": FORMATS},
             since=INT,
+            query=STR,
         ),
         lambda a: _list(a),
     ),
