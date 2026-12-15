@@ -916,6 +916,10 @@ class TestParityWithDirectCore(TempDBTestCase):
             rc.boards.add_lane("adm", "review")
             rc.boards.set_wip("adm", "worker", 2)
             self.assertEqual(rc.boards.list_wip("adm")["wip_limits"], {"worker": 2})
+            out = rc.boards.update_board("adm", description="what this board is for")
+            self.assertEqual(out["description"], "what this board is for")
+            out = rc.boards.update_board("adm", description="")
+            self.assertEqual(out["description"], "")
             rc.boards.rename_board("adm", "adm2", "OWNER")
             self.assertIn("adm2", [x["name"] for x in rc.boards.list_boards()])
 
