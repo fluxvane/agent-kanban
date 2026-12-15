@@ -421,7 +421,7 @@ def update(
         # Round trip 1: the row under lock plus what the checks below may need.
         stmts = [("SELECT * FROM tasks WHERE id=%s FOR UPDATE", (tid,))]
         if status == "done":
-            stmts.append(("SELECT ref, state, pipeline_status FROM mr_state WHERE task_id=%s", (tid,)))
+            stmts.append(("SELECT ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s", (tid,)))
         if lane is not None:
             stmts.append(("SELECT lanes FROM boards WHERE name=(SELECT board FROM tasks WHERE id=%s)", (tid,)))
         if status is not None:
@@ -482,7 +482,14 @@ def update(
 
         blocking_mrs = []
         if status == "done" and r["status"] != "done":
-            mr_map = {x["ref"]: {"state": x["state"], "pipeline_status": x["pipeline_status"]} for x in mr_cur}
+            mr_map = {
+                x["ref"]: {
+                    "state": x["state"],
+                    "pipeline_status": x["pipeline_status"],
+                    "pipeline_detail": x["pipeline_detail"],
+                }
+                for x in mr_cur
+            }
             for lk in _links.merged(r):
                 if lk.get("kind") != "mr":
                     continue
@@ -490,8 +497,13 @@ def update(
                 if st.get("state") == "opened" or st.get("pipeline_status") == "failed":
                     blocking_mrs.append(lk["ref"])
         if blocking_mrs and not force:
+            parts = []
+            for ref in blocking_mrs:
+                st = mr_map.get(ref, {})
+                why = st.get("pipeline_detail") or ("opened" if st.get("state") == "opened" else "pipeline failed")
+                parts.append(f"{ref} ({why})")
             raise ValueError(
-                f"task {task_id}: done blocked by open/failed-pipeline MR(s) {', '.join(blocking_mrs)}; "
+                f"task {task_id}: done blocked by MR(s) {', '.join(parts)}; "
                 "pass force=true (MCP) / --force (CLI) with a --note reason to override"
             )
         if blocking_mrs and force and not note:

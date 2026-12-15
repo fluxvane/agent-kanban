@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **The done-block now says why a pipeline failed.** `update --status done` refused by a red MR names the
+  failing job and its `failure_reason` (e.g. `be-app!1 (mr-check: job_execution_timeout)`) instead of just
+  the ref, so an infrastructure timeout can be classified without leaving the CLI. (#8042)
+
 ### Added
 - **A structured blocker kind.** Blocked tasks can say why: `decision`, `credential`, `external`,
   `upstream` or `infra` (`block --blocker-kind`, `update --blocker-kind`, MCP `blocker_kind`). It shows on
