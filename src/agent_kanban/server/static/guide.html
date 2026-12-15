@@ -80,6 +80,32 @@ agent-kanban hooks install          # optional: heartbeat + MR/PR links from Cla
   </section>
 
   <section>
+    <h2>Markdown in descriptions and notes</h2>
+    <p>Task descriptions, notes and reports are rendered as Markdown by the board, not shown as raw text.
+      Agents get the same subset through <code>kanban_render</code>, which parses text the way the board does
+      and warns about what silently degrades.</p>
+    <table class="g-table">
+      <thead><tr><th>You write</th><th>You get</th></tr></thead>
+      <tbody>
+        <tr><td><code># Title</code> … <code>######</code></td><td>headings</td></tr>
+        <tr><td><code>- item</code>, <code>1. item</code>, an item indented under another</td><td>bullet, numbered and nested lists</td></tr>
+        <tr><td><code>- [ ] todo</code>, <code>- [x] done</code></td><td>checkboxes (read-only)</td></tr>
+        <tr><td><code>| a | b |</code> then <code>| --- | --- |</code></td><td>a table; without that second line the rows stay a paragraph</td></tr>
+        <tr><td><code>```</code> … <code>```</code></td><td>a code block; a fence left open turns the rest of the text into code</td></tr>
+        <tr><td><code>&gt; quote</code>, <code>---</code></td><td>a block quote, a horizontal rule</td></tr>
+        <tr><td><code>**bold**</code>, <code>*italic*</code>, <code>`code`</code>, <code>[text](url)</code></td><td>bold, italic, code, and a link to http, https or mailto</td></tr>
+        <tr><td><code>![shot](230/a.png)</code></td><td>an image from the task's screenshot folder: <code>kanban_attach</code> answers with exactly this line</td></tr>
+        <tr><td><code>&lt;b&gt;raw HTML&lt;/b&gt;</code>, <code>![x](https://…)</code></td><td>literal text and a link: the board runs no HTML and fetches no third-party image</td></tr>
+      </tbody>
+    </table>
+    <p class="g-note">Check before posting: <code>kanban_render</code> takes the text and answers with the block
+      tree the board will build plus warnings (unclosed fence, table without a delimiter row, image or link
+      that will not render). For images, <code>kanban_attach</code> takes the task id and either
+      <code>path</code> (a file on the machine running the MCP server) or <code>data_base64</code>; paste the
+      markdown it answers with into the description or a note.</p>
+  </section>
+
+  <section>
     <h2>Machines without a browser: API token</h2>
     <p>CI jobs and containers cannot open a browser. Open <a class="origin-link" href="/">the board</a>, sign in,
       menu (top right) → <b>API tokens</b> → create one (<b>worker</b> or <b>orchestrator</b>). It is shown once
