@@ -103,7 +103,15 @@ class TestIssueTypesUiSource(unittest.TestCase):
         self.assertIn("breadcrumb(t)", drawer)
 
     def test_no_inner_html_or_style_attribute(self):
-        for name in ("hierarchy.js", "app-base.js", "app-board.js", "app-state.js", "app-drawer.js", "app.js"):
+        for name in (
+            "hierarchy.js",
+            "app-base.js",
+            "mdfield.js",
+            "app-board.js",
+            "app-state.js",
+            "app-drawer.js",
+            "app.js",
+        ):
             src = self.read(name)
             self.assertNotIn(".innerHTML", src, name)
             self.assertNotIn('setAttribute("style"', src, name)

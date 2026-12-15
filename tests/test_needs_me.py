@@ -50,7 +50,7 @@ class TestNeedsMe(TempDBTestCase):
         ids = self._seed()
         # a different agent has to force-steal a stale lease now; either way
         # reaped_at is cleared -> the task leaves the group
-        k.claim("W2", task_id=ids["reaped"], force=True)
+        k.claim("W2", task_id=ids["reaped"], force=True, note="stale holder replaced")
         with WebServer() as web:
             status, _, body = web.request("GET", "/api/needs-me?board=b1")
         self.assertEqual(status, 200)

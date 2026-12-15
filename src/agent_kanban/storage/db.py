@@ -297,6 +297,12 @@ ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task';
 {_V20_TYPES_BACKFILL};
 """
 
+# v21: the worktree a claim is bound to ('' = none). A cleanup consults it (worktree_bindings) before
+# removing a directory, so a live agent's worktree is never swept by mistake (ticket #8038).
+_V21_TASK_WORKTREE = """
+ALTER TABLE tasks ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -309,6 +315,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (18, _V18_PRESENCE_PER_USER),
     (19, _V19_BOARD_MANAGE),
     (20, _V20_ISSUE_TYPES),
+    (21, _V21_TASK_WORKTREE),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

@@ -33,6 +33,18 @@ def _validate_paths(paths):
         raise ValueError("paths must be a list of strings")
 
 
+def _worktree_clean(worktree):
+    """A bound worktree path as stored on the task ('' = none): a string of at most 1024 characters,
+    no control characters. The path is only ever compared and shown, never opened server-side."""
+    if not isinstance(worktree, str):
+        raise ValueError("worktree must be a string path")
+    if len(worktree) > 1024:
+        raise ValueError(f"worktree path is too long ({len(worktree)} > 1024 characters)")
+    if any(ord(c) in range(32) or ord(c) == 127 for c in worktree):
+        raise ValueError("worktree path must not contain control characters")
+    return worktree
+
+
 def _held_by(row, agent):
     """The task is held by `agent`: the name matches AND the holder is this caller (a name alone
     is ambiguous - two users may run agents with the same name on one board, 2026-10-22). Rows
@@ -78,7 +90,7 @@ def _overlaps_from(cur, paths):
     return out
 
 
-def _claim_finish(c, r, agent, stmts, repo, paths, op_id):
+def _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree=""):
     """Second half of a claim: `stmts` already holds the UPDATE + event that took the task.
     Adds the optional repo/paths override, presence, the overlap warning (advisory only,
     never blocks) and the response, then commits. 2 round trips with no repo (3 with one:
@@ -92,6 +104,11 @@ def _claim_finish(c, r, agent, stmts, repo, paths, op_id):
         stmts.append(("UPDATE tasks SET repo=%s, paths=%s WHERE id=%s", (new_repo, json.dumps(new_paths), tid)))
         if repo_hit:
             stmts.append(_event_stmt(tid, agent, "redacted", "fields=repo"))
+    if worktree:
+        worktree_clean, worktree_hit = redact(worktree)
+        stmts.append(("UPDATE tasks SET worktree=%s WHERE id=%s", (worktree_clean, tid)))
+        if worktree_hit:
+            stmts.append(_event_stmt(tid, agent, "redacted", "fields=worktree"))
     stmts += _k._touch_stmts(agent, r["board"], tid)
     overlaps = []
     if new_repo:
@@ -134,7 +151,18 @@ _BOARD_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))"
 
 
 def claim(
-    agent, task_id=None, lane=None, lease_secs=None, op_id=None, *, board=None, force=False, repo=None, paths=None
+    agent,
+    task_id=None,
+    lane=None,
+    lease_secs=None,
+    op_id=None,
+    *,
+    board=None,
+    force=False,
+    repo=None,
+    paths=None,
+    worktree="",
+    note=None,
 ):
     """Atomically claim a specific todo task, or the highest-priority todo task in a lane.
 
@@ -148,15 +176,20 @@ def claim(
 
     A claimed/in_progress/waiting_ci task whose lease has lapsed (see _stale())
     keeps its assignee (the reaper no longer clears it) — a different agent can
-    only take it over here with force=True, which records a `stolen` event.
+    only take it over here with force=True plus a `note` (the audit trail, as
+    update --force), which records a `stolen` event naming the previous holder.
 
     `repo`/`paths` (a glob list) optionally set/override what this claim
     touches; either way, claiming warns (event + `overlap_warning` in the
     result, never blocks) when another claimed/in_progress/waiting_ci task
-    in the same repo has overlapping paths."""
+    in the same repo has overlapping paths. `worktree` (a directory path,
+    '' for none) is bound to the task so a cleanup can see which directory
+    is live; it is stored as given, never opened server-side."""
     if not agent:
         raise ValueError("agent required")
     authz.effective()  # fail closed before touching the database
+    worktree = _worktree_clean(worktree)
+    note_clean, note_hit = redact(note) if note else (note, False)
     if task_id is None:
         b_next = boards.resolve(board)[0]
         if b_next != "*":  # '*' is rejected below; a named board must be writable
@@ -236,9 +269,16 @@ def claim(
             elif r["status"] in LEASED and not _held_by(r, agent) and _stale(r):
                 if not force:
                     age = int(now - r["lease_expires_at"])
+                    touched = int(now - r["updated_at"]) if r["updated_at"] else age
                     raise ValueError(
                         f"task {task_id} is {r['status']} by {r['assignee']}, but its lease expired "
-                        f"{age}s ago; pass force=true (MCP) / --force (CLI) to steal it"
+                        f"{age}s ago (last touched {touched}s ago); pass force=true (MCP) / --force (CLI) "
+                        "with a note to steal it"
+                    )
+                if not note_clean:
+                    raise ValueError(
+                        "force=true requires a note for the audit trail (like update --force): "
+                        "say why this task is being stolen (e.g. the holder is gone)"
                     )
                 lease = (
                     int(lease_secs)
@@ -252,8 +292,12 @@ def claim(
                              lease_secs=%s, reaped_at=NULL WHERE id=%s""",
                         (agent, authz.stamp(), now, expires, lease, tid),
                     ),
-                    _event_stmt(tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}"),
+                    _event_stmt(
+                        tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}; note={note_clean}"[:500]
+                    ),
                 ]
+                if note_hit:
+                    stmts.append(_event_stmt(tid, agent, "redacted", "fields=note"))
             else:
                 raise ValueError(
                     f"task {task_id} is {r['status']}"
@@ -322,7 +366,7 @@ def claim(
                 ),
                 _event_stmt(tid, agent, "claimed"),
             ]
-        return _claim_finish(c, r, agent, stmts, repo, paths, op_id)
+        return _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree)
 
 
 def update(
@@ -344,13 +388,16 @@ def update(
     repo=None,
     paths=None,
     type=None,
+    worktree=None,
 ):
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
+    if worktree is not None:
+        worktree = _worktree_clean(worktree)
     note_only = (
         status is None
         and assignee is None
-        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths, type))
+        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree))
     )
     with _session(write=True) as c:
         tid = int(task_id)
@@ -399,7 +446,7 @@ def update(
         repo_changed = repo is not None and repo != r["repo"]
         paths_changed = paths is not None and paths != json.loads(r["paths"] or "[]")
         other_fields = (
-            any(x is not None for x in (mr, link, report, title, description, priority))
+            any(x is not None for x in (mr, link, report, title, description, priority, worktree))
             or lane_changed
             or type_changed
             or repo_changed
@@ -436,6 +483,7 @@ def update(
         report_clean, report_hit = redact(report) if report is not None else (report, False)
         title_clean, title_hit = redact(title) if title else (title, False)
         desc_clean, desc_hit = redact(description) if description else (description, False)
+        worktree_clean, worktree_hit = redact(worktree) if worktree else (worktree, False)
 
         old_status = r["status"]
         new_status = status or old_status
@@ -530,6 +578,7 @@ def update(
             ("repo", repo_clean),
             ("paths", json.dumps(paths) if paths is not None else None),
             ("type", type if type_changed else None),
+            ("worktree", worktree_clean),
         ):
             if val is not None:
                 sets.append(f"{col}=%s")
@@ -575,6 +624,7 @@ def update(
                 ("title", title_hit),
                 ("description", desc_hit),
                 ("repo", repo_hit),
+                ("worktree", worktree_hit),
             )
             if h
         ]

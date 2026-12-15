@@ -110,6 +110,26 @@ class TestCliV2(TempDBTestCase):
         r = self._run("board", "list", "--json")
         self.assertEqual([b["name"] for b in json.loads(r.stdout)], ["renamed"])
 
+    def test_board_set_description(self):
+        r = self._run("board", "set-description", "default", "What this board is for.")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "ok")
+        r = self._run("board", "show", "default", "--json")
+        self.assertEqual(json.loads(r.stdout)["description"], "What this board is for.")
+        r = self._run("board", "set-description", "default", "--clear")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self._run("board", "show", "default", "--json")
+        self.assertEqual(json.loads(r.stdout)["description"], "")
+
+    def test_board_set_description_errors(self):
+        for args in (
+            ("board", "set-description", "default"),  # neither text nor --clear
+            ("board", "set-description", "default", "x", "--clear"),  # both
+            ("board", "set-description", "no-such-board", "x"),
+        ):
+            r = self._run(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+
     def test_mcp_accepts_global_flags(self):
         # `mcp` must take the same global flags as every other subcommand.
         # stdin is closed immediately so the stdio loop exits at once.
