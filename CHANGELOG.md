@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **The remote client retries a 502 on reads and op-id writes, and says why a write may have landed.**
+  GETs, read-only RPC calls and calls carrying an `op_id` are retried twice with a short backoff; a failed
+  write names its `op_id` ("safe to re-run with the same op_id"), and one without warns that it may have
+  landed. (#8043)
 - **The done-block now says why a pipeline failed.** `update --status done` refused by a red MR names the
   failing job and its `failure_reason` (e.g. `be-app!1 (mr-check: job_execution_timeout)`) instead of just
   the ref, so an infrastructure timeout can be classified without leaving the CLI. (#8042)

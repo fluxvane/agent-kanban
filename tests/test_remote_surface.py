@@ -48,6 +48,15 @@ class TestSurface(unittest.TestCase):
                     )
         self.assertGreater(seen, 40, "the scan found almost nothing: the client modules were restructured")
 
+    def test_read_only_and_op_id_tables_match_the_whitelist_and_core(self):
+        import inspect
+
+        self.assertLessEqual(set(rpc.READ_ONLY), set(rpc.WHITELIST))
+        for fn, pos in rpc.OP_ID_ARG.items():
+            self.assertIn(fn, rpc.CORE, fn)
+            params = list(inspect.signature(getattr(core, fn)).parameters)
+            self.assertEqual(params[pos], "op_id", fn)
+
     def test_the_scan_flags_a_client_that_starts_calling_an_unclassified_function(self):
         """The guard above is only worth something if it can fail: feed it clients that went astray."""
         receivers = RECEIVERS["client/cli.py"]
