@@ -884,6 +884,7 @@ class TestParityWithDirectCore(TempDBTestCase):
         step("wip", b.set_wip, "par", "worker", 5)
         step("list-wip", b.list_wip, "par")
         step("boards", b.list_boards)
+        step("set-description", b.update_board, "par", description="what this board is for")
         step("rename", b.rename_board, "par", "par2", "OWNER")
         step("done", c.update, 1, "W1", status="done", note="fin")
         step("list-after", c.list_tasks, None, None, None, True, board="par2")
