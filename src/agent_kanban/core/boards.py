@@ -10,10 +10,10 @@ import os
 import re
 import stat
 import subprocess
-import time
 import tomllib
 from contextlib import contextmanager
 
+from agent_kanban import core as _k  # the _now seam, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core.transitions import PRIVILEGED, role_of
 
@@ -179,7 +179,7 @@ def ensure_stmt(name, description="", returning=False):
         "INSERT INTO boards(name, lanes, created_at, owner_user_id, description) VALUES(%s,%s,%s,%s,%s) "
         "ON CONFLICT (name) DO NOTHING"
     )
-    args = (name, json.dumps(DEFAULT_LANES), time.time(), creator, description)
+    args = (name, json.dumps(DEFAULT_LANES), _k._now(), creator, description)
     if creator is None and not admin_emails:
         return (insert + (" RETURNING name" if returning else ""), args)
     members = (
@@ -562,7 +562,7 @@ def archive_board(name, archived=True):
     with _session(write=True) as c:
         c.execute(
             "UPDATE boards SET archived_at = CASE WHEN %s THEN COALESCE(archived_at, %s) ELSE NULL END WHERE name=%s",
-            (archived, time.time(), name),
+            (archived, _k._now(), name),
             last=True,
         )
     return board_details(name)

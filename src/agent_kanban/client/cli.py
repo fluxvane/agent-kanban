@@ -214,6 +214,11 @@ def _parser():
     y = bs.add_parser("wip", help="list a board's WIP limits")
     _globals(y, suppress=True)
     y.add_argument("name")
+    y = bs.add_parser("set-description", help="set or clear a board's description")
+    _globals(y, suppress=True)
+    y.add_argument("name")
+    y.add_argument("text", nargs="?")
+    y.add_argument("--clear", action="store_true", help="clear the description")
     x = s.add_parser("jira", help="the board's Jira link (served remotely, with your own Jira account)")
     _globals(x, suppress=True)
     jsub = x.add_subparsers(dest="jira_cmd", required=True)
@@ -612,6 +617,13 @@ def main(argv=None):
                     )
                 else:
                     print(f"no WIP limits on board {out['board']!r}")
+            elif a.board_cmd == "set-description":
+                if a.clear and a.text is not None:
+                    raise ValueError("give the description text or --clear, not both")
+                if a.text is None and not a.clear:
+                    raise ValueError("give the description text, or --clear to remove it")
+                boards.update_board(a.name, description="" if a.clear else a.text)
+                print("ok")
         elif a.cmd == "jira":
             _jira(a, k, boards, as_json, board_arg)
         elif a.cmd == "gc":

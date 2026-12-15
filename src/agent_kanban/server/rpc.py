@@ -48,7 +48,7 @@ CORE = (
     "jira_retry",
 )
 # boards functions (wire name "boards.<fn>")
-BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board")
+BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
 # server-side composites that keep a hook to ONE round trip (defined below)
 HOOK = ("hook_touch", "hook_session_end")
 

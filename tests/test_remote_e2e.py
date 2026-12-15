@@ -884,6 +884,7 @@ class TestParityWithDirectCore(TempDBTestCase):
         step("wip", b.set_wip, "par", "worker", 5)
         step("list-wip", b.list_wip, "par")
         step("boards", b.list_boards)
+        step("set-description", b.update_board, "par", description="what this board is for")
         step("rename", b.rename_board, "par", "par2", "OWNER")
         step("done", c.update, 1, "W1", status="done", note="fin")
         step("list-after", c.list_tasks, None, None, None, True, board="par2")
@@ -916,6 +917,10 @@ class TestParityWithDirectCore(TempDBTestCase):
             rc.boards.add_lane("adm", "review")
             rc.boards.set_wip("adm", "worker", 2)
             self.assertEqual(rc.boards.list_wip("adm")["wip_limits"], {"worker": 2})
+            out = rc.boards.update_board("adm", description="what this board is for")
+            self.assertEqual(out["description"], "what this board is for")
+            out = rc.boards.update_board("adm", description="")
+            self.assertEqual(out["description"], "")
             rc.boards.rename_board("adm", "adm2", "OWNER")
             self.assertIn("adm2", [x["name"] for x in rc.boards.list_boards()])
 
