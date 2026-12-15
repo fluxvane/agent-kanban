@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`list --full` / `kanban_list full=true` return an envelope, not a bare list.** They now page
   (`{tasks,total,limit,offset}`) and ship `description_preview` instead of `description`; use
   `--with-description` / `with_description=true` for full text in bulk, or `show`/`kanban_get` per card. (#8050)
+- **Stealing an expired lease needs a note.** `claim --force` (CLI) / `force=true` (MCP) now requires a reason, recorded on the `stolen` event — mirroring `update --force`. The refusal names the holder, how long ago the lease expired and when the task was last touched; the compact shapes carry `lease_expires_at` for leased tasks so a live holder is visible in `list`. (#8039)
 
 ### Added
 - **Paged, projected list output.** `list` / `kanban_list` accept `--limit`/`--offset` (capped at 1000) and
@@ -51,8 +52,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   build plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render).
   `/guide` now documents the Markdown subset the board renders. `tools/list` grows by about 800 bytes.
 
-### Changed
-- **Stealing an expired lease needs a note.** `claim --force` (CLI) / `force=true` (MCP) now requires a reason, recorded on the `stolen` event — mirroring `update --force`. The refusal names the holder, how long ago the lease expired and when the task was last touched; the compact shapes carry `lease_expires_at` for leased tasks so a live holder is visible in `list`. (#8039)
+### Upgrade notes
+- Migrations 21-23 add `tasks.worktree`, `tasks.blocker_kind` and `mr_state.pipeline_detail` (all
+  `TEXT NOT NULL DEFAULT ''`). A production release with these migrations is not rolled back
+  automatically if its deploy fails.
 
 ## [0.5.0] - 2026-12-14
 
