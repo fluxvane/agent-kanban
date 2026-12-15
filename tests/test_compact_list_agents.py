@@ -29,7 +29,7 @@ class TestCompactListMcp(TempDBTestCase):
         self.assertLessEqual(set(rows[0].keys()), LIST_COMPACT_KEYS)  # assignee/mrs empty -> dropped
         self.assertEqual(rows[0]["repo"], "be-app")
 
-    def test_list_full_opt_out(self):
+    def test_list_full_pages_and_previews(self):
         # A full list pages and previews (#8050); with_description is the way back to full text.
         with McpClient(self.dbpath) as mcp:
             mcp.tool("kanban_add", title="x")

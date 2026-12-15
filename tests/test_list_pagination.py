@@ -96,6 +96,10 @@ class TestMcpPaging(TempDBTestCase):
         self.assertTrue(is_error)
         self.assertIn("unknown field(s) nope", text)
 
+    def test_fields_include_full_shape_keys(self):
+        env = json.loads(call_tool("kanban_list", {"full": True, "limit": 2, "fields": "id,ancestors,lease_secs"})[1])
+        self.assertEqual([set(t) for t in env["tasks"]], [{"id", "ancestors", "lease_secs"}] * 2)
+
     def test_since_and_paging_together(self):
         env = json.loads(call_tool("kanban_list", {"since": 0, "limit": 2})[1])
         self.assertIn("cursor", env)

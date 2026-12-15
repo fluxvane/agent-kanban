@@ -47,7 +47,7 @@ class TestCompactDepsProgress(TempDBTestCase):
         self.assertEqual(list(got[self.plain]), BASE)
         self.assertEqual(list(got[self.dep]), BASE)
 
-    def test_full_shape_is_unchanged(self):
+    def test_full_shape_keeps_blocked_by_and_progress(self):
         got = self.items(full=True)
         self.assertEqual(got[self.blocked]["blocked_by"], [self.dep])
         self.assertIn("progress", got[self.plain])  # full keeps the old always-present shape
@@ -101,7 +101,7 @@ class TestTableColumns(TempDBTestCase):
         self.assertEqual(cols, BASE)
         self.assertEqual(len(rows), 1)
 
-    def test_full_table_unchanged(self):
+    def test_full_table_matches_json_tasks(self):
         # Both shapes page (#8050): envelopes whose `tasks` payloads carry the same data.
         a = k.add_task("a")["id"]
         k.add_task("b", depends_on=[a])

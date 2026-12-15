@@ -15,11 +15,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   failing job and its `failure_reason` (e.g. `be-app!1 (mr-check: job_execution_timeout)`) instead of just
   the ref, so an infrastructure timeout can be classified without leaving the CLI. (#8042)
 
+### Changed
+- **`list --full` / `kanban_list full=true` return an envelope, not a bare list.** They now page
+  (`{tasks,total,limit,offset}`) and ship `description_preview` instead of `description`; use
+  `--with-description` / `with_description=true` for full text in bulk, or `show`/`kanban_get` per card. (#8050)
+
 ### Added
-- **Paged, projected list output.** `list --full` / `kanban_list full=true` now pages at 100 by default
-  (`--limit`/`--offset`, capped at 1000) and returns `{tasks, total, limit, offset}` instead of every card's
-  full text; bulk lists ship `description_preview` (full text stays with `show`/`get`, or `--with-description`),
-  and `--fields` / `fields` projects each item to the requested keys. Compact lists are unchanged. (#8050)
+- **Paged, projected list output.** `list` / `kanban_list` accept `--limit`/`--offset` (capped at 1000) and
+  `--fields` / `fields` to project each item to the requested keys. Compact lists are unchanged. (#8050)
 - **File links as evidence.** A card can link a repository path (`knowledge/50-Reports/brief.md`, `./x.md`,
   or an explicit `file:` prefix) as a `file` link next to its MR links — visible in `show` and the task
   panel (file icon), never counted as an MR. Plain URLs were already `link` kind. (#8044)

@@ -564,6 +564,10 @@ LIST_FIELDS = frozenset(
         "created_at",
         "updated_at",
         "lease_expires_at",
+        "lease_secs",
+        "reaped_at",
+        "user_id",
+        "assignee_user_id",
         "blocker_kind",
         "worktree",
         "paused_until",
@@ -578,6 +582,7 @@ LIST_FIELDS = frozenset(
         "depends_on",
         "progress",
         "children",
+        "ancestors",
     }
 )
 
