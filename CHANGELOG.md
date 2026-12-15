@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **`list --query` / `kanban_list query`.** Text search over title and description (case-insensitive,
+  wildcards literal), combining with the lane/status/assignee filters, so "does a card like this
+  already exist?" no longer means dumping the board. (#8040)
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

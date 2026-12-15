@@ -73,6 +73,7 @@ def _parser():
     x.add_argument("--lane")
     x.add_argument("--status")
     x.add_argument("--assignee")
+    x.add_argument("--query", help="only tasks whose title or description contains this text (case-insensitive)")
     x.add_argument("--all", action="store_true")
     x.add_argument(
         "--full", action="store_true", help="with --json, print the full task shape instead of a compact summary"
@@ -470,7 +471,7 @@ def main(argv=None):
                 rc = remote.from_config()  # same call surface as core: everything below is unchanged
                 k, boards = rc, rc.boards
         if a.cmd == "list":
-            rows = k.list_tasks(a.status, a.lane, a.assignee, a.all, board=board_arg)
+            rows = k.list_tasks(a.status, a.lane, a.assignee, a.all, board=board_arg, q=a.query or None)
             if as_json:
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
