@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A claim can bind its worktree.** The `claim --worktree DIR` flag (and `update --worktree DIR`) records
+  the directory on the task, so the card shows it, `worktree_bindings` lists it and a cleanup cannot sweep
+  a live agent's directory: `agent-kanban worktree show` lists every binding, and `worktree gc` removes only done tasks whose worktree is clean and merged. (#8038)
 - **`board set-description`.** Set or clear a board's description from the terminal (`agent-kanban board set-description NAME TEXT|--clear`); it was already readable in `board show`/the UI but had no CLI setter (and no RPC path). (#8037)
 - **A Markdown editor in the board.** The description and note fields share one editor: a formatting toolbar,
   Write / Preview tabs, ⌘B / ⌘I / ⌘K / ⌘E shortcuts, and image paste, drop or pick. In the New task dialog images

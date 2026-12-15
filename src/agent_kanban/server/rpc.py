@@ -38,6 +38,7 @@ CORE = (
     "needs_me",
     "board_view",
     "last_event_id",
+    "worktree_bindings",
     # Jira: the board mapping
     "jira_board",
     "jira_projects",

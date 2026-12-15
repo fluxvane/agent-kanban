@@ -119,6 +119,62 @@ def bind(path, agent, task, board=None, core=None):
     return {"path": p, "agent": agent, "task": task, "board": data.get("board"), "git_exclude": _git_exclude(path)}
 
 
+def _git(cwd, *args):
+    """Run git in `cwd`; the CompletedProcess on success, None outside a repo or on any failure."""
+    import subprocess  # only the worktree commands need it; keep it off the hook path
+
+    try:
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r if r.returncode == 0 else None
+
+
+def worktree_roots(cwd=None):
+    """Every worktree root of the repo containing cwd (the main one first); [] outside git."""
+    r = _git(cwd or os.getcwd(), "worktree", "list", "--porcelain")
+    if r is None:
+        return []
+    return [ln[len("worktree ") :] for ln in r.stdout.splitlines() if ln.startswith("worktree ")]
+
+
+def scan_bindings(cwd=None):
+    """The bindings written in this repo's worktrees: [{agent, task, path}] from .agent-kanban.toml
+    files. The local half of `worktree show`: the other half is the board's own record."""
+    out = []
+    for root in worktree_roots(cwd):
+        data = _read(os.path.join(root, FILENAME))
+        if data and data.get("agent"):
+            try:
+                task = int(data["task"]) if data.get("task") is not None else None
+            except (TypeError, ValueError):
+                task = None
+            out.append({"agent": str(data["agent"]), "task": task, "path": root})
+    return out
+
+
+def is_clean(path):
+    """True when the worktree at `path` has no uncommitted or untracked changes."""
+    r = _git(path, "status", "--porcelain")
+    return r is not None and not r.stdout.strip()
+
+
+def default_target(path):
+    """The branch worktrees of this repo merge into: origin/HEAD when set, else main, else master."""
+    r = _git(path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    if r and r.stdout.strip():
+        return r.stdout.strip()
+    for cand in ("main", "master"):
+        if _git(path, "rev-parse", "--verify", "-q", f"refs/heads/{cand}") is not None:
+            return cand
+    return None
+
+
+def is_merged(path, target):
+    """True when HEAD of the worktree at `path` is already contained in `target`."""
+    return target is not None and _git(path, "merge-base", "--is-ancestor", "HEAD", target) is not None
+
+
 def unbind(path):
     """Drop agent/task from <path>/.agent-kanban.toml; delete the file if nothing is left."""
     p = os.path.join(path, FILENAME)
@@ -133,3 +189,8 @@ def unbind(path):
     else:
         os.remove(p)
     return {"path": p, "removed": True}
+
+
+def remove_worktree(main, path):
+    """Remove a linked worktree (run from the main worktree). True when git did it."""
+    return _git(main, "worktree", "remove", path) is not None
