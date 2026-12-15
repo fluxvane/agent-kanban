@@ -168,9 +168,11 @@ const tests = {
     assert.equal(ta.hidden, true);
     assert.equal(view.hidden, false);
     assert.deepEqual(calls.md.at(-1), ["plain line", "mdf-view"]);
+    ta.scrollHeight = 123; // what the browser reports once the textarea is visible again
     write.click();
     assert.equal(ta.hidden, false);
     assert.equal(view.hidden, true);
+    assert.equal(ta.style.height, "125px"); // returning to Write re-fits (a hidden textarea measures 2px)
   },
   noImageButtonWhenImagesAreOff() {
     const f = mdField({});

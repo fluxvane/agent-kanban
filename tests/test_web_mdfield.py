@@ -60,6 +60,13 @@ class TestEditorWiring(unittest.TestCase):
         self.assertLess(add, flush)
         self.assertLess(flush, patch)
 
+    def test_create_dialog_is_spent_once_the_task_exists(self):
+        # after /api/add answers, a failed image upload must not re-offer submit (it would duplicate the task)
+        app = self.read("app.js")
+        self.assertIn("let created = null", app)
+        self.assertIn("if (created) {", app)
+        self.assertIn("add them in the task panel", app)
+
     def test_drawer_description_and_note_use_the_editor(self):
         drawer = self.read("app-drawer.js")
         self.assertIn("const descField = mdField({", drawer)

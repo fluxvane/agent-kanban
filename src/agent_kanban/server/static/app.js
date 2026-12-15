@@ -101,11 +101,13 @@ function newTaskModal(parent) {
     e.preventDefault();
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
+    let created = null; // set once /api/add answers: from then on the modal is spent, never resubmittable
     try {
       // staged image marks can't persist: the create stores the text without them, the flush patches it back in
       const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value };
       if (parentSel.value) body.parent_id = +parentSel.value;
-      const t = await post("/api/add", body);
+      created = await post("/api/add", body);
+      const t = created;
       if (descField.stagedCount()) {
         submit.textContent = "Uploading images…";
         const { text, failed } = await descField.flushStaged((f) => uploadImage(t.id, f));
@@ -117,9 +119,17 @@ function newTaskModal(parent) {
       toast(`Created ${TYPE_META[typeOf(t)].label.toLowerCase()} #${t.id}`);
       scheduleRefresh(0);
     } catch (err) {
-      fail(err);
-      submit.disabled = false;
-      submit.textContent = "Create task";
+      if (created) {
+        // the task exists, only the image upload failed: close and point at it instead of offering a
+        // second submit, which would create a duplicate
+        closeModal(true);
+        toast(`Created #${created.id}, but uploading its images failed (${err.message || err}) — add them in the task panel`, "err");
+        scheduleRefresh(0);
+      } else {
+        fail(err);
+        submit.disabled = false;
+        submit.textContent = "Create task";
+      }
     }
   });
   form.addEventListener("keydown", (e) => {

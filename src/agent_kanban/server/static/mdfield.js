@@ -134,7 +134,10 @@ function mdField(opts) {
     ta.hidden = !writing;
     viewWrap.hidden = writing;
     if (!writing) viewWrap.replaceChildren(md(ta.value || "", "mdf-view"));
-    else ta.focus();
+    else {
+      ta.dispatchEvent(new Event("input")); // re-fit autosize: a hidden textarea measured 2px
+      ta.focus();
+    }
   };
   writeTab.addEventListener("click", () => setMode("write"));
   viewTab.addEventListener("click", () => setMode("preview"));
