@@ -38,6 +38,7 @@ CORE = (
     "needs_me",
     "board_view",
     "last_event_id",
+    "worktree_bindings",
     # Jira: the board mapping
     "jira_board",
     "jira_projects",
@@ -48,7 +49,7 @@ CORE = (
     "jira_retry",
 )
 # boards functions (wire name "boards.<fn>")
-BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board")
+BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
 # server-side composites that keep a hook to ONE round trip (defined below)
 HOOK = ("hook_touch", "hook_session_end")
 
@@ -57,7 +58,17 @@ WHITELIST = frozenset(CORE + HOOK + tuple(f"boards.{n}" for n in BOARDS))
 # pure helpers (formatting, constants) the clients run locally on the values they got back
 LOCAL_PURE = {
     "core": frozenset(
-        {"compact", "compact_list_item", "list_table", "agent_is_idle", "compact_agent", "dumps", "STATUSES", "TYPES"}
+        {
+            "compact",
+            "compact_list_item",
+            "list_table",
+            "agent_is_idle",
+            "compact_agent",
+            "dumps",
+            "STATUSES",
+            "TYPES",
+            "BLOCKER_KINDS",
+        }
     ),
     "boards": frozenset({"resolve"}),
 }

@@ -13,6 +13,9 @@ from agent_kanban.storage import db as _db
 
 STATUSES = ["todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused", "done", "cancelled"]
 
+# Why a task is blocked, structured (#8041): '' means no kind recorded (unblocked, or blocked without one).
+BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"]
+
 
 OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
 
