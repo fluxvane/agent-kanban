@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **`board set-description`.** Set or clear a board's description from the terminal (`agent-kanban board set-description NAME TEXT|--clear`); it was already readable in `board show`/the UI but had no CLI setter (and no RPC path). (#8037)
 - **A Markdown editor in the board.** The description and note fields share one editor: a formatting toolbar,
   Write / Preview tabs, ⌘B / ⌘I / ⌘K / ⌘E shortcuts, and image paste, drop or pick. In the New task dialog images
   are attached while you write and uploaded when the task is created, and a Template picker fills in a bug,
