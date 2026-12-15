@@ -38,6 +38,46 @@ def _card_readable(card):
     return _card_task(card) is not None
 
 
+class UploadError(ValueError):
+    """An image the server will not store. `status`/`message` are the HTTP answer the upload route
+    sends, and the text a caller in-process (the kanban_attach MCP tool) is shown."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def authorize_upload(card):
+    """The task behind an upload folder when the caller may write to it, else UploadError — a hidden
+    task answers exactly like a missing one. Raises authz.PermissionDenied like the task routes."""
+    card = str(card)
+    if not (card.isascii() and card.isdigit()) or len(card) > 18:
+        raise UploadError(400, "card must be a task id")
+    task = _card_task(card)
+    if task is None:
+        raise UploadError(404, "not found")
+    authz.check_task(task, "upload")
+    authz.require(task["board"], "write")
+    return task
+
+
+def store_image(card, data):
+    """Put one image (already authorized by authorize_upload) into the task's folder.
+    -> {"key", "markdown"}; the markdown is what a description or note embeds."""
+    if not s3.enabled():
+        raise UploadError(503, "s3 not configured")
+    ext = s3.sniff_image(data)
+    if ext is None:
+        raise UploadError(415, "not a png, jpeg, gif or webp image")
+    key = s3.new_key(int(card), ext)
+    try:
+        s3.put_object(key, data, s3.IMAGE_TYPES[ext])
+    except (HTTPError, OSError):
+        runtime.log("upload failed", level="error", card=str(card))
+        raise UploadError(502, "upload failed") from None
+    return {"key": key, "markdown": f"![image]({key})"}
+
+
 class AttachmentRoutes:
     def _s3_object(self, key):
         """Stream one bucket object through a fresh server-side presign, so old
@@ -87,33 +127,24 @@ class AttachmentRoutes:
         itself and to its board; stored at "<card>/<time>-<random>.<ext>" with the type sniffed from
         the bytes. 201 {key, markdown}."""
         card = (parse_qs(self.path.partition("?")[2]).get("card") or [""])[0]
-        if not (card.isascii() and card.isdigit()) or len(card) > 18:
-            return self._send(400, '{"error":"card must be a task id"}')
-        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if ctype not in UPLOAD_TYPES:
-            return self._send(415, '{"error":"content-type must be a png, jpeg, gif or webp image"}')
         try:
-            task = _card_task(card)
-            if task is None:
-                return self._send(404, '{"error":"not found"}')  # the same answer a hidden task gets (_deny)
-            authz.check_task(task, "upload")
-            authz.require(task["board"], "write")
+            authorize_upload(card)  # card format first, then the caller's access
+        except UploadError as e:
+            return self._send(e.status, json.dumps({"error": e.message}))
         except authz.PermissionDenied as e:
             return self._deny(e)
         except Exception as e:  # outside _write's handler: answer instead of dropping the connection
             runtime.log("request failed", level="error", method="POST", error=type(e).__name__)
             return self._send(500, '{"error":"internal"}')
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype not in UPLOAD_TYPES:
+            return self._send(415, '{"error":"content-type must be a png, jpeg, gif or webp image"}')
         if not s3.enabled():
             return self._send(503, '{"error":"s3 not configured"}')
         self.connection.settimeout(30)
         data = self._read_body(int(self.headers.get("Content-Length", 0)))  # _admit() validated and capped it
-        ext = s3.sniff_image(data)
-        if ext is None:
-            return self._send(415, '{"error":"not a png, jpeg, gif or webp image"}')
-        key = s3.new_key(int(card), ext)
         try:
-            s3.put_object(key, data, s3.IMAGE_TYPES[ext])
-        except (HTTPError, OSError):
-            runtime.log("upload failed", level="error", card=card)
-            return self._send(502, '{"error":"upload failed"}')
-        self._send(201, json.dumps({"key": key, "markdown": f"![image]({key})"}))
+            out = store_image(card, data)
+        except UploadError as e:
+            return self._send(e.status, json.dumps({"error": e.message}))
+        self._send(201, json.dumps(out))

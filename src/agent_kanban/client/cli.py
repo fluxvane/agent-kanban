@@ -48,6 +48,25 @@ def _split_paths(s):
     return [p.strip() for p in s.split(",") if p.strip()]
 
 
+def _worktree_rows(k, worktree, board_arg):
+    """Every worktree binding: the board's record ({task, agent, path, status, board} from
+    worktree_bindings) merged with what this repo's git worktrees carry on disk (their
+    .agent-kanban.toml). The board record wins where both know a path."""
+    rows = {}
+    for b in k.worktree_bindings(board_arg):
+        rows[b["worktree"]] = {
+            "task": b["id"],
+            "agent": b["assignee"] or "",
+            "path": b["worktree"],
+            "status": b["status"],
+            "board": b["board"],
+        }
+    for s in worktree.scan_bindings():
+        if s["path"] not in rows:
+            rows[s["path"]] = {"task": s["task"], "agent": s["agent"], "path": s["path"]}
+    return [rows[p] for p in sorted(rows)]
+
+
 def _globals(p, suppress=False):
     """Add the shared flags. On subparsers, SUPPRESS keeps a value given on the
     main parser from being overwritten by the subparser default."""
@@ -115,6 +134,9 @@ def _parser():
     )
     x.add_argument("--repo", help="repo this claim touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this claim touches, for the overlap warning")
+    x.add_argument(
+        "--worktree", help="bind this directory (a git worktree) to the claim and write its .agent-kanban.toml"
+    )
     x.add_argument("--note", help="required with --force: why this expired-lease task is being stolen")
     x = s.add_parser("update")
     _globals(x, suppress=True)
@@ -131,6 +153,10 @@ def _parser():
     x.add_argument("--repo", help="repo this task touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this task touches, for the overlap warning")
     x.add_argument("--type", help="change the issue type (must fit its parent and children)")
+    x.add_argument(
+        "--worktree", help="bind this directory (a git worktree) to the task and write its .agent-kanban.toml"
+    )
+    x.add_argument("--clear-worktree", action="store_true", help="unbind the task's worktree")
     x.add_argument("--op-id")
     x.add_argument(
         "--force",
@@ -215,6 +241,11 @@ def _parser():
     y = bs.add_parser("wip", help="list a board's WIP limits")
     _globals(y, suppress=True)
     y.add_argument("name")
+    y = bs.add_parser("set-description", help="set or clear a board's description")
+    _globals(y, suppress=True)
+    y.add_argument("name")
+    y.add_argument("text", nargs="?")
+    y.add_argument("--clear", action="store_true", help="clear the description")
     x = s.add_parser("jira", help="the board's Jira link (served remotely, with your own Jira account)")
     _globals(x, suppress=True)
     jsub = x.add_subparsers(dest="jira_cmd", required=True)
@@ -301,9 +332,12 @@ def _parser():
     y = ws.add_parser("unbind")
     _globals(y, suppress=True)
     y.add_argument("path")
-    y = ws.add_parser("show")
+    y = ws.add_parser("show", help="show the binding at PATH, or every binding without one")
     _globals(y, suppress=True)
     y.add_argument("path", nargs="?", default=None)
+    y = ws.add_parser("gc", help="list (or with --apply, remove) worktrees of done tasks whose branch is merged")
+    _globals(y, suppress=True)
+    y.add_argument("--apply", action="store_true", help="actually remove them; without it, only list")
     x = s.add_parser("service")
     _globals(x, suppress=True)
     ss = x.add_subparsers(dest="service_cmd", required=True)
@@ -510,6 +544,9 @@ def main(argv=None):
             )
             print(k.dumps(t) if as_json else f"created #{t['id']}")
         elif a.cmd == "claim":
+            wt_path = os.path.abspath(a.worktree) if a.worktree else ""
+            if wt_path and not os.path.isdir(wt_path):
+                raise ValueError(f"not a directory: {a.worktree}")
             t = k.claim(
                 a.agent,
                 a.id,
@@ -520,13 +557,23 @@ def main(argv=None):
                 force=a.force,
                 repo=a.repo,
                 paths=_split_paths(a.paths),
+                worktree=wt_path,
                 note=a.note,
             )
             if not t:
                 print("no todo task available")
             else:
+                if wt_path:
+                    from agent_kanban.client import worktree as _wt
+
+                    _wt.bind(wt_path, a.agent, t["id"], board=board_arg, core=k)
                 print(k.dumps(t if a.full else k.compact(t)))
         elif a.cmd == "update":
+            if a.clear_worktree and a.worktree is not None:
+                raise ValueError("give --worktree or --clear-worktree, not both")
+            wt_path = os.path.abspath(a.worktree) if a.worktree else ""
+            if wt_path and not os.path.isdir(wt_path):
+                raise ValueError(f"not a directory: {a.worktree}")
             out = k.update(
                 a.id,
                 a.agent,
@@ -543,7 +590,12 @@ def main(argv=None):
                 repo=a.repo,
                 paths=_split_paths(a.paths),
                 type=a.type,
+                worktree="" if a.clear_worktree else (wt_path or None),
             )
+            if wt_path:
+                from agent_kanban.client import worktree as _wt
+
+                _wt.bind(wt_path, a.agent, a.id, board=board_arg, core=k)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "move":
             out = k.update(a.id, a.agent, op_id=a.op_id, lane=a.lane)
@@ -614,6 +666,13 @@ def main(argv=None):
                     )
                 else:
                     print(f"no WIP limits on board {out['board']!r}")
+            elif a.board_cmd == "set-description":
+                if a.clear and a.text is not None:
+                    raise ValueError("give the description text or --clear, not both")
+                if a.text is None and not a.clear:
+                    raise ValueError("give the description text, or --clear to remove it")
+                boards.update_board(a.name, description="" if a.clear else a.text)
+                print("ok")
         elif a.cmd == "jira":
             _jira(a, k, boards, as_json, board_arg)
         elif a.cmd == "gc":
@@ -646,11 +705,66 @@ def main(argv=None):
 
             if a.worktree_cmd == "bind":
                 out = worktree.bind(a.path, a.agent, a.task, core=k)
+                print(k.dumps(out) if as_json else f"ok: {out['path']}")
             elif a.worktree_cmd == "unbind":
                 out = worktree.unbind(a.path)
-            else:
-                out = worktree.find_binding(a.path)
-            print(k.dumps(out) if (as_json or a.worktree_cmd == "show") else f"ok: {out['path']}")
+                print(k.dumps(out) if as_json else f"ok: {out['path']}")
+            elif a.worktree_cmd == "show" and a.path is not None:
+                print(k.dumps(worktree.find_binding(a.path)))
+            elif a.worktree_cmd == "show":
+                rows = _worktree_rows(k, worktree, board_arg)
+                if as_json:
+                    print(k.dumps(rows))
+                elif rows:
+                    for r in rows:
+                        # the format a sweep greps for: task, agent, path, then the state
+                        print(
+                            f"#{r['task']} {r['agent'] or '-'} {r['path']}"
+                            + (f" ({r['status']})" if r.get("status") else "")
+                        )
+                else:
+                    print("no worktree bindings")
+            elif a.worktree_cmd == "gc":
+                if remote.configured():
+                    raise ValueError(
+                        "`worktree gc` removes directories on this machine, so it is not available in remote "
+                        "mode; run it where the worktrees are"
+                    )
+                removed = skipped = 0
+                for r in _worktree_rows(k, worktree, board_arg):
+                    if r.get("status") not in ("done", "cancelled"):
+                        continue
+                    path = r["path"]
+                    if not os.path.isdir(path):
+                        print(f"skip #{r['task']} {path}: no such directory")
+                        skipped += 1
+                        continue
+                    if not worktree.is_clean(path):
+                        print(f"skip #{r['task']} {path}: uncommitted changes")
+                        skipped += 1
+                        continue
+                    target = worktree.default_target(path)
+                    if not target or not worktree.is_merged(path, target):
+                        print(f"skip #{r['task']} {path}: not merged into {target or 'the default branch'}")
+                        skipped += 1
+                        continue
+                    if not a.apply:
+                        print(f"would remove #{r['task']} {path} (clean, merged into {target})")
+                        continue
+                    main = (worktree.worktree_roots(path) or [None])[0]
+                    if main is None or not worktree.remove_worktree(main, path):
+                        print(f"skip #{r['task']} {path}: git worktree remove failed")
+                        skipped += 1
+                        continue
+                    try:
+                        # MAIN (not the assignee's name): a done task may have no assignee left, and a
+                        # worker name would fail the update rules after the directory is already gone.
+                        k.update(r["task"], r["agent"] or "MAIN", worktree="")
+                        print(f"removed #{r['task']} {path}")
+                    except ValueError as e:
+                        print(f"removed #{r['task']} {path} (clearing its binding failed: {e})")
+                    removed += 1
+                print(f"{removed} removed, {skipped} skipped" + ("" if a.apply else " (dry run; --apply to remove)"))
         elif a.cmd == "migrate":
             from agent_kanban.storage import db as _db
 
