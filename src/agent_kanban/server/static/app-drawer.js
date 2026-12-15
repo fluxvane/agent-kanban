@@ -19,7 +19,8 @@ const EVENT = {
 };
 // a ticket glyph for Jira issue links: generic, not the Jira brand mark
 ICONS.jira = [P("M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"), P("M13 5v2M13 11v2M13 17v2")];
-const linkIcon = (kind) => (kind === "pr" || kind === "mr" ? "pr" : kind === "jira" ? "jira" : "link");
+const linkIcon = (kind) =>
+  kind === "pr" || kind === "mr" ? "pr" : kind === "jira" ? "jira" : kind === "file" ? "file" : "link";
 const STATUS_TONE = { done: "good", blocked: "bad", paused: "warn", review: "accent", in_progress: "accent", cancelled: "" };
 
 // Live updates of the open task: events newer than the last paint slide in, a status change bumps the pill.
@@ -346,7 +347,11 @@ async function renderDrawer(id, quiet) {
       )
     )
   );
-  const linkIn = el("input", { class: "input", placeholder: "Paste a PR / MR URL, or repo!123", "aria-label": "Add link" });
+  const linkIn = el("input", {
+    class: "input",
+    placeholder: "Paste an MR/PR URL, a file path, or repo!123",
+    "aria-label": "Add link",
+  });
   const addLink = async () => {
     const v = linkIn.value.trim();
     if (v && (await save(id, { link: v }, "Link added"))) linkIn.value = "";

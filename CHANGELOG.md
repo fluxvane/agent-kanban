@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the ref, so an infrastructure timeout can be classified without leaving the CLI. (#8042)
 
 ### Added
+- **File links as evidence.** A card can link a repository path (`knowledge/50-Reports/brief.md`, `./x.md`,
+  or an explicit `file:` prefix) as a `file` link next to its MR links — visible in `show` and the task
+  panel (file icon), never counted as an MR. Plain URLs were already `link` kind. (#8044)
 - **A structured blocker kind.** Blocked tasks can say why: `decision`, `credential`, `external`,
   `upstream` or `infra` (`block --blocker-kind`, `update --blocker-kind`, MCP `blocker_kind`). It shows on
   the card and in list rows, filters with `list --blocker-kind credential`, and clears when the task
