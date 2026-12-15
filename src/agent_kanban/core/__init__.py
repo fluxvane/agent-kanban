@@ -28,7 +28,11 @@ claim is 2 round trips, an update 2, a heartbeat 1, a get_task 1.
 # Test seams: tests patch _now, _touch_stmts, _reap_at and REAP_THROTTLE_SECS on this package. Submodules call
 # them as `_k.<name>` through the package, never as an imported name, so one patch reaches every caller.
 from agent_kanban.core._base import (  # noqa: F401
+    BLOCKER_KINDS,
+    DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
+    LIST_PAGE_DEFAULT,
+    LIST_PAGE_MAX,
     OPEN,
     OPS_TTL_SECS,
     STALE_SECS,
@@ -117,13 +121,17 @@ from agent_kanban.core.tasks import (  # noqa: F401
     add_task,
     compact,
     compact_list_item,
+    count_tasks,
     get_task,
     last_event_id,
     list_table,
     list_tasks,
+    preview_descriptions,
+    project_fields,
     set_mr_state,
     sync_mr_state,
     task_board,
+    worktree_bindings,
 )
 from agent_kanban.core.views import (  # noqa: F401
     _board_tasks_capped,

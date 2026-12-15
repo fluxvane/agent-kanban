@@ -19,7 +19,8 @@ const EVENT = {
 };
 // a ticket glyph for Jira issue links: generic, not the Jira brand mark
 ICONS.jira = [P("M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"), P("M13 5v2M13 11v2M13 17v2")];
-const linkIcon = (kind) => (kind === "pr" || kind === "mr" ? "pr" : kind === "jira" ? "jira" : "link");
+const linkIcon = (kind) =>
+  kind === "pr" || kind === "mr" ? "pr" : kind === "jira" ? "jira" : kind === "file" ? "file" : "link";
 const STATUS_TONE = { done: "good", blocked: "bad", paused: "warn", review: "accent", in_progress: "accent", cancelled: "" };
 
 // Live updates of the open task: events newer than the last paint slide in, a status change bumps the pill.
@@ -74,88 +75,7 @@ function timeline(events, task) {
   return wrap;
 }
 
-// ---------------------------------------------------------------- image upload
-const UPLOAD_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const canUpload = () => !!(meta && meta.s3 && meta.s3.enabled);
-const imageFiles = (dt) => (dt && dt.files ? [...dt.files].filter((f) => f.type.startsWith("image/")) : []);
-
-// Re-encode as JPEG, scaling down, until the image fits the server's upload cap.
-async function shrinkImage(file, maxBytes) {
-  const bmp = await createImageBitmap(file);
-  let scale = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
-  for (let i = 0; i < 8; i++) {
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(bmp.width * scale));
-    c.height = Math.max(1, Math.round(bmp.height * scale));
-    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-    const blob = await new Promise((done) => c.toBlob(done, "image/jpeg", 0.85));
-    if (blob && blob.size <= maxBytes) return blob;
-    scale *= 0.75;
-  }
-  throw new Error("Image is too large to upload");
-}
-
-async function uploadImage(taskId, file) {
-  const max = (meta && meta.s3 && meta.s3.upload_max_bytes) || 2097152;
-  const blob = UPLOAD_TYPES.includes(file.type) && file.size <= max ? file : await shrinkImage(file, max);
-  const r = await api("/api/s3-upload?card=" + encodeURIComponent(taskId), { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
-  return r.markdown;
-}
-
-// Paste, drop or pick images into a textarea: each uploads to the task's folder and its markdown replaces a
-// placeholder at the cursor. `onDone()` runs when the last pending upload finishes.
-function attachImageUpload(ta, taskId, onDone) {
-  let pending = 0;
-  const add = async (files) => {
-    for (const f of files) {
-      const mark = `![uploading ${(f.name || "image").replace(/[\[\]()]/g, "")}…]()`;
-      const at = ta.selectionStart ?? ta.value.length;
-      const lead = at > 0 && ta.value[at - 1] !== "\n" ? "\n" : "";
-      ta.setRangeText(lead + mark + "\n", at, ta.selectionEnd ?? at, "end");
-      ta.dispatchEvent(new Event("input"));
-      pending++;
-      try {
-        ta.value = ta.value.replace(mark, await uploadImage(taskId, f));
-        toast("Image added");
-      } catch (e) {
-        ta.value = ta.value.replace(mark + "\n", "").replace(mark, "");
-        fail(e);
-      } finally {
-        pending--;
-        ta.dispatchEvent(new Event("input"));
-        if (!pending && onDone) onDone();
-      }
-    }
-  };
-  ta.addEventListener("paste", (e) => {
-    const files = imageFiles(e.clipboardData);
-    if (files.length) {
-      e.preventDefault();
-      add(files);
-    }
-  });
-  ta.addEventListener("dragover", (e) => {
-    if (e.dataTransfer && [...e.dataTransfer.items].some((i) => i.kind === "file")) e.preventDefault();
-  });
-  ta.addEventListener("drop", (e) => {
-    const files = imageFiles(e.dataTransfer);
-    if (files.length) {
-      e.preventDefault();
-      ta.focus();
-      add(files);
-    }
-  });
-  return { add, busy: () => pending > 0 };
-}
-
-function autosize(ta, max) {
-  const fit = () => {
-    ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight + 2, max || 10000) + "px";
-  };
-  ta.addEventListener("input", fit);
-  requestAnimationFrame(fit);
-}
+// Image upload helpers (UPLOAD_TYPES, canUpload, imageFiles, shrinkImage, uploadImage, autosize) live in mdfield.js.
 function drawerEditing() {
   const a = document.activeElement;
   return !!(a && $("#drawer").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
@@ -356,6 +276,10 @@ async function renderDrawer(id, quiet) {
     el("dd", { text: t.board }),
     t.repo ? el("dt", { text: "Repo" }) : null,
     t.repo ? el("dd", {}, el("span", { class: "tag repo", text: t.repo })) : null,
+    t.blocker_kind ? el("dt", { text: "Blocker" }) : null,
+    t.blocker_kind ? el("dd", {}, el("span", { class: "tag", text: t.blocker_kind })) : null,
+    t.worktree ? el("dt", { text: "Worktree" }) : null,
+    t.worktree ? el("dd", { text: t.worktree }) : null,
     (t.depends_on || []).length ? el("dt", { text: "Depends on" }) : null,
     (t.depends_on || []).length ? el("dd", { text: t.depends_on.map((d) => "#" + d).join(", ") }) : null,
     (t.blocking || []).length ? el("dt", { text: "Blocking" }) : null,
@@ -369,8 +293,17 @@ async function renderDrawer(id, quiet) {
   );
 
   // description
-  const desc = el("textarea", { class: "d-desc", "aria-label": "Description", placeholder: canUpload() ? "Add a description… (paste or drop images)" : "Add a description…", value: t.description || "" });
-  autosize(desc, Math.round(window.innerHeight * 0.5));
+  const descField = mdField({
+    cls: "d-desc",
+    label: "Description",
+    placeholder: canUpload() ? "Add a description… (paste or drop images)" : "Add a description…",
+    value: t.description || "",
+    maxHeight: Math.round(window.innerHeight * 0.5),
+    uploader: canUpload() ? (f) => uploadImage(id, f) : null,
+    // an upload that finishes after the editor lost focus saves then (the focusout skipped it to keep the placeholder out)
+    onUploadsDone: () => !descField.root.contains(document.activeElement) && commitDesc(),
+  });
+  const desc = descField.textarea;
   desc.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) desc.blur();
   });
@@ -378,43 +311,26 @@ async function renderDrawer(id, quiet) {
   const descEdit = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Edit", hidden: !descView });
   const editDesc = () => {
     descView.hidden = descEdit.hidden = true;
-    desc.hidden = false;
-    desc.focus();
-    autosize(desc, Math.round(window.innerHeight * 0.5));
+    descField.root.hidden = false;
+    descField.focus();
   };
   if (descView) {
-    desc.hidden = true;
+    descField.root.hidden = true;
     descEdit.addEventListener("click", editDesc);
     descView.addEventListener("dblclick", editDesc);
   }
   const commitDesc = () => {
     if (desc.value !== (t.description || "")) save(id, { description: desc.value }, "Description saved");
     else if (descView) {
-      desc.hidden = true;
+      descField.root.hidden = true;
       descView.hidden = descEdit.hidden = false;
     }
   };
-  // an upload that finishes after the editor lost focus saves then (the blur skipped it to keep the placeholder out)
-  const uploads = canUpload() ? attachImageUpload(desc, id, () => document.activeElement !== desc && commitDesc()) : null;
-  desc.addEventListener("blur", () => {
-    if (!(uploads && uploads.busy())) commitDesc();
+  // save when focus leaves the editor for good; clicks inside (toolbar, tabs) keep editing
+  descField.root.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && descField.root.contains(e.relatedTarget)) return;
+    if (!descField.busy()) commitDesc();
   });
-  const picker = uploads ? el("input", { type: "file", accept: UPLOAD_TYPES.join(","), multiple: true, hidden: true }) : null;
-  if (picker)
-    picker.addEventListener("change", () => {
-      if (picker.files.length) uploads.add([...picker.files]);
-      picker.value = "";
-    });
-  const descImage = uploads
-    ? el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Add image", title: "Upload an image (or paste / drop one into the description)" })
-    : null;
-  if (descImage) {
-    descImage.addEventListener("mousedown", (e) => e.preventDefault()); // keep the editor focused: no blur-save
-    descImage.addEventListener("click", () => {
-      if (desc.hidden) editDesc();
-      picker.click();
-    });
-  }
 
   // links
   const linkList = el(
@@ -431,7 +347,11 @@ async function renderDrawer(id, quiet) {
       )
     )
   );
-  const linkIn = el("input", { class: "input", placeholder: "Paste a PR / MR URL, or repo!123", "aria-label": "Add link" });
+  const linkIn = el("input", {
+    class: "input",
+    placeholder: "Paste an MR/PR URL, a file path, or repo!123",
+    "aria-label": "Add link",
+  });
   const addLink = async () => {
     const v = linkIn.value.trim();
     if (v && (await save(id, { link: v }, "Link added"))) linkIn.value = "";
@@ -443,15 +363,21 @@ async function renderDrawer(id, quiet) {
   linkBtn.addEventListener("click", addLink);
 
   // activity
-  const note = el("textarea", { placeholder: "Leave a note for the agents…", "aria-label": "Note", rows: 2 });
+  const noteField = mdField({
+    placeholder: canUpload() ? "Leave a note for the agents… (markdown, images)" : "Leave a note for the agents…",
+    label: "Note",
+    rows: 2,
+    uploader: canUpload() ? (f) => uploadImage(id, f) : null,
+  });
+  const note = noteField.textarea;
   const noteBtn = el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Comment" });
   const addNote = async () => {
     const v = note.value.trim();
-    if (!v) return;
+    if (!v || noteField.busy()) return;
     noteBtn.disabled = true;
     try {
       await post("/api/note", { id, note: v });
-      note.value = "";
+      noteField.setValue("");
       toast("Note added");
       scheduleRefresh(0);
     } catch (e) {
@@ -471,7 +397,7 @@ async function renderDrawer(id, quiet) {
     moves,
     alerts,
     props,
-    el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Description" }), el("span", { class: "save-hint" }, descEdit, descImage, " Saves when you click away · ⌘↵")), descView, desc, picker),
+    el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Description" }), el("span", { class: "save-hint" }, descEdit, " Saves when you click away · ⌘↵")), descView, descField.root),
     gallerySection(id),
     childrenSection(t),
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Links" })), linkList, el("div", { class: "link-add" }, linkIn, linkBtn)),
@@ -480,7 +406,7 @@ async function renderDrawer(id, quiet) {
       "div",
       { class: "section" },
       el("div", { class: "section-head" }, el("h3", { text: "Activity" }), el("span", { class: "save-hint", text: `${(t.events || []).length} events` })),
-      el("div", { class: "composer" }, note, el("div", { class: "composer-foot" }, el("span", { class: "save-hint", text: "Posted as OWNER · ⌘↵" }), noteBtn)),
+      el("div", { class: "composer" }, noteField.root, el("div", { class: "composer-foot" }, el("span", { class: "save-hint", text: "Posted as OWNER · ⌘↵" }), noteBtn)),
       timeline(t.events || [], t)
     )
   );

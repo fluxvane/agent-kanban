@@ -5,7 +5,10 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
+    BLOCKER_KINDS,
+    DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
+    LIST_PAGE_MAX,
     OPEN,
     STATUSES,
     _agent_role,
@@ -145,44 +148,55 @@ def add_task(
 
 
 def _apply_mr_state(links, state_map):
-    """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status}}
-    map (both '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
+    """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status, pipeline_detail}}
+    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
     for link in links:
         if link.get("kind") == "mr":
             found = (state_map or {}).get(link["ref"], {})
             link["state"] = found.get("state", "")
             link["pipeline_status"] = found.get("pipeline_status", "")
+            link["pipeline_detail"] = found.get("pipeline_detail", "")
     return links
 
 
-def set_mr_state(c, task_id, ref, state, pipeline_status):
+def set_mr_state(c, task_id, ref, state, pipeline_status, detail=""):
     """Upsert one MR's synced state; returns True iff it actually changed
-    (new ref, or a different state/pipeline_status than last time) so the
-    caller only logs an event when there's real news. One round trip."""
+    (new ref, or a different state/pipeline_status/detail than last time) so the
+    caller only logs an event when there's real news. One round trip. An empty
+    `detail` never erases a recorded one (a webhook sync knows no job detail)."""
     old, _ = c.batch(
-        ("SELECT state, pipeline_status FROM mr_state WHERE task_id=%s AND ref=%s", (task_id, ref)),
+        ("SELECT state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s AND ref=%s", (task_id, ref)),
         (
-            """INSERT INTO mr_state(task_id, ref, state, pipeline_status, checked_at) VALUES(%s,%s,%s,%s,%s)
-                 ON CONFLICT(task_id, ref) DO UPDATE SET state=excluded.state,
-                   pipeline_status=excluded.pipeline_status, checked_at=excluded.checked_at""",
-            (task_id, ref, state or "", pipeline_status or "", _k._now()),
+            """INSERT INTO mr_state(task_id, ref, state, pipeline_status, pipeline_detail, checked_at)
+               VALUES(%s,%s,%s,%s,%s,%s)
+               ON CONFLICT(task_id, ref) DO UPDATE SET state=excluded.state,
+                 pipeline_status=excluded.pipeline_status, checked_at=excluded.checked_at,
+                 pipeline_detail=CASE WHEN excluded.pipeline_detail != '' THEN excluded.pipeline_detail
+                                      ELSE mr_state.pipeline_detail END""",
+            (task_id, ref, state or "", pipeline_status or "", detail or "", _k._now()),
         ),
     )
     row = old.fetchone()
-    return row is None or row["state"] != state or row["pipeline_status"] != pipeline_status
+    return (
+        row is None
+        or row["state"] != state
+        or row["pipeline_status"] != pipeline_status
+        or (bool(detail) and row["pipeline_detail"] != detail)
+    )
 
 
-def sync_mr_state(task_id, ref, state, pipeline_status):
+def sync_mr_state(task_id, ref, state, pipeline_status, detail=""):
     """Public wrapper for `agent-kanban mr-sync`: upsert one MR's state and, if
     it actually changed, record a `mr_state` event (agent SYSTEM). Returns
     True iff it changed. SYSTEM only (mr-sync, webhooks)."""
     authz.require_system("sync_mr_state")
     with _session(write=True) as c:
-        changed = set_mr_state(c, int(task_id), ref, state, pipeline_status)
+        changed = set_mr_state(c, int(task_id), ref, state, pipeline_status, detail)
         if changed:
-            _event(
-                c, int(task_id), "SYSTEM", "mr_state", f"{ref}: state={state or '-'} pipeline={pipeline_status or '-'}"
-            )
+            msg = f"{ref}: state={state or '-'} pipeline={pipeline_status or '-'}"
+            if detail:
+                msg += f" ({detail})"
+            _event(c, int(task_id), "SYSTEM", "mr_state", msg)
         return changed
 
 
@@ -214,7 +228,10 @@ def _hydrate_stmts(ids):
             f"WHERE parent_id = ANY(%s::bigint[]){kid_filter} ORDER BY id",
             (ids, *kid_args),
         ),
-        ("SELECT task_id, ref, state, pipeline_status FROM mr_state WHERE task_id = ANY(%s::bigint[])", (ids,)),
+        (
+            "SELECT task_id, ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id = ANY(%s::bigint[])",
+            (ids,),
+        ),
         _ancestor_stmt(ids, "p", "c.parent_id"),
         _ancestor_stmt(ids, "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id"),
     ]
@@ -262,6 +279,7 @@ class _Hydration:
             self.mr.setdefault(r["task_id"], {})[r["ref"]] = {
                 "state": r["state"],
                 "pipeline_status": r["pipeline_status"],
+                "pipeline_detail": r["pipeline_detail"],
             }
         # root first: grandparent, then parent
         self.ancestors = {i: [] for i in ids}
@@ -369,9 +387,13 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind"):
         if task.get(f):
             out[f] = task[f]
+    # A leased task shows until when it is held, so a second agent can see a live holder (and how
+    # soon the lease lapses) without opening the card.
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     if last:
         out["last_event"] = last
     if task.get("overlap_warning"):
@@ -406,6 +428,12 @@ def compact_list_item(task):
         out["blocked_by"] = task["blocked_by"]
     if task.get("progress"):
         out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
+    if task.get("worktree"):
+        out["worktree"] = task["worktree"]
+    if task.get("blocker_kind"):
+        out["blocker_kind"] = task["blocker_kind"]
+    if task.get("lease_expires_at") is not None:
+        out["lease_expires_at"] = task["lease_expires_at"]
     return out
 
 
@@ -421,11 +449,23 @@ _COMPACT_ORDER = [
     "title",
     "mrs",
     "repo",
+    "worktree",
+    "lease_expires_at",
+    "blocker_kind",
     "updated_at",
     "blocked_by",
     "progress",
 ]
-_TABLE_OPTIONAL = {"assignee": "", "mrs": "", "repo": "", "blocked_by": [], "progress": None}
+_TABLE_OPTIONAL = {
+    "assignee": "",
+    "mrs": "",
+    "repo": "",
+    "worktree": "",
+    "lease_expires_at": "",
+    "blocker_kind": "",
+    "blocked_by": [],
+    "progress": None,
+}
 
 
 def list_table(items, full=False):
@@ -449,7 +489,7 @@ def last_event_id():
         return c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM events", last=True).fetchone()["n"]
 
 
-def _task_filter(b, lane, assignee, q):
+def _task_filter(b, lane, assignee, q, blocker_kind=None):
     """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q filters.
     q matches case-insensitively (ILIKE). Scope first (per-user data
     scope, SYSTEM unfiltered), then the plain board filters."""
@@ -468,6 +508,9 @@ def _task_filter(b, lane, assignee, q):
     if q:
         sql += " AND (title ILIKE %s ESCAPE '\\' OR description ILIKE %s ESCAPE '\\')"
         a += [f"%{_like_esc(q)}%", f"%{_like_esc(q)}%"]
+    if blocker_kind:
+        sql += " AND blocker_kind=%s"
+        a.append(blocker_kind)
     return sql, a
 
 
@@ -483,9 +526,115 @@ def _hydrate(c, rows):
         hyd.apply(d)
 
 
-def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None):
+def worktree_bindings(board=None):
+    """Every task carrying a bound worktree path: [{id, title, status, assignee, lane, board, worktree}].
+
+    The list a cleanup consults before removing a directory, so it cannot delete a live agent's
+    worktree by mistake. Board-readable scope (not per-user): a binding is meant to be seen by
+    whoever might sweep it."""
+    with _session(write=False) as c:
+        rf, ra = authz.read_filter("board")
+        sql = f"SELECT id, title, status, assignee, lane, board, worktree FROM tasks WHERE worktree != ''{rf}"
+        a = list(ra)
+        b = boards.resolve(board)[0]
+        if b != "*":
+            sql += " AND board=%s"
+            a.append(b)
+        sql += " ORDER BY id"
+        return [dict(r) for r in c.execute(sql, a)]
+
+
+# The fields a list caller may project to (`fields=`): the compact keys plus the full-shape ones worth
+# asking for in bulk. Anything else is refused rather than silently dropped.
+LIST_FIELDS = frozenset(
+    {
+        "id",
+        "title",
+        "description",
+        "description_preview",
+        "status",
+        "lane",
+        "repo",
+        "priority",
+        "assignee",
+        "board",
+        "type",
+        "parent_id",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "lease_expires_at",
+        "lease_secs",
+        "reaped_at",
+        "user_id",
+        "assignee_user_id",
+        "blocker_kind",
+        "worktree",
+        "paused_until",
+        "resume_hint",
+        "report",
+        "links",
+        "mrs",
+        "paths",
+        "stale",
+        "blocked_by",
+        "blocking",
+        "depends_on",
+        "progress",
+        "children",
+        "ancestors",
+    }
+)
+
+
+def _page(limit, offset):
+    """Validate a list page: limit None (all) or 0..LIST_PAGE_MAX, offset >= 0."""
+    if isinstance(offset, bool) or not isinstance(offset, int) or 0 > offset:
+        raise ValueError("offset must be a non-negative integer")
+    if limit is None:
+        return None, offset
+    if isinstance(limit, bool) or not isinstance(limit, int) or 0 > limit:
+        raise ValueError("limit must be a non-negative integer")
+    if limit > LIST_PAGE_MAX:
+        raise ValueError(f"limit must be at most {LIST_PAGE_MAX}")
+    return limit, offset
+
+
+def project_fields(items, fields):
+    """Keep only `fields` in each item (a caller's projection); refuses unknown field names."""
+    fields = [f.strip() for f in fields if f and f.strip()]
+    unknown = [f for f in fields if f not in LIST_FIELDS]
+    if unknown:
+        raise ValueError(f"unknown field(s) {', '.join(unknown)}; fields: {', '.join(sorted(LIST_FIELDS))}")
+    return [{k: v for k, v in item.items() if k in fields} for item in items]
+
+
+def preview_descriptions(items):
+    """Swap each item's description for a preview (the bulk-list shape): full text ships only for a
+    single card (show/get). Items without a description are untouched."""
+    for t in items:
+        if "description" in t:
+            t["description_preview"] = (t.pop("description") or "")[:DESCRIPTION_PREVIEW_CHARS]
+    return items
+
+
+def list_tasks(
+    status=None,
+    lane=None,
+    assignee=None,
+    include_closed=False,
+    *,
+    board=None,
+    q=None,
+    since=None,
+    blocker_kind=None,
+    limit=None,
+    offset=0,
+):
     """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
-    (last_event_id) *before* calling, so a change landing in between is seen again, never lost."""
+    (last_event_id) *before* calling, so a change landing in between is seen again, never lost.
+    limit/offset page the (priority, id)-ordered result; limit=None means no cap."""
+    limit, offset = _page(limit, offset)
     with _session(write=False) as c:
         b = boards.resolve(board)[0]
         sql, a = "SELECT * FROM tasks WHERE true", []
@@ -495,13 +644,38 @@ def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, b
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
             a.append(list(OPEN))
-        fsql, fa = _task_filter(b, lane, assignee, q)
+        if blocker_kind and blocker_kind not in BLOCKER_KINDS:
+            raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
         sql += fsql
         a += fa
         if since is not None:
             sql += " AND id IN (SELECT task_id FROM events WHERE id > %s)"
             a.append(int(since))
         sql += " ORDER BY priority, id"
+        if limit is not None:
+            sql += " LIMIT %s OFFSET %s"
+            a += [limit, offset]
+        elif offset:
+            sql += " OFFSET %s"
+            a.append(offset)
         rows = [dict(r) for r in c.execute(sql, a)]
         _hydrate(c, rows)
         return rows
+
+
+def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, blocker_kind=None):
+    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, no `since`."""
+    if blocker_kind and blocker_kind not in BLOCKER_KINDS:
+        raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+    with _session(write=False) as c:
+        b = boards.resolve(board)[0]
+        sql, a = "SELECT COUNT(*) AS n FROM tasks WHERE true", []
+        if status:
+            sql += " AND status=%s"
+            a.append(status)
+        elif not include_closed:
+            sql += " AND status = ANY(%s::text[])"
+            a.append(list(OPEN))
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
+        return c.execute(sql + fsql, a + fa).fetchone()["n"]

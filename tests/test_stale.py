@@ -100,7 +100,7 @@ class TestStaleKeepsAssignee(TempDBTestCase):
         t = k.add_task("x")
         k.claim("W1", t["id"], lease_secs=1)
         clock.advance(1.3)
-        stolen = k.claim("W2", t["id"], force=True)
+        stolen = k.claim("W2", t["id"], force=True, note="W1 gone")
         self.assertEqual(stolen["assignee"], "W2")
         self.assertEqual(stolen["status"], "claimed")
         self.assertFalse(stolen["stale"])
@@ -109,6 +109,7 @@ class TestStaleKeepsAssignee(TempDBTestCase):
         self.assertIn("stolen", kinds)
         stolen_ev = next(e for e in after["events"] if e["kind"] == "stolen")
         self.assertIn("from=W1", stolen_ev["message"])
+        self.assertIn("note=W1 gone", stolen_ev["message"])
 
     def test_needs_me_reaped_shows_still_held_stale_tasks(self):
         clock = self.fake_clock()
@@ -194,6 +195,8 @@ class TestForceCli(TempDBTestCase):
         self._run("claim", "W1", "--id", "1", "--lease", "1")
         self._expire_lease(1)
         r = self._run("claim", "W2", "--id", "1", "--force")
+        self.assertNotEqual(r.returncode, 0)  # a steal needs its audit note
+        r = self._run("claim", "W2", "--id", "1", "--force", "--note", "W1 gone")
         self.assertEqual(r.returncode, 0, r.stderr)
         r = self._run("show", "1", "--compact")
         self.assertIn('"assignee": "W2"', r.stdout)

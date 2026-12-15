@@ -313,6 +313,20 @@ class TestCli(RemoteCase):
         r = self.cli("list", "--json", "--all")
         self.assertEqual([t["status"] for t in json.loads(r.stdout) if t["id"] == tid], ["done"])
 
+    def test_list_full_pages_in_remote_mode(self):
+        # #8050: --full pages and counts; the count must resolve the default board client-side
+        # like list_tasks does (NEEDS_DEFAULT_BOARD), or the server answers "no board given".
+        r = self.cli("add", "paged remotely", "--desc", "x" * 300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.cli("list", "--all", "--full", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = json.loads(r.stdout)
+        self.assertGreaterEqual(env["total"], 1)
+        mine = [t for t in env["tasks"] if t["title"] == "paged remotely"]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["description_preview"], "x" * 200)
+        self.assertNotIn("description", mine[0])
+
     def test_output_is_identical_to_direct_mode(self):
         with self.as_system():
             k.add_task("same output", "d", board="alpha")
@@ -884,6 +898,7 @@ class TestParityWithDirectCore(TempDBTestCase):
         step("wip", b.set_wip, "par", "worker", 5)
         step("list-wip", b.list_wip, "par")
         step("boards", b.list_boards)
+        step("set-description", b.update_board, "par", description="what this board is for")
         step("rename", b.rename_board, "par", "par2", "OWNER")
         step("done", c.update, 1, "W1", status="done", note="fin")
         step("list-after", c.list_tasks, None, None, None, True, board="par2")
@@ -916,6 +931,10 @@ class TestParityWithDirectCore(TempDBTestCase):
             rc.boards.add_lane("adm", "review")
             rc.boards.set_wip("adm", "worker", 2)
             self.assertEqual(rc.boards.list_wip("adm")["wip_limits"], {"worker": 2})
+            out = rc.boards.update_board("adm", description="what this board is for")
+            self.assertEqual(out["description"], "what this board is for")
+            out = rc.boards.update_board("adm", description="")
+            self.assertEqual(out["description"], "")
             rc.boards.rename_board("adm", "adm2", "OWNER")
             self.assertIn("adm2", [x["name"] for x in rc.boards.list_boards()])
 

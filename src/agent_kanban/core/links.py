@@ -41,6 +41,12 @@ def parse(ref: str) -> dict:
         except ValueError:  # e.g. redacted credentials left a broken netloc
             label = ref[:60]
         return {"kind": "link", "ref": ref, "label": label, "url": ref}
+    if ref.startswith("file:"):
+        path = ref[len("file:") :].strip()
+        if path:
+            return {"kind": "file", "ref": path, "label": path, "url": None}
+    if "/" in ref or "\\" in ref:  # a repository path used as evidence (knowledge/…, src/…, ./x.md)
+        return {"kind": "file", "ref": ref, "label": ref, "url": None}
     return {"kind": "ref", "ref": ref, "label": ref, "url": None}
 
 

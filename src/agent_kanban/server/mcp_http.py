@@ -102,7 +102,7 @@ def post(h, raw):
     try:
         with boards.request_board(board, "header:X-Kanban-Board", MISSING_BOARD):
             with authz.use(principal) if principal is not None else nullcontext():
-                mcp_server.dispatch(req, collect)
+                mcp_server.dispatch(req, collect, local_fs=False)
     except Exception as e:
         rpc.log_internal("mcp", e)
         return _rpc_error(h, 500, -32603, "internal error")

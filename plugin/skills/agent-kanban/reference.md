@@ -9,13 +9,20 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   claim overlaps); `full=true` returns every task field. `kanban_get` is full by default (`compact=true`
   for the summary). `kanban_list` items are `{id,status,priority,lane,title,updated_at}` plus, only when
   non-empty, `assignee`/`mrs`/`repo`, `blocked_by` (ids of unfinished dependencies) and `progress`
-  (`[done,total]`, for a task with child tasks); `full=true` returns every field. `kanban_agents` rows are
+  (`[done,total]`, for a task with child tasks); `full=true` returns every field but pages (see below) and
+  swaps `description` for `description_preview` unless `with_description=true`. `kanban_agents` rows are
   `{name,role,last_seen,stale}` plus `open_task_ids` when the agent holds any; agents idle more than 24 h
   with no open task are hidden unless `all=true`. Empty fields are always dropped — read with `.get()`.
 - **Timestamps.** MCP output uses integer epoch seconds (the DB, CLI `--json` and web API keep floats).
   MCP JSON is minified.
+- **`kanban_list` paging.** A `full=true` call (or any call passing `limit`) returns
+  `{"tasks":[…],"total":N,"limit":K,"offset":M}` instead of a bare list: full lists page at 100 by default
+  (max `limit` 1000), `total` counts every match, and each task ships `description_preview` instead of the
+  full `description` unless `with_description=true`. `fields="id,title"` projects each item to those keys
+  (unknown names are an error). Compact lists without `limit` stay a bare, unbounded list.
 - **`kanban_list format="table"`.** Returns `{"columns":[…],"rows":[[…],…]}` instead of a list of objects
-  (no repeated keys, fewer tokens for long boards). Default `"json"`. The `blocked_by` / `progress` columns are
+  (no repeated keys, fewer tokens for long boards); when the call pages, the table is the envelope's
+  `tasks` value (`{"tasks":{"columns":[…],"rows":[…]},…}`). Default `"json"`. The `blocked_by` / `progress` columns are
   added only when some returned row has them (missing cells: `[]` / `null`); the same applies to
   `assignee`/`mrs`/`repo` (missing cells: `""`). CLI: `list --json --format table`.
 - **`kanban_list since=<event id>`.** Returns `{"cursor":N,"tasks":[…]}` with only tasks that have an event newer
@@ -110,7 +117,7 @@ real note at each phase change is still expected.
 | Tool | Use |
 | --- | --- |
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
-| `kanban_list {lane?, status?, assignee?, board?, include_closed?, full?, format?, since?}` | open tasks; `board:"*"` = all boards |
+| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | open tasks; `board:"*"` = all boards; `full`/`limit` page with a total |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
 | `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
@@ -118,6 +125,8 @@ real note at each phase change is still expected.
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
+| `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
+| `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
@@ -132,6 +141,8 @@ The MCP tools only appear in sessions where the `kanban` MCP server is registere
 ```bash
 agent-kanban list --board myrepo                 # open tasks on a board (add --all for closed)
 agent-kanban list --json --format table         # {columns,rows} like kanban_list format=table (add --full for every field)
+agent-kanban list --all --full --json           # paged at 100: {tasks,total,limit,offset}; descriptions are previews (--with-description for full text)
+agent-kanban list --limit 20 --offset 40 --fields id,title,status --json   # page + field projection (--json only)
 agent-kanban list --board '*'                    # every board, each line prefixed [<board>]
 agent-kanban --db "$URL" list                      # global flags work before or after the subcommand
 agent-kanban claim W97 --lane worker             # next todo in lane (atomic)

@@ -58,10 +58,13 @@ class TestListTable(TempDBTestCase):
         self.assertEqual(table, {"columns": base, "rows": []})
 
     def test_table_with_full_uses_every_field(self):
+        # A full list pages (#8050): both shapes are envelopes; the table is the `tasks` payload.
         with McpClient(self.dbpath) as mcp:
             full = mcp.tool("kanban_list", full=True)
             table = mcp.tool("kanban_list", full=True, format="table")
-        self.assertEqual([dict(zip(table["columns"], row)) for row in table["rows"]], full)
+        self.assertEqual(full["total"], table["total"])
+        table = table["tasks"]
+        self.assertEqual([dict(zip(table["columns"], row)) for row in table["rows"]], full["tasks"])
 
     def test_unknown_format_is_an_error(self):
         with McpClient(self.dbpath) as mcp, self.assertRaises(McpToolError):

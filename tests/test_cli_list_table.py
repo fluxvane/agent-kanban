@@ -47,10 +47,13 @@ class TestCliListTable(TempDBTestCase):
         self.assertEqual(json.loads(r.stdout), json.loads(self._run("list", "--json").stdout))
 
     def test_full_table(self):
+        # A full list pages (#8050): both shapes are envelopes; the table is the `tasks` payload.
         r = self._run("list", "--json", "--full", "--format", "table")
         t = json.loads(r.stdout)
         full = json.loads(self._run("list", "--json", "--full").stdout)
-        self.assertEqual([dict(zip(t["columns"], row)) for row in t["rows"]], full)
+        self.assertEqual(t["total"], full["total"])
+        t = t["tasks"]
+        self.assertEqual([dict(zip(t["columns"], row)) for row in t["rows"]], full["tasks"])
 
     def test_empty_board_keeps_columns(self):
         r = self._run("list", "--json", "--format", "table", "--lane", "nothing")
