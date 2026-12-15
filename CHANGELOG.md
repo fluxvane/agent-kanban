@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **File links as evidence.** A card can link a repository path (`knowledge/50-Reports/brief.md`, `./x.md`,
+  or an explicit `file:` prefix) as a `file` link next to its MR links — visible in `show` and the task
+  panel (file icon), never counted as an MR. Plain URLs were already `link` kind. (#8044)
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

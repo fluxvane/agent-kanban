@@ -55,6 +55,30 @@ class TestParse(unittest.TestCase):
         self.assertEqual(links.parse(url), {"kind": "jira", "ref": url, "label": "PROJ-123", "url": url})
         self.assertEqual(links.parse(url + "?focusedCommentId=1")["label"], "PROJ-123")
 
+    def test_file_paths_are_file_links(self):
+        for ref in (
+            "knowledge/50-Reports/2026-12-15-brief.md",
+            "src/agent_kanban/core/tasks.py",
+            "./local.md",
+            "../parent.md",
+            "/abs/path/file.md",
+            "C:\\Users\\x\\file.md",
+        ):
+            with self.subTest(ref=ref):
+                self.assertEqual(links.parse(ref), {"kind": "file", "ref": ref, "label": ref, "url": None})
+
+    def test_file_prefix_is_stripped(self):
+        self.assertEqual(
+            links.parse("file:docs/a.md"), {"kind": "file", "ref": "docs/a.md", "label": "docs/a.md", "url": None}
+        )
+        self.assertEqual(links.parse("file:")["kind"], "ref")  # an empty path is not a file link
+
+    def test_slash_refs_that_are_mrs_stay_mrs(self):
+        # the slash heuristic runs after the MR patterns, so nested-group refs keep their kind
+        self.assertEqual(links.parse("example-org/backend/web-app!42")["kind"], "mr")
+        self.assertEqual(links.parse("!690")["kind"], "ref")  # a bare bang ref has no slash
+        self.assertEqual(links.parse("README.md")["kind"], "ref")  # no slash: still a plain ref
+
     def test_browse_urls_that_are_not_atlassian_jira_stay_plain_links(self):
         for url in (
             "https://acme.example.com/browse/PROJ-123",
@@ -99,6 +123,17 @@ class TestLinks(TempDBTestCase):
         self.assertEqual([x["ref"] for x in got["links"]], ["https://docs.example.com/spec"])
         kinds = {e["kind"] for e in got["events"]}
         self.assertIn("link", kinds)
+
+    def test_file_and_url_links_are_stored_as_evidence(self):
+        t = k.add_task("brief")
+        k.update(t["id"], "MAIN", link="knowledge/50-Reports/brief.md")
+        k.update(t["id"], "MAIN", link="https://example.com/spec")
+        got = k.get_task(t["id"])
+        self.assertEqual(got["mrs"], "")  # evidence links never masquerade as MRs
+        by_ref = {x["ref"]: x for x in got["links"]}
+        self.assertEqual(by_ref["knowledge/50-Reports/brief.md"]["kind"], "file")
+        self.assertEqual(by_ref["https://example.com/spec"]["kind"], "link")
+        self.assertEqual(by_ref["https://example.com/spec"]["url"], "https://example.com/spec")
 
     def test_no_duplicate_links(self):
         t = k.add_task("x")
