@@ -118,6 +118,8 @@ real note at each phase change is still expected.
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
+| `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
+| `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has

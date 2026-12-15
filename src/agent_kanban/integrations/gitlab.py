@@ -87,7 +87,30 @@ def fetch_mr_state(host, project_path, iid, tok, *, http=None):
     if not isinstance(data, dict):
         return None
     pipeline = data.get("head_pipeline") or data.get("pipeline") or {}
+    status = (pipeline.get("status") or "") if isinstance(pipeline, dict) else ""
+    detail = ""
+    if status == "failed" and isinstance(pipeline, dict) and pipeline.get("id"):
+        detail = _failed_job_detail(host, encoded_path, pipeline["id"], tok, http)
     return {
         "state": data.get("state") or "",
-        "pipeline_status": (pipeline.get("status") or "") if isinstance(pipeline, dict) else "",
+        "pipeline_status": status,
+        "pipeline_detail": detail,
     }
+
+
+def _failed_job_detail(host, encoded_path, pipeline_id, tok, http):
+    """The first failed job of a pipeline as JOB: REASON (or just JOB), or '' when it cannot be read.
+    Only called for a failed pipeline; a failure here never sinks the MR state itself."""
+    url = f"https://{host}/api/v4/projects/{encoded_path}/pipelines/{pipeline_id}/jobs"
+    try:
+        jobs = http(url, tok)
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        return ""
+    if not isinstance(jobs, list):
+        return ""
+    for job in jobs:
+        if isinstance(job, dict) and job.get("status") == "failed":
+            reason = job.get("failure_reason") or ""
+            name = job.get("name") or "job"
+            return f"{name}: {reason}" if reason else name
+    return ""

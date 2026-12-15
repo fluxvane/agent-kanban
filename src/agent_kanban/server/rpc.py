@@ -38,6 +38,7 @@ CORE = (
     "needs_me",
     "board_view",
     "last_event_id",
+    "worktree_bindings",
     # Jira: the board mapping
     "jira_board",
     "jira_projects",
@@ -48,16 +49,51 @@ CORE = (
     "jira_retry",
 )
 # boards functions (wire name "boards.<fn>")
-BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board")
+BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
 # server-side composites that keep a hook to ONE round trip (defined below)
 HOOK = ("hook_touch", "hook_session_end")
 
 WHITELIST = frozenset(CORE + HOOK + tuple(f"boards.{n}" for n in BOARDS))
 
+# Whitelisted functions that never mutate: the remote client retries these (and any call carrying an
+# op_id, which the server applies at most once) automatically on a 5xx. Writes without an op_id are
+# never retried blindly. Pinned against WHITELIST/core by tests/test_remote_surface.py.
+READ_ONLY = frozenset(
+    {
+        "get_task",
+        "list_tasks",
+        "agents",
+        "context",
+        "needs_me",
+        "board_view",
+        "last_event_id",
+        "worktree_bindings",
+        "jira_board",
+        "jira_projects",
+        "jira_statuses",
+        "boards.list_boards",
+        "boards.list_wip",
+    }
+)
+
+# Where each whitelisted function's op_id sits in its positional args (the client reads it back out of
+# an RPC envelope to report it on a failure). Pinned against core's signatures by the surface test.
+OP_ID_ARG = {"add_task": 8, "claim": 4, "update": 10, "pause": 4}
+
 # pure helpers (formatting, constants) the clients run locally on the values they got back
 LOCAL_PURE = {
     "core": frozenset(
-        {"compact", "compact_list_item", "list_table", "agent_is_idle", "compact_agent", "dumps", "STATUSES", "TYPES"}
+        {
+            "compact",
+            "compact_list_item",
+            "list_table",
+            "agent_is_idle",
+            "compact_agent",
+            "dumps",
+            "STATUSES",
+            "TYPES",
+            "BLOCKER_KINDS",
+        }
     ),
     "boards": frozenset({"resolve"}),
 }
