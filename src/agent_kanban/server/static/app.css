@@ -763,8 +763,14 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .md { overflow-wrap: anywhere; line-height: 1.55; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre, .md blockquote { margin: 0 0 8px; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 8px; }
 .md ul, .md ol { padding-left: 20px; }
+.md ul ul, .md ul ol, .md ol ul, .md ol ol { margin: 2px 0; }
+.md ul.md-tasks { list-style: none; padding-left: 4px; }
+.md .md-tasks li input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; accent-color: var(--accent); }
+.md table { border-collapse: collapse; font-size: 12.5px; }
+.md th, .md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.md th { background: var(--surface-3); font-weight: 600; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 10px 0 6px; font-size: 14px; font-weight: 650; }
 .md h1 { font-size: 16px; }
 .md h2 { font-size: 15px; }
@@ -779,6 +785,21 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .md-img:hover { border-color: var(--accent); }
 .report.md { white-space: normal; font: inherit; font-size: 13px; }
 .ev-msg.md { white-space: normal; }
+
+/* markdown editor field (mdfield.js): toolbar + write/preview tabs around the textarea */
+.mdf { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.mdf:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mdf-bar { display: flex; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.mdf-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; padding: 0; }
+.mdf-btn:hover { background: var(--surface-3); color: var(--text); }
+.mdf-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+.mdf-tab { border: 0; background: transparent; font-size: 11.5px; padding: 3px 8px; border-radius: 6px; color: var(--text-3); cursor: pointer; }
+.mdf-tab.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.mdf textarea, .mdf textarea:focus { border: 0; background: transparent; box-shadow: none; width: 100%; display: block; }
+.mdf-view { padding: 10px 12px; min-height: 60px; font-size: 13px; }
+.composer .mdf { border: 0; background: transparent; }
+.composer .mdf-bar { border-bottom: 0; padding-left: 0; }
+.composer .mdf:focus-within { box-shadow: none; }
 .d-desc-view { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 13px; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .gallery-item { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-2); color: var(--text-2); text-decoration: none; font-size: 11px; }

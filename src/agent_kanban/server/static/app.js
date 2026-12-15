@@ -11,12 +11,26 @@ function newTaskModal(parent) {
   const initial = parent ? parent.board : state.board !== "*" ? state.board : choices.some((b) => b.name === last) ? last : choices[0].name;
 
   const title = el("input", { class: "modal-title-in", placeholder: "Task title", "aria-label": "Title", required: true, autofocus: true });
-  const desc = el("textarea", { class: "modal-desc-in", placeholder: "Describe the work. Agents read this as data, so be specific.", "aria-label": "Description" });
-  desc.addEventListener("paste", (e) => {
-    if (canUpload() && imageFiles(e.clipboardData).length) {
-      e.preventDefault();
-      toast("Create the task first, then paste images into its description", "err");
-    }
+  // Images paste/drop into a staged queue here: they upload after /api/add answers (upload needs the task id).
+  const descField = mdField({
+    cls: "modal-desc-in",
+    label: "Description",
+    placeholder: "Describe the work. Agents read this as data, so be specific. Markdown, images (paste or drop).",
+    rows: 5,
+    staged: canUpload(),
+  });
+  const TEMPLATES = {
+    bug: "## What happens\n\n## Expected\n\n## Steps\n1. \n\n## Evidence\n",
+    story: "## Goal\n\n## Acceptance criteria\n- [ ] \n\n## Notes\n",
+    investigation: "## Question\n\n## Findings\n\n## Evidence\n",
+  };
+  const tplSel = el("select", { "aria-label": "Template" }, el("option", { value: "", text: "Template" }), Object.keys(TEMPLATES).map((k) => el("option", { value: k, text: k[0].toUpperCase() + k.slice(1) })));
+  tplSel.addEventListener("change", () => {
+    const body = TEMPLATES[tplSel.value];
+    tplSel.value = "";
+    if (!body) return;
+    descField.setValue(descField.value().trim() ? descField.value().replace(/\s*$/, "") + "\n\n" + body : body);
+    descField.focus();
   });
   const boardSel = el("select", { "aria-label": "Board" }, choices.map((b) => el("option", { value: b.name, text: b.name })));
   boardSel.value = initial;
@@ -68,10 +82,11 @@ function newTaskModal(parent) {
       "div",
       { class: "modal-body" },
       title,
-      desc,
+      descField.root,
       el(
         "div",
         { class: "modal-opts" },
+        el("label", { class: "opt" }, "Template", tplSel),
         el("label", { class: "opt" }, "Type", typeSel),
         el("label", { class: "opt" }, "Parent", parentSel),
         el("label", { class: "opt" }, "Board", boardSel),
@@ -87,9 +102,16 @@ function newTaskModal(parent) {
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
     try {
-      const body = { title: title.value.trim(), description: desc.value, board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value };
+      // staged image marks can't persist: the create stores the text without them, the flush patches it back in
+      const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value };
       if (parentSel.value) body.parent_id = +parentSel.value;
       const t = await post("/api/add", body);
+      if (descField.stagedCount()) {
+        submit.textContent = "Uploading images…";
+        const { text, failed } = await descField.flushStaged((f) => uploadImage(t.id, f));
+        await post("/api/update", { id: t.id, description: text });
+        if (failed) toast(`${failed} image${failed === 1 ? "" : "s"} failed to upload — add ${failed === 1 ? "it" : "them"} in the task panel`, "err");
+      }
       store.set("ak-last-board", boardSel.value);
       closeModal(true);
       toast(`Created ${TYPE_META[typeOf(t)].label.toLowerCase()} #${t.id}`);
@@ -97,6 +119,7 @@ function newTaskModal(parent) {
     } catch (err) {
       fail(err);
       submit.disabled = false;
+      submit.textContent = "Create task";
     }
   });
   form.addEventListener("keydown", (e) => {
