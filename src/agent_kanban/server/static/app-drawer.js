@@ -275,6 +275,8 @@ async function renderDrawer(id, quiet) {
     el("dd", { text: t.board }),
     t.repo ? el("dt", { text: "Repo" }) : null,
     t.repo ? el("dd", {}, el("span", { class: "tag repo", text: t.repo })) : null,
+    t.blocker_kind ? el("dt", { text: "Blocker" }) : null,
+    t.blocker_kind ? el("dd", {}, el("span", { class: "tag", text: t.blocker_kind })) : null,
     t.worktree ? el("dt", { text: "Worktree" }) : null,
     t.worktree ? el("dd", { text: t.worktree }) : null,
     (t.depends_on || []).length ? el("dt", { text: "Depends on" }) : null,

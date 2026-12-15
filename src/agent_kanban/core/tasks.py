@@ -5,6 +5,7 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
+    BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
     OPEN,
     STATUSES,
@@ -369,7 +370,7 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "worktree"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind"):
         if task.get(f):
             out[f] = task[f]
     # A leased task shows until when it is held, so a second agent can see a live holder (and how
@@ -412,6 +413,8 @@ def compact_list_item(task):
         out["progress"] = [task["progress"]["done"], task["progress"]["total"]]
     if task.get("worktree"):
         out["worktree"] = task["worktree"]
+    if task.get("blocker_kind"):
+        out["blocker_kind"] = task["blocker_kind"]
     if task.get("lease_expires_at") is not None:
         out["lease_expires_at"] = task["lease_expires_at"]
     return out
@@ -431,6 +434,7 @@ _COMPACT_ORDER = [
     "repo",
     "worktree",
     "lease_expires_at",
+    "blocker_kind",
     "updated_at",
     "blocked_by",
     "progress",
@@ -441,6 +445,7 @@ _TABLE_OPTIONAL = {
     "repo": "",
     "worktree": "",
     "lease_expires_at": None,
+    "blocker_kind": "",
     "blocked_by": [],
     "progress": None,
 }
@@ -467,7 +472,7 @@ def last_event_id():
         return c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM events", last=True).fetchone()["n"]
 
 
-def _task_filter(b, lane, assignee, q):
+def _task_filter(b, lane, assignee, q, blocker_kind=None):
     """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q filters.
     q matches case-insensitively (ILIKE). Scope first (per-user data
     scope, SYSTEM unfiltered), then the plain board filters."""
@@ -486,6 +491,9 @@ def _task_filter(b, lane, assignee, q):
     if q:
         sql += " AND (title ILIKE %s ESCAPE '\\' OR description ILIKE %s ESCAPE '\\')"
         a += [f"%{_like_esc(q)}%", f"%{_like_esc(q)}%"]
+    if blocker_kind:
+        sql += " AND blocker_kind=%s"
+        a.append(blocker_kind)
     return sql, a
 
 
@@ -519,7 +527,9 @@ def worktree_bindings(board=None):
         return [dict(r) for r in c.execute(sql, a)]
 
 
-def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None):
+def list_tasks(
+    status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, since=None, blocker_kind=None
+):
     """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
     (last_event_id) *before* calling, so a change landing in between is seen again, never lost."""
     with _session(write=False) as c:
@@ -531,7 +541,9 @@ def list_tasks(status=None, lane=None, assignee=None, include_closed=False, *, b
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
             a.append(list(OPEN))
-        fsql, fa = _task_filter(b, lane, assignee, q)
+        if blocker_kind and blocker_kind not in BLOCKER_KINDS:
+            raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
         sql += fsql
         a += fa
         if since is not None:

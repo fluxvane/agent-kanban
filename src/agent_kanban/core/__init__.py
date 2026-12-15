@@ -28,6 +28,7 @@ claim is 2 round trips, an update 2, a heartbeat 1, a get_task 1.
 # Test seams: tests patch _now, _touch_stmts, _reap_at and REAP_THROTTLE_SECS on this package. Submodules call
 # them as `_k.<name>` through the package, never as an imported name, so one patch reaches every caller.
 from agent_kanban.core._base import (  # noqa: F401
+    BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
     OPEN,
     OPS_TTL_SECS,

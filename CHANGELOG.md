@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A structured blocker kind.** Blocked tasks can say why: `decision`, `credential`, `external`,
+  `upstream` or `infra` (`block --blocker-kind`, `update --blocker-kind`, MCP `blocker_kind`). It shows on
+  the card and in list rows, filters with `list --blocker-kind credential`, and clears when the task
+  leaves `blocked`. (#8041)
 - **`list --query` / `kanban_list query`.** Text search over title and description (case-insensitive,
   wildcards literal), combining with the lane/status/assignee filters, so "does a card like this
   already exist?" no longer means dumping the board. (#8040)

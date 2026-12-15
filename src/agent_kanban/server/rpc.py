@@ -58,7 +58,17 @@ WHITELIST = frozenset(CORE + HOOK + tuple(f"boards.{n}" for n in BOARDS))
 # pure helpers (formatting, constants) the clients run locally on the values they got back
 LOCAL_PURE = {
     "core": frozenset(
-        {"compact", "compact_list_item", "list_table", "agent_is_idle", "compact_agent", "dumps", "STATUSES", "TYPES"}
+        {
+            "compact",
+            "compact_list_item",
+            "list_table",
+            "agent_is_idle",
+            "compact_agent",
+            "dumps",
+            "STATUSES",
+            "TYPES",
+            "BLOCKER_KINDS",
+        }
     ),
     "boards": frozenset({"resolve"}),
 }

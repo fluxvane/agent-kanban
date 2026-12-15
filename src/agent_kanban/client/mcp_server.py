@@ -167,6 +167,7 @@ def _list(a):
         board=a.get("board") or BOARD,
         q=a.get("query") or None,
         since=since,
+        blocker_kind=a.get("blocker_kind") or None,
     )
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
     out = _table(items, full) if fmt == "table" else items
@@ -188,6 +189,7 @@ TOOLS = {
             format={"type": "string", "enum": FORMATS},
             since=INT,
             query=STR,
+            blocker_kind={"type": "string", "enum": list(k.BLOCKER_KINDS)},
         ),
         lambda a: _list(a),
     ),
@@ -299,6 +301,7 @@ TOOLS = {
                 paths={"type": "array", "items": STR},
                 type=TYPE,
                 worktree=STR,
+                blocker_kind={"type": "string", "enum": list(k.BLOCKER_KINDS)},
             ),
             "required": ["id", "agent"],
         },
@@ -320,6 +323,7 @@ TOOLS = {
                 paths=a.get("paths"),
                 type=a.get("type"),
                 worktree=a.get("worktree"),
+                blocker_kind=a.get("blocker_kind"),
             ),
         ),
     ),

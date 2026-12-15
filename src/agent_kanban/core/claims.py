@@ -9,6 +9,7 @@ from agent_kanban.core import jira_outbox as _jira_outbox
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
 from agent_kanban.core._base import (
+    BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
     STATUSES,
     WAITING_LEASE_SECS_DEFAULT,
@@ -24,6 +25,15 @@ from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.tasks import _task_from, _task_stmts
 from agent_kanban.core.transitions import LEASED, WORKER, check_update
+
+
+def _blocker_kind(value):
+    """A blocker kind as stored: None leaves it, '' clears it, otherwise one of BLOCKER_KINDS."""
+    if value is None or value == "":
+        return value
+    if value not in BLOCKER_KINDS:
+        raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)} (or empty to clear)")
+    return value
 
 
 def _validate_paths(paths):
@@ -389,15 +399,20 @@ def update(
     paths=None,
     type=None,
     worktree=None,
+    blocker_kind=None,
 ):
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     if worktree is not None:
         worktree = _worktree_clean(worktree)
+    blocker_kind = _blocker_kind(blocker_kind)
     note_only = (
         status is None
         and assignee is None
-        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree))
+        and all(
+            x is None
+            for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
+        )
     )
     with _session(write=True) as c:
         tid = int(task_id)
@@ -423,6 +438,11 @@ def update(
         if not r:
             raise ValueError(f"task {task_id} not found")
         authz.check_task(r, "note" if note_only else "update", agent=agent, status=status)
+        resulting_status = status if status is not None else r["status"]
+        if blocker_kind and resulting_status != "blocked":
+            raise ValueError("blocker_kind describes a blocked task; set it with status=blocked (or clear it)")
+        if blocker_kind is None and resulting_status != "blocked" and r["status"] == "blocked":
+            blocker_kind = ""  # leaving blocked clears the reason
         nxt = n + 1
         mr_cur = lanes_cur = None
         if status == "done":
@@ -446,7 +466,7 @@ def update(
         repo_changed = repo is not None and repo != r["repo"]
         paths_changed = paths is not None and paths != json.loads(r["paths"] or "[]")
         other_fields = (
-            any(x is not None for x in (mr, link, report, title, description, priority, worktree))
+            any(x is not None for x in (mr, link, report, title, description, priority, worktree, blocker_kind))
             or lane_changed
             or type_changed
             or repo_changed
@@ -579,6 +599,7 @@ def update(
             ("paths", json.dumps(paths) if paths is not None else None),
             ("type", type if type_changed else None),
             ("worktree", worktree_clean),
+            ("blocker_kind", blocker_kind),
         ):
             if val is not None:
                 sets.append(f"{col}=%s")

@@ -26,8 +26,9 @@ N_TASKS = 30
 # empty fields (assignee/mrs/repo/open_task_ids/last_event) drop out of compact shapes and
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
 BUDGET = {
-    # tools_list: 4300 -> 4700 (#8038 worktree property) -> 5150 (kanban_attach/kanban_render).
-    "tools_list": 5150,
+    # tools_list: 4300 -> 4700 (#8038) -> 5150 (#65 attach/render) -> 5550 (#8041 blocker_kind props;
+    # 5207 B measured on the merged tree).
+    "tools_list": 5550,
     # 148 -> 173 B (raised 170 -> 185): a leased row now carries lease_expires_at, so a second
     # orchestrator sees the holder AND until when before claiming (ticket #8039).
     "list_item": 185,  # one compact kanban_list item as it appears on the wire

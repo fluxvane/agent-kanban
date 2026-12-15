@@ -303,6 +303,12 @@ _V21_TASK_WORKTREE = """
 ALTER TABLE tasks ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
 """
 
+# v22: the structured reason a task is blocked ('' = none / not blocked). Filterable in list, so
+# "what can actually be finished" is a query, not a reading exercise (ticket #8041).
+_V22_BLOCKER_KIND = """
+ALTER TABLE tasks ADD COLUMN blocker_kind TEXT NOT NULL DEFAULT '';
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -316,6 +322,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (19, _V19_BOARD_MANAGE),
     (20, _V20_ISSUE_TYPES),
     (21, _V21_TASK_WORKTREE),
+    (22, _V22_BLOCKER_KIND),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 
