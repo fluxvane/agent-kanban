@@ -26,10 +26,9 @@ N_TASKS = 30
 # empty fields (assignee/mrs/repo/open_task_ids/last_event) drop out of compact shapes and
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
 BUDGET = {
-    # raised 4300 -> 4700 for ticket #8038: the optional `worktree` property on kanban_claim/kanban_update
-    # plus its line in the claim description (~4400 B measured). (The markdown-editor PR raises this
-    # further for kanban_attach/kanban_render; whichever merges second takes the higher number.)
-    "tools_list": 4700,
+    # 4300 -> 4700 for ticket #8038 (worktree property), then -> 5150 for kanban_attach/kanban_render
+    # (the markdown-editor PR): whichever branch merges second keeps the higher number.
+    "tools_list": 5150,
     "list_item": 170,  # one compact kanban_list item as it appears on the wire
     "agents_row": 100,  # one compact kanban_agents row
     "skill_md": 3700,

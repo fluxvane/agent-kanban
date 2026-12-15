@@ -4,12 +4,16 @@
 Stdout carries JSON-RPC only. The startup board/db line goes to stderr.
 """
 
+import base64
 import json
+import os
 import sys
+import threading
 
 from agent_kanban import __version__
 from agent_kanban import core as k
-from agent_kanban.core import boards
+from agent_kanban.auth import authz
+from agent_kanban.core import boards, markdown
 from agent_kanban.server import rpc
 from agent_kanban.storage import db as _db
 
@@ -21,6 +25,86 @@ STATUS = {"type": "string", "enum": k.STATUSES}
 TYPE = {"type": "string", "enum": list(k.TYPES)}
 
 BOARD, BOARD_SOURCE = None, None  # resolved in main()
+REMOTE = None  # the RemoteCore when this process is a stdio proxy for a server; None in-process
+_META = None  # /api/meta, fetched once (the stdio proxy asks the server)
+# Whether the tools may read files on this machine (the agent's). True for stdio, False under /mcp,
+# where the tools run in the server process: a path there names a file of the SERVER, not the agent's.
+_LOCAL_FS = threading.local()
+
+
+def _meta():
+    """What /api/meta says about the server: statuses, transitions, version, and the screenshot bucket
+    (endpoint, bucket, upload_max_bytes). In-process it is built on every call (it reads the current
+    config); the stdio proxy asks the server once."""
+    global _META
+    if REMOTE is None:
+        from agent_kanban.server import app
+
+        return app.meta_payload()
+    if _META is None:
+        _META = REMOTE.meta()
+    return _META
+
+
+def _image_bytes(a):
+    """(bytes, content type) of the image kanban_attach was given: `path` (a file on this machine) or
+    `data_base64`. The size is checked against the server's upload cap before anything is sent."""
+    path, b64 = a.get("path"), a.get("data_base64")
+    if (path is None) == (b64 is None):
+        raise ValueError("pass exactly one of path or data_base64")
+    if path is not None and not getattr(_LOCAL_FS, "on", True):
+        raise ValueError("path reads a file on the machine running this MCP server: send data_base64 instead")
+    cap = _meta()["s3"]["upload_max_bytes"]
+    if path is not None:
+        if not isinstance(path, str):
+            raise ValueError("path must be a string")
+        try:
+            with open(os.path.expanduser(path), "rb") as f:
+                data = f.read(cap + 1)
+        except OSError as e:
+            raise ValueError(f"cannot read {path}: {e.strerror or e}") from None
+    else:
+        if not isinstance(b64, str):
+            raise ValueError("data_base64 must be a string")
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except ValueError:  # binascii.Error is one
+            raise ValueError("data_base64 is not valid base64") from None
+    if len(data) > cap:
+        raise ValueError(f"image is larger than the server's limit of {cap} bytes")
+    from agent_kanban.storage import s3
+
+    ext = s3.sniff_image(data)
+    if ext is None:
+        raise ValueError("not a png, jpeg, gif or webp image")
+    return data, s3.IMAGE_TYPES[ext]
+
+
+def _attach(a):
+    """kanban_attach: store one image in a task's screenshot folder -> {"key", "markdown"}."""
+    tid = a.get("id")
+    if isinstance(tid, bool) or not isinstance(tid, int):
+        raise ValueError("id must be a task id")
+    if REMOTE is None:
+        authz.effective()  # fail closed before touching anything when authorization is required
+    data, ctype = _image_bytes(a)
+    if REMOTE is not None:
+        return REMOTE.upload_image(tid, data, ctype)
+    from agent_kanban.server.routes import attachments
+
+    attachments.authorize_upload(tid)
+    return attachments.store_image(tid, data)
+
+
+def _render(a):
+    """kanban_render: how the board will parse `text` -> {"tree", "warnings"}."""
+    text = a.get("text")
+    if not isinstance(text, str):
+        raise ValueError("text must be a string")
+    if REMOTE is None:
+        authz.effective()
+    s3 = _meta()["s3"]
+    return markdown.lint(text, {"endpoint": s3["endpoint"], "bucket": s3["bucket"]})
 
 
 def _context(board=None):
@@ -259,6 +343,17 @@ TOOLS = {
         S(board=STR),
         lambda a: _context(a.get("board")),
     ),
+    "kanban_attach": (
+        "Upload an image (png/jpeg/gif/webp) to a task, get the markdown to embed. path = a file on this "
+        "machine, or data_base64.",
+        {**S(id=INT, path=STR, data_base64=STR), "required": ["id"]},
+        _attach,
+    ),
+    "kanban_render": (
+        "How the board will render markdown text: the parsed tree plus lint warnings. No side effects.",
+        {**S(text=STR), "required": ["text"]},
+        _render,
+    ),
 }
 
 
@@ -276,6 +371,8 @@ TOOL_AUTH = {
     "kanban_heartbeat": "write",
     "kanban_agents": "read",
     "kanban_context": "any",
+    "kanban_attach": "write",
+    "kanban_render": "any",
 }
 
 
@@ -319,10 +416,12 @@ def handle(req):
     return dispatch(req, lambda *a, **kw: reply(*a, **kw))
 
 
-def dispatch(req, reply):
+def dispatch(req, reply, *, local_fs=True):
     """Run one JSON-RPC message; `reply(id, result=None, error=None)` receives the single answer. The
-    stdio loop prints it, the HTTP endpoint (mcp_http) returns it as the response body."""
+    stdio loop prints it, the HTTP endpoint (mcp_http) returns it as the response body.
+    `local_fs=False` (the HTTP endpoint) refuses tools that would read a file of this process."""
     m, id_, p = req.get("method"), req.get("id"), req.get("params") or {}
+    _LOCAL_FS.on = local_fs
     if id_ is None:
         # JSON-RPC notification (or an id-less request): never answered, and
         # never dispatched — a tools/call without id must not mutate state.
@@ -360,7 +459,7 @@ def dispatch(req, reply):
 
 
 def main():
-    global BOARD, BOARD_SOURCE, k
+    global BOARD, BOARD_SOURCE, REMOTE, k
     BOARD, BOARD_SOURCE = boards.resolve()
     from agent_kanban.client import remote
 
@@ -370,7 +469,7 @@ def main():
         sys.stderr.write(f"agent-kanban mcp: {e}\n")
         sys.exit(1)
     if rc is not None:  # stdio proxy: the same tools, the data lives on the server
-        k = rc
+        REMOTE = k = rc
     where = f"remote={rc.url}" if rc is not None else f"db={_db.describe()}"
     sys.stderr.write(f"agent-kanban mcp {__version__}: board={BOARD} ({BOARD_SOURCE}) {where}\n")
     sys.stderr.flush()

@@ -30,6 +30,13 @@ class TestGuidePage(unittest.TestCase):
         ):
             self.assertIn(needle, page)
 
+    def test_documents_the_markdown_subset_and_the_two_tools(self):
+        with WebServer() as web:
+            _, _, body = web.request("GET", "/guide")
+        page = body.decode()
+        for needle in ("Markdown in descriptions and notes", "kanban_render", "kanban_attach", "| --- | --- |"):
+            self.assertIn(needle, page)
+
     def test_strict_csp_and_no_inline_script(self):
         with WebServer() as web:
             _, headers, body = web.request("GET", "/guide")
