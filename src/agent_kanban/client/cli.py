@@ -742,9 +742,14 @@ def main(argv=None):
                         print(f"skip #{r['task']} {path}: git worktree remove failed")
                         skipped += 1
                         continue
-                    k.update(r["task"], r["agent"] or "gc", worktree="")
+                    try:
+                        # MAIN (not the assignee's name): a done task may have no assignee left, and a
+                        # worker name would fail the update rules after the directory is already gone.
+                        k.update(r["task"], r["agent"] or "MAIN", worktree="")
+                        print(f"removed #{r['task']} {path}")
+                    except ValueError as e:
+                        print(f"removed #{r['task']} {path} (clearing its binding failed: {e})")
                     removed += 1
-                    print(f"removed #{r['task']} {path}")
                 print(f"{removed} removed, {skipped} skipped" + ("" if a.apply else " (dry run; --apply to remove)"))
         elif a.cmd == "migrate":
             from agent_kanban.storage import db as _db

@@ -189,6 +189,18 @@ class TestWorktreeGc(CliCase):
         self.assertTrue(wtd.is_dir() and wtu.is_dir() and wtl.is_dir())
         self.assertEqual(k.get_task(td["id"])["worktree"], str(wtd))
 
+    def test_gc_clears_the_binding_of_an_unassigned_done_task(self):
+        # Regression: the clear used the worker name "gc", which check_update refuses for an
+        # unassigned task — after the directory was already removed, aborting the sweep.
+        main = self._repo("wt1")
+        t, wt = self._done_task_in(main, "wt1")
+        k.update(t["id"], "MAIN", assignee="")
+        r = self._run("worktree", "gc", "--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"removed #{t['id']} {wt}", r.stdout)
+        self.assertFalse(wt.exists())
+        self.assertEqual(k.get_task(t["id"])["worktree"], "")
+
     def test_gc_in_remote_mode_is_refused(self):
         main = self._repo("wt1")
         t, wt = self._done_task_in(main, "wt1")
