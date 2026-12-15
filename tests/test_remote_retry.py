@@ -19,7 +19,7 @@ class Flaky:
         self.results = list(results)
         self.calls = []
 
-    def __call__(self, method, path, payload):
+    def __call__(self, method, path, payload, **kw):
         self.calls.append((method, path))
         result = self.results.pop(0)
         if isinstance(result, Exception):

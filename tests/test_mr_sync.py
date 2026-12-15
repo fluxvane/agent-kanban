@@ -100,7 +100,7 @@ class TestGitlabParsing(TempDBTestCase):
             return {"state": "opened", "head_pipeline": {"status": "running"}}
 
         out = gl.fetch_mr_state("gitlab.com", "g/p", 1, "tok", http=fake_http)
-        self.assertEqual(out, {"state": "opened", "pipeline_status": "running"})
+        self.assertEqual(out, {"state": "opened", "pipeline_status": "running", "pipeline_detail": ""})
         self.assertEqual(calls, [("https://gitlab.com/api/v4/projects/g%2Fp/merge_requests/1", "tok")])
 
     def test_fetch_mr_state_http_error_returns_none(self):
@@ -175,7 +175,7 @@ class TestDoneBlockedByMr(TempDBTestCase):
         t = self._task_with_mr("opened", "success")
         with self.assertRaises(ValueError) as ctx:
             k.update(t["id"], "W1", status="done")
-        self.assertIn("blocked by open/failed-pipeline MR", str(ctx.exception))
+        self.assertIn("done blocked by MR(s) be-app!1 (opened)", str(ctx.exception))
         self.assertEqual(k.get_task(t["id"])["status"], "claimed")
 
     def test_failed_pipeline_blocks_done_even_if_merged(self):

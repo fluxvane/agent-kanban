@@ -167,6 +167,27 @@ def route_class(method, path):
     return None
 
 
+def meta_payload():
+    """What the UI and the in-process MCP tools need to know about this server. The screenshot bucket's
+    endpoint/bucket are what md.js (and core.markdown) rewrite image references with; upload_max_bytes
+    is the cap on one POST /api/s3-upload body."""
+    cfg = s3.settings()
+    return {
+        "statuses": k.STATUSES,
+        "transitions": {
+            "worker": {s: sorted(t) for s, t in WORKER_TRANSITIONS.items()},
+            "privileged": "any-except-paused",
+        },
+        "version": __version__,
+        "s3": {
+            "enabled": s3.enabled(cfg),
+            "endpoint": cfg["endpoint"],
+            "bucket": cfg["bucket"],
+            "upload_max_bytes": MAX_UPLOAD_BYTES,
+        },
+    }
+
+
 DRAIN_WAIT_SECS = 4.0  # SIGTERM: in-flight requests get this long to finish
 
 
@@ -510,26 +531,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         if path == "/api/me":
             return self._send(200, k.dumps(authz.me()))
         if path == "/api/meta":
-            cfg = s3.settings()
-            return self._send(
-                200,
-                k.dumps(
-                    {
-                        "statuses": k.STATUSES,
-                        "transitions": {
-                            "worker": {s: sorted(t) for s, t in WORKER_TRANSITIONS.items()},
-                            "privileged": "any-except-paused",
-                        },
-                        "version": __version__,
-                        "s3": {
-                            "enabled": s3.enabled(cfg),
-                            "endpoint": cfg["endpoint"],
-                            "bucket": cfg["bucket"],
-                            "upload_max_bytes": MAX_UPLOAD_BYTES,
-                        },
-                    }
-                ),
-            )
+            return self._send(200, k.dumps(meta_payload()))
         if path.startswith("/api/s3/"):
             return self._s3_object(unquote(path[len("/api/s3/") :]))
         if path == "/api/s3-list":

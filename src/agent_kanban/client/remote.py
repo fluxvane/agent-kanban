@@ -287,6 +287,16 @@ class RemoteCore:
     def whoami(self):
         return self._json("GET", "/api/me")
 
+    def meta(self):
+        """GET /api/meta: statuses, transitions, version and the screenshot bucket (endpoint, bucket,
+        upload_max_bytes)."""
+        return self._json("GET", "/api/meta")
+
+    def upload_image(self, card, data, content_type):
+        """POST one image to /api/s3-upload?card=<task id> as raw bytes (not JSON, so the 1 MiB JSON
+        body cap does not apply). -> {"key", "markdown"}; the markdown is what a note embeds."""
+        return self._json("POST", f"/api/s3-upload?card={card}", raw_body=data, content_type=content_type, ok=201)
+
     # -- transport --
     def _timeout_left(self):
         if self._deadline is None:
@@ -314,7 +324,7 @@ class RemoteCore:
             finally:
                 self._conn = None
 
-    def _send(self, method, path, payload):
+    def _send(self, method, path, payload, raw_body=None, content_type=None):
         import http.client
         import socket
 
@@ -328,7 +338,10 @@ class RemoteCore:
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         data = None
-        if payload is not None:
+        if raw_body is not None:  # raw bytes (image upload): http.client frames them with Content-Length
+            data = raw_body
+            headers["Content-Type"] = content_type
+        elif payload is not None:
             data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str).encode()
             headers["Content-Type"] = "application/json"
         for attempt in (0, 1):
@@ -362,24 +375,24 @@ class RemoteCore:
             raw = gzip.decompress(raw)
         return res.status, raw
 
-    def _json(self, method, path, payload=None):
-        status, raw = self._send(method, path, payload)
+    def _json(self, method, path, payload=None, *, raw_body=None, content_type=None, ok=200):
+        status, raw = self._send(method, path, payload, raw_body=raw_body, content_type=content_type)
         if status == 401 and self._session is not None:  # revoked or expired early: refresh once, then retry
             self._session.refresh(stale=self._token)
-            status, raw = self._send(method, path, payload)
+            status, raw = self._send(method, path, payload, raw_body=raw_body, content_type=content_type)
         # A 5xx on a read (or on a write carrying an op_id, which the server applies at most once) is
         # retried twice with a short backoff; a write without an op_id is never retried blindly.
         tries = 0
         while status >= 500 and 2 > tries and _retryable(method, path, payload):
             tries += 1
             time.sleep((0.25, 0.75)[tries - 1])
-            status, raw = self._send(method, path, payload)
+            status, raw = self._send(method, path, payload, raw_body=raw_body, content_type=content_type)
         try:
             body = json.loads(raw) if raw else None
             parsed = True
         except ValueError:
             body, parsed = None, False
-        if status == 200:
+        if status == ok:
             if not parsed:  # a JSON `null` is a valid value (claim: nothing to claim); prose is not
                 raise RemoteError(f"{self.url} sent a reply that is not JSON: is the URL right?")
             return body
@@ -391,7 +404,7 @@ class RemoteCore:
             )
         if status == 429:
             raise RemoteError(msg or "too many requests; try again shortly")
-        if status in (400, 403, 404) and msg:
+        if status in (400, 403, 404, 413, 415) and msg:  # the server refused this request, in words
             raise ValueError(msg)
         if 300 <= status < 400:
             raise RemoteError(f"{self.url} redirected to another address: check the URL (http vs https?)")

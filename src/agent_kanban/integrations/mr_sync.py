@@ -34,6 +34,8 @@ def run(board=None, fetch=None, tok=None):
             if result is None:
                 skipped += 1
                 continue
-            if k.sync_mr_state(t["id"], lk["ref"], result["state"], result["pipeline_status"]):
+            if k.sync_mr_state(
+                t["id"], lk["ref"], result["state"], result["pipeline_status"], result.get("pipeline_detail", "")
+            ):
                 changed += 1
     return {"ok": True, "checked": checked, "changed": changed, "skipped": skipped}

@@ -9,6 +9,7 @@ from agent_kanban.core import jira_outbox as _jira_outbox
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
 from agent_kanban.core._base import (
+    BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
     STATUSES,
     WAITING_LEASE_SECS_DEFAULT,
@@ -26,11 +27,32 @@ from agent_kanban.core.tasks import _task_from, _task_stmts
 from agent_kanban.core.transitions import LEASED, WORKER, check_update
 
 
+def _blocker_kind(value):
+    """A blocker kind as stored: None leaves it, '' clears it, otherwise one of BLOCKER_KINDS."""
+    if value is None or value == "":
+        return value
+    if value not in BLOCKER_KINDS:
+        raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)} (or empty to clear)")
+    return value
+
+
 def _validate_paths(paths):
     if paths is None:
         return
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         raise ValueError("paths must be a list of strings")
+
+
+def _worktree_clean(worktree):
+    """A bound worktree path as stored on the task ('' = none): a string of at most 1024 characters,
+    no control characters. The path is only ever compared and shown, never opened server-side."""
+    if not isinstance(worktree, str):
+        raise ValueError("worktree must be a string path")
+    if len(worktree) > 1024:
+        raise ValueError(f"worktree path is too long ({len(worktree)} > 1024 characters)")
+    if any(ord(c) in range(32) or ord(c) == 127 for c in worktree):
+        raise ValueError("worktree path must not contain control characters")
+    return worktree
 
 
 def _held_by(row, agent):
@@ -78,7 +100,7 @@ def _overlaps_from(cur, paths):
     return out
 
 
-def _claim_finish(c, r, agent, stmts, repo, paths, op_id):
+def _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree=""):
     """Second half of a claim: `stmts` already holds the UPDATE + event that took the task.
     Adds the optional repo/paths override, presence, the overlap warning (advisory only,
     never blocks) and the response, then commits. 2 round trips with no repo (3 with one:
@@ -92,6 +114,11 @@ def _claim_finish(c, r, agent, stmts, repo, paths, op_id):
         stmts.append(("UPDATE tasks SET repo=%s, paths=%s WHERE id=%s", (new_repo, json.dumps(new_paths), tid)))
         if repo_hit:
             stmts.append(_event_stmt(tid, agent, "redacted", "fields=repo"))
+    if worktree:
+        worktree_clean, worktree_hit = redact(worktree)
+        stmts.append(("UPDATE tasks SET worktree=%s WHERE id=%s", (worktree_clean, tid)))
+        if worktree_hit:
+            stmts.append(_event_stmt(tid, agent, "redacted", "fields=worktree"))
     stmts += _k._touch_stmts(agent, r["board"], tid)
     overlaps = []
     if new_repo:
@@ -134,7 +161,18 @@ _BOARD_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))"
 
 
 def claim(
-    agent, task_id=None, lane=None, lease_secs=None, op_id=None, *, board=None, force=False, repo=None, paths=None
+    agent,
+    task_id=None,
+    lane=None,
+    lease_secs=None,
+    op_id=None,
+    *,
+    board=None,
+    force=False,
+    repo=None,
+    paths=None,
+    worktree="",
+    note=None,
 ):
     """Atomically claim a specific todo task, or the highest-priority todo task in a lane.
 
@@ -148,15 +186,20 @@ def claim(
 
     A claimed/in_progress/waiting_ci task whose lease has lapsed (see _stale())
     keeps its assignee (the reaper no longer clears it) — a different agent can
-    only take it over here with force=True, which records a `stolen` event.
+    only take it over here with force=True plus a `note` (the audit trail, as
+    update --force), which records a `stolen` event naming the previous holder.
 
     `repo`/`paths` (a glob list) optionally set/override what this claim
     touches; either way, claiming warns (event + `overlap_warning` in the
     result, never blocks) when another claimed/in_progress/waiting_ci task
-    in the same repo has overlapping paths."""
+    in the same repo has overlapping paths. `worktree` (a directory path,
+    '' for none) is bound to the task so a cleanup can see which directory
+    is live; it is stored as given, never opened server-side."""
     if not agent:
         raise ValueError("agent required")
     authz.effective()  # fail closed before touching the database
+    worktree = _worktree_clean(worktree)
+    note_clean, note_hit = redact(note) if note else (note, False)
     if task_id is None:
         b_next = boards.resolve(board)[0]
         if b_next != "*":  # '*' is rejected below; a named board must be writable
@@ -236,9 +279,16 @@ def claim(
             elif r["status"] in LEASED and not _held_by(r, agent) and _stale(r):
                 if not force:
                     age = int(now - r["lease_expires_at"])
+                    touched = int(now - r["updated_at"]) if r["updated_at"] else age
                     raise ValueError(
                         f"task {task_id} is {r['status']} by {r['assignee']}, but its lease expired "
-                        f"{age}s ago; pass force=true (MCP) / --force (CLI) to steal it"
+                        f"{age}s ago (last touched {touched}s ago); pass force=true (MCP) / --force (CLI) "
+                        "with a note to steal it"
+                    )
+                if not note_clean:
+                    raise ValueError(
+                        "force=true requires a note for the audit trail (like update --force): "
+                        "say why this task is being stolen (e.g. the holder is gone)"
                     )
                 lease = (
                     int(lease_secs)
@@ -252,8 +302,12 @@ def claim(
                              lease_secs=%s, reaped_at=NULL WHERE id=%s""",
                         (agent, authz.stamp(), now, expires, lease, tid),
                     ),
-                    _event_stmt(tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}"),
+                    _event_stmt(
+                        tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}; note={note_clean}"[:500]
+                    ),
                 ]
+                if note_hit:
+                    stmts.append(_event_stmt(tid, agent, "redacted", "fields=note"))
             else:
                 raise ValueError(
                     f"task {task_id} is {r['status']}"
@@ -322,7 +376,7 @@ def claim(
                 ),
                 _event_stmt(tid, agent, "claimed"),
             ]
-        return _claim_finish(c, r, agent, stmts, repo, paths, op_id)
+        return _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree)
 
 
 def update(
@@ -344,13 +398,21 @@ def update(
     repo=None,
     paths=None,
     type=None,
+    worktree=None,
+    blocker_kind=None,
 ):
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
+    if worktree is not None:
+        worktree = _worktree_clean(worktree)
+    blocker_kind = _blocker_kind(blocker_kind)
     note_only = (
         status is None
         and assignee is None
-        and all(x is None for x in (mr, link, report, title, description, priority, lane, repo, paths, type))
+        and all(
+            x is None
+            for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
+        )
     )
     with _session(write=True) as c:
         tid = int(task_id)
@@ -359,7 +421,7 @@ def update(
         # Round trip 1: the row under lock plus what the checks below may need.
         stmts = [("SELECT * FROM tasks WHERE id=%s FOR UPDATE", (tid,))]
         if status == "done":
-            stmts.append(("SELECT ref, state, pipeline_status FROM mr_state WHERE task_id=%s", (tid,)))
+            stmts.append(("SELECT ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s", (tid,)))
         if lane is not None:
             stmts.append(("SELECT lanes FROM boards WHERE name=(SELECT board FROM tasks WHERE id=%s)", (tid,)))
         if status is not None:
@@ -376,6 +438,11 @@ def update(
         if not r:
             raise ValueError(f"task {task_id} not found")
         authz.check_task(r, "note" if note_only else "update", agent=agent, status=status)
+        resulting_status = status if status is not None else r["status"]
+        if blocker_kind and resulting_status != "blocked":
+            raise ValueError("blocker_kind describes a blocked task; set it with status=blocked (or clear it)")
+        if blocker_kind is None and resulting_status != "blocked" and r["status"] == "blocked":
+            blocker_kind = ""  # leaving blocked clears the reason
         nxt = n + 1
         mr_cur = lanes_cur = None
         if status == "done":
@@ -399,7 +466,7 @@ def update(
         repo_changed = repo is not None and repo != r["repo"]
         paths_changed = paths is not None and paths != json.loads(r["paths"] or "[]")
         other_fields = (
-            any(x is not None for x in (mr, link, report, title, description, priority))
+            any(x is not None for x in (mr, link, report, title, description, priority, worktree, blocker_kind))
             or lane_changed
             or type_changed
             or repo_changed
@@ -415,7 +482,14 @@ def update(
 
         blocking_mrs = []
         if status == "done" and r["status"] != "done":
-            mr_map = {x["ref"]: {"state": x["state"], "pipeline_status": x["pipeline_status"]} for x in mr_cur}
+            mr_map = {
+                x["ref"]: {
+                    "state": x["state"],
+                    "pipeline_status": x["pipeline_status"],
+                    "pipeline_detail": x["pipeline_detail"],
+                }
+                for x in mr_cur
+            }
             for lk in _links.merged(r):
                 if lk.get("kind") != "mr":
                     continue
@@ -423,8 +497,13 @@ def update(
                 if st.get("state") == "opened" or st.get("pipeline_status") == "failed":
                     blocking_mrs.append(lk["ref"])
         if blocking_mrs and not force:
+            parts = []
+            for ref in blocking_mrs:
+                st = mr_map.get(ref, {})
+                why = st.get("pipeline_detail") or ("opened" if st.get("state") == "opened" else "pipeline failed")
+                parts.append(f"{ref} ({why})")
             raise ValueError(
-                f"task {task_id}: done blocked by open/failed-pipeline MR(s) {', '.join(blocking_mrs)}; "
+                f"task {task_id}: done blocked by MR(s) {', '.join(parts)}; "
                 "pass force=true (MCP) / --force (CLI) with a --note reason to override"
             )
         if blocking_mrs and force and not note:
@@ -436,6 +515,7 @@ def update(
         report_clean, report_hit = redact(report) if report is not None else (report, False)
         title_clean, title_hit = redact(title) if title else (title, False)
         desc_clean, desc_hit = redact(description) if description else (description, False)
+        worktree_clean, worktree_hit = redact(worktree) if worktree else (worktree, False)
 
         old_status = r["status"]
         new_status = status or old_status
@@ -530,6 +610,8 @@ def update(
             ("repo", repo_clean),
             ("paths", json.dumps(paths) if paths is not None else None),
             ("type", type if type_changed else None),
+            ("worktree", worktree_clean),
+            ("blocker_kind", blocker_kind),
         ):
             if val is not None:
                 sets.append(f"{col}=%s")
@@ -575,6 +657,7 @@ def update(
                 ("title", title_hit),
                 ("description", desc_hit),
                 ("repo", repo_hit),
+                ("worktree", worktree_hit),
             )
             if h
         ]
