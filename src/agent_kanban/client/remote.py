@@ -278,7 +278,11 @@ class RemoteCore:
                 from agent_kanban.core import boards
 
                 body["board"], body["source"] = boards.resolve()
-        return self._json("POST", "/api/rpc", body)
+        try:
+            return self._json("POST", "/api/rpc", body)
+        except RemoteConnectionError as e:
+            # The request may or may not have landed; say so, with the op_id when there is one.
+            raise RemoteConnectionError(str(e) + _op_suffix("/api/rpc", body)) from None
 
     def whoami(self):
         return self._json("GET", "/api/me")
@@ -363,6 +367,13 @@ class RemoteCore:
         if status == 401 and self._session is not None:  # revoked or expired early: refresh once, then retry
             self._session.refresh(stale=self._token)
             status, raw = self._send(method, path, payload)
+        # A 5xx on a read (or on a write carrying an op_id, which the server applies at most once) is
+        # retried twice with a short backoff; a write without an op_id is never retried blindly.
+        tries = 0
+        while status >= 500 and 2 > tries and _retryable(method, path, payload):
+            tries += 1
+            time.sleep((0.25, 0.75)[tries - 1])
+            status, raw = self._send(method, path, payload)
         try:
             body = json.loads(raw) if raw else None
             parsed = True
@@ -384,7 +395,43 @@ class RemoteCore:
             raise ValueError(msg)
         if 300 <= status < 400:
             raise RemoteError(f"{self.url} redirected to another address: check the URL (http vs https?)")
-        raise RemoteError(f"{self.url} answered HTTP {status}" + (f": {msg}" if msg else ""))
+        suffix = _op_suffix(path, payload) if status >= 500 else ""
+        raise RemoteError(f"{self.url} answered HTTP {status}" + (f": {msg}" if msg else "") + suffix)
+
+
+def _op_id_of(payload):
+    """The op_id an RPC envelope carries (the kwarg, or the documented positional slot), else None."""
+    if not isinstance(payload, dict):
+        return None
+    op = (payload.get("kwargs") or {}).get("op_id")
+    if op:
+        return op
+    args = payload.get("args") or []
+    pos = rpc.OP_ID_ARG.get(payload.get("fn"))
+    return args[pos] if pos is not None and len(args) > pos and args[pos] else None
+
+
+def _retryable(method, path, payload):
+    """True when a 5xx may be retried safely: a GET, a read-only RPC, or any call carrying an op_id
+    (the server applies each op_id at most once, so a retry cannot double-apply)."""
+    if method == "GET":
+        return True
+    if path != "/api/rpc" or not isinstance(payload, dict):
+        return False
+    return payload.get("fn") in rpc.READ_ONLY or _op_id_of(payload) is not None
+
+
+def _op_suffix(path, payload):
+    """What a failed write tells its caller about retrying ('' for reads and non-RPC paths)."""
+    if path != "/api/rpc" or not isinstance(payload, dict):
+        return ""
+    fn = payload.get("fn") or ""
+    op = _op_id_of(payload)
+    if op:
+        return f" (op_id={op}: re-run with the same op_id — the server applies each op_id at most once)"
+    if fn and fn not in rpc.READ_ONLY:
+        return " (no op_id was sent: this write may have landed; re-run with an op_id to retry safely)"
+    return ""
 
 
 def _describe(e):
