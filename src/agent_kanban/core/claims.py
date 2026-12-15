@@ -162,6 +162,7 @@ def claim(
     repo=None,
     paths=None,
     worktree="",
+    note=None,
 ):
     """Atomically claim a specific todo task, or the highest-priority todo task in a lane.
 
@@ -175,7 +176,8 @@ def claim(
 
     A claimed/in_progress/waiting_ci task whose lease has lapsed (see _stale())
     keeps its assignee (the reaper no longer clears it) — a different agent can
-    only take it over here with force=True, which records a `stolen` event.
+    only take it over here with force=True plus a `note` (the audit trail, as
+    update --force), which records a `stolen` event naming the previous holder.
 
     `repo`/`paths` (a glob list) optionally set/override what this claim
     touches; either way, claiming warns (event + `overlap_warning` in the
@@ -187,6 +189,7 @@ def claim(
         raise ValueError("agent required")
     authz.effective()  # fail closed before touching the database
     worktree = _worktree_clean(worktree)
+    note_clean, note_hit = redact(note) if note else (note, False)
     if task_id is None:
         b_next = boards.resolve(board)[0]
         if b_next != "*":  # '*' is rejected below; a named board must be writable
@@ -266,9 +269,16 @@ def claim(
             elif r["status"] in LEASED and not _held_by(r, agent) and _stale(r):
                 if not force:
                     age = int(now - r["lease_expires_at"])
+                    touched = int(now - r["updated_at"]) if r["updated_at"] else age
                     raise ValueError(
                         f"task {task_id} is {r['status']} by {r['assignee']}, but its lease expired "
-                        f"{age}s ago; pass force=true (MCP) / --force (CLI) to steal it"
+                        f"{age}s ago (last touched {touched}s ago); pass force=true (MCP) / --force (CLI) "
+                        "with a note to steal it"
+                    )
+                if not note_clean:
+                    raise ValueError(
+                        "force=true requires a note for the audit trail (like update --force): "
+                        "say why this task is being stolen (e.g. the holder is gone)"
                     )
                 lease = (
                     int(lease_secs)
@@ -282,8 +292,12 @@ def claim(
                              lease_secs=%s, reaped_at=NULL WHERE id=%s""",
                         (agent, authz.stamp(), now, expires, lease, tid),
                     ),
-                    _event_stmt(tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}"),
+                    _event_stmt(
+                        tid, agent, "stolen", f"from={r['assignee']}; status={r['status']}; note={note_clean}"[:500]
+                    ),
                 ]
+                if note_hit:
+                    stmts.append(_event_stmt(tid, agent, "redacted", "fields=note"))
             else:
                 raise ValueError(
                     f"task {task_id} is {r['status']}"

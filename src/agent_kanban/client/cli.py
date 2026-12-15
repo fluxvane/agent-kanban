@@ -137,6 +137,7 @@ def _parser():
     x.add_argument(
         "--worktree", help="bind this directory (a git worktree) to the claim and write its .agent-kanban.toml"
     )
+    x.add_argument("--note", help="required with --force: why this expired-lease task is being stolen")
     x = s.add_parser("update")
     _globals(x, suppress=True)
     x.add_argument("id", type=int)
@@ -557,6 +558,7 @@ def main(argv=None):
                 repo=a.repo,
                 paths=_split_paths(a.paths),
                 worktree=wt_path,
+                note=a.note,
             )
             if not t:
                 print("no todo task available")

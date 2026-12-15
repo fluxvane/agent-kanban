@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   build plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render).
   `/guide` now documents the Markdown subset the board renders. `tools/list` grows by about 800 bytes.
 
+### Changed
+- **Stealing an expired lease needs a note.** `claim --force` (CLI) / `force=true` (MCP) now requires a reason, recorded on the `stolen` event — mirroring `update --force`. The refusal names the holder, how long ago the lease expired and when the task was last touched; the compact shapes carry `lease_expires_at` for leased tasks so a live holder is visible in `list`. (#8039)
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
