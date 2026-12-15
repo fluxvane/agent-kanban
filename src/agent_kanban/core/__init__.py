@@ -124,6 +124,7 @@ from agent_kanban.core.tasks import (  # noqa: F401
     set_mr_state,
     sync_mr_state,
     task_board,
+    worktree_bindings,
 )
 from agent_kanban.core.views import (  # noqa: F401
     _board_tasks_capped,

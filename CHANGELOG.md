@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A claim can bind its worktree.** The `claim --worktree DIR` flag (and `update --worktree DIR`) records
+  the directory on the task, so the card shows it, `worktree_bindings` lists it and a cleanup cannot sweep
+  a live agent's directory: `agent-kanban worktree show` lists every binding, and `worktree gc` removes only done tasks whose worktree is clean and merged. (#8038)
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

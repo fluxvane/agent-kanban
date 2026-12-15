@@ -155,7 +155,7 @@ TOOLS = {
     "kanban_claim": (
         "Claim task id (any board) or the next todo in lane; null if none. lease_secs overrides the "
         "lease; force=true steals a lapsed-lease task. repo+paths (globs) declare files touched "
-        "(overlap -> overlap_warning). op_id = safe retry.",
+        "(overlap -> overlap_warning). worktree = the directory this claim works in. op_id = safe retry.",
         {
             **S(
                 agent=STR,
@@ -168,6 +168,7 @@ TOOLS = {
                 force={"type": "boolean"},
                 repo=STR,
                 paths={"type": "array", "items": STR},
+                worktree=STR,
             ),
             "required": ["agent"],
         },
@@ -183,6 +184,7 @@ TOOLS = {
                 force=_flag(a, "force"),
                 repo=a.get("repo"),
                 paths=a.get("paths"),
+                worktree=a.get("worktree") or "",
             ),
         ),
     ),
@@ -207,6 +209,7 @@ TOOLS = {
                 repo=STR,
                 paths={"type": "array", "items": STR},
                 type=TYPE,
+                worktree=STR,
             ),
             "required": ["id", "agent"],
         },
@@ -227,6 +230,7 @@ TOOLS = {
                 repo=a.get("repo"),
                 paths=a.get("paths"),
                 type=a.get("type"),
+                worktree=a.get("worktree"),
             ),
         ),
     ),
