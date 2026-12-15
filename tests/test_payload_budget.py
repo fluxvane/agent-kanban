@@ -25,8 +25,11 @@ N_TASKS = 30
 # tells agents to poll `kanban_list since=<cursor>` (~30 B/poll instead of ~2.6 KB for the whole board).
 # empty fields (assignee/mrs/repo/open_task_ids/last_event) drop out of compact shapes and
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
+# tools/list 4012 -> 4808 (+796 B, ~200 tokens, raised 4300 -> 5150): kanban_attach and kanban_render,
+# the image upload and the markdown check an agent needs to file a ticket that renders (deliberate:
+# without them an agent cannot put a screenshot on a task or see how its markdown will render).
 BUDGET = {
-    "tools_list": 4300,
+    "tools_list": 5150,
     "list_item": 170,  # one compact kanban_list item as it appears on the wire
     "agents_row": 100,  # one compact kanban_agents row
     "skill_md": 3700,

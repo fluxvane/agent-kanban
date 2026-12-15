@@ -1,6 +1,7 @@
 """web layer: request authentication (Bearer token / session cookie), 401 vs 403 vs 404, the members
 and /api/me endpoints, the SSE seam, and the route/tool annotation guard."""
 
+import base64
 import os
 import re
 import unittest
@@ -11,8 +12,16 @@ from agent_kanban import core as k
 from agent_kanban.auth import authz
 from agent_kanban.client import mcp_server
 from agent_kanban.server import app as server
+from agent_kanban.storage import s3
 from tests.authz_helpers import AuthzCase
 from tests.helpers import WebServer
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+S3_ENV = {
+    "KANBAN_S3_ENDPOINT": "https://s3.example.test",
+    "KANBAN_S3_ACCESS_KEY": "AK" + "TEST",
+    "KANBAN_S3_SECRET_KEY": "sk-" + "y" * 20,
+}
 
 # the handler and its route mixins (server/routes/*.py)
 SERVER_SRC = "".join(
@@ -378,17 +387,22 @@ class TestMcpUnderPrincipals(AuthzCase):
             "kanban_heartbeat": {"agent": "W1", "task_id": tid},
             "kanban_agents": {"board": "alpha"},
             "kanban_context": {"board": "alpha"},
+            "kanban_render": {"text": "# hi\n\n| a |\n| --- |\n| 1 |"},
+            "kanban_attach": {"id": tid, "data_base64": base64.b64encode(PNG).decode()},
         }
         self.assertEqual(set(calls), set(mcp_server.TOOLS))
-        for actor in ("anonymous", "revoked"):
-            for name, args in calls.items():
-                with self.subTest(actor=actor, tool=name):
-                    is_error, text = self.call_tool(actor, name, args)
-                    self.assertTrue(is_error)
-                    self.assertIn("authentication required", text)
-        for name in calls:
-            with self.subTest(actor="viewer", tool=name):
-                self.assertFalse(self.call_tool("viewer", name, calls[name])[0])
+        # kanban_attach stores into the screenshot bucket: a configured one, without a network call
+        with mock.patch.dict(os.environ, S3_ENV), mock.patch.object(s3, "put_object") as put:
+            for actor in ("anonymous", "revoked"):
+                for name, args in calls.items():
+                    with self.subTest(actor=actor, tool=name):
+                        is_error, text = self.call_tool(actor, name, args)
+                        self.assertTrue(is_error)
+                        self.assertIn("authentication required", text)
+            for name in calls:
+                with self.subTest(actor="viewer", tool=name):
+                    self.assertFalse(self.call_tool("viewer", name, calls[name])[0])
+            put.assert_called_once()  # only the viewer's upload reached the bucket
         # outsider is signed in, so the same tools succeed; a second claim/pause on the
         # task the viewer just mutated is a domain error, not an auth error.
 

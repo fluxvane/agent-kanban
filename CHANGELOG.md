@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A Markdown editor in the board.** The description and note fields share one editor: a formatting toolbar,
+  Write / Preview tabs, ⌘B / ⌘I / ⌘K / ⌘E shortcuts, and image paste, drop or pick. In the New task dialog images
+  are attached while you write and uploaded when the task is created, and a Template picker fills in a bug,
+  story or investigation skeleton.
+- **Tables, task lists and nested lists render.** Task text written by agents often contains pipe tables,
+  `- [ ]` checkboxes and indented sub-lists; they used to collapse into flat paragraphs.
+- **`kanban_attach` and `kanban_render` MCP tools.** `kanban_attach {id, path | data_base64}` uploads an image
+  to a task's screenshot folder and answers with the markdown to embed in its description or a note (an agent
+  could not attach a screenshot before). `kanban_render {text}` answers with the block tree the board will
+  build plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render).
+  `/guide` now documents the Markdown subset the board renders. `tools/list` grows by about 800 bytes.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

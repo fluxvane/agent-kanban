@@ -142,6 +142,7 @@
 
   // ---- blocks
   const LIST_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+  const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
   const FENCE_RE = /^\s*(```+|~~~+)/;
   const HR_RE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
   const HEAD_RE = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -160,6 +161,66 @@
       c.push(...inline(l));
     });
     return c;
+  }
+
+  // Table rows: leading/trailing pipes optional, `\|` escapes a literal pipe.
+  function splitRow(l) {
+    let s = l.trim();
+    if (s.startsWith("|")) s = s.slice(1);
+    if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+    return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+  }
+  const DELIM_CELL_RE = /^:?-{3,}:?$/;
+  const isDelimRow = (l) => {
+    const cells = splitRow(l);
+    return cells.length > 0 && cells.every((c) => DELIM_CELL_RE.test(c));
+  };
+  // A table may interrupt a paragraph, so the delimiter row is looked at from any line.
+  const isTableStart = (lines, i) =>
+    lines[i].includes("|") && i + 1 < lines.length && isDelimRow(lines[i + 1]);
+
+  // A list at one indent level; deeper-indented items recurse into child lists
+  // that live inside their parent `li`. Returns [node, next line index].
+  function parseList(lines, i, base) {
+    const first = lines[i].match(LIST_RE);
+    const ordered = /\d/.test(first[2]);
+    const list = { t: ordered ? "ol" : "ul", c: [] };
+    if (ordered && parseInt(first[2], 10) !== 1)
+      list.start = parseInt(first[2], 10);
+    while (i < lines.length) {
+      const lm = lines[i].match(LIST_RE);
+      if (!lm || lm[1].length !== base || /\d/.test(lm[2]) !== ordered) break;
+      const item = [lm[3]];
+      i++;
+      const li = { t: "li", c: [] };
+      if (!ordered) {
+        const tm = item[0].match(TASK_RE);
+        if (tm) {
+          li.task = true;
+          li.checked = tm[1].toLowerCase() === "x";
+          item[0] = tm[2];
+        }
+      }
+      const subs = [];
+      while (i < lines.length && lines[i].trim()) {
+        const nl = lines[i].match(LIST_RE);
+        if (nl) {
+          if (nl[1].length > base) {
+            const r = parseList(lines, i, nl[1].length);
+            subs.push(r[0]);
+            i = r[1];
+            continue;
+          }
+          break; // same or lower indent: the item ends here
+        }
+        if (startsBlock(lines[i])) break;
+        item.push(lines[i].trim());
+        i++;
+      }
+      li.c = [...lines2inline(item), ...subs];
+      list.c.push(li);
+    }
+    return [list, i];
   }
 
   function parse(src) {
@@ -194,32 +255,24 @@
         }
         out.push({ t: "blockquote", c: parse(body.join("\n")) });
       } else if ((m = l.match(LIST_RE))) {
-        const ordered = /\d/.test(m[2]);
-        const list = { t: ordered ? "ol" : "ul", c: [] };
-        if (ordered && parseInt(m[2], 10) !== 1)
-          list.start = parseInt(m[2], 10);
-        while (i < lines.length) {
-          const lm = lines[i].match(LIST_RE);
-          if (lm && /\d/.test(lm[2]) === ordered) {
-            const item = [lm[3]];
-            i++;
-            while (
-              i < lines.length &&
-              lines[i].trim() &&
-              !LIST_RE.test(lines[i]) &&
-              !startsBlock(lines[i])
-            )
-              item.push(lines[i++].trim());
-            list.c.push({ t: "li", c: lines2inline(item) });
-          } else break;
+        const r = parseList(lines, i, m[1].length);
+        out.push(r[0]);
+        i = r[1];
+      } else if (isTableStart(lines, i)) {
+        const header = splitRow(l);
+        i += 2;
+        const rows = [{ t: "tr", c: header.map((c) => ({ t: "th", c: inline(c) })) }];
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          rows.push({ t: "tr", c: splitRow(lines[i]).map((c) => ({ t: "td", c: inline(c) })) });
+          i++;
         }
-        out.push(list);
+        out.push({ t: "table", c: rows });
       } else {
         const para = [];
         while (
           i < lines.length &&
           lines[i].trim() &&
-          !(para.length && startsBlock(lines[i]))
+          !(para.length && (startsBlock(lines[i]) || isTableStart(lines, i)))
         )
           para.push(lines[i++]);
         out.push({ t: "p", c: lines2inline(para) });
@@ -237,6 +290,10 @@
     blockquote: "blockquote",
     strong: "strong",
     em: "em",
+    table: "table",
+    tr: "tr",
+    th: "th",
+    td: "td",
   };
 
   function toDom(nodes, opts, doc) {
@@ -283,6 +340,14 @@
       } else if (TAGS[n.t]) {
         e = doc.createElement(TAGS[n.t]);
         if (n.t === "ol" && n.start) e.setAttribute("start", String(n.start));
+        if ((n.t === "ul" || n.t === "ol") && n.c && n.c.some((k) => k.task)) e.className = "md-tasks";
+        if (n.t === "li" && n.task) {
+          const box = doc.createElement("input");
+          box.setAttribute("type", "checkbox");
+          box.setAttribute("disabled", "");
+          if (n.checked) box.setAttribute("checked", "");
+          e.append(box);
+        }
       } else continue;
       if (n.c && n.t !== "img") e.append(toDom(n.c, opts, doc));
       frag.append(e);
