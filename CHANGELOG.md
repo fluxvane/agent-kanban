@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Install instructions use PyPI.** `/guide` and `docs/OPERATIONS.md` now install with
+  `uv tool install agent-kanban` (agents) / `uv tool install 'agent-kanban[server]'` (a hosted server)
+  instead of the git+tag URL, since the package is published on PyPI.
+
 ## [0.7.0] - 2026-12-18
 
 ### Removed
