@@ -27,7 +27,7 @@
       <h3>A. Claude Code plugin <span class="g-tag">recommended</span></h3>
       <p>One install gives the MCP tools, the <code>agent-kanban</code> skill (the claim / heartbeat / report
         protocol) and a session-start hook that tells the agent its board. Needs Python 3.11+ and <code>uv</code>.</p>
-      <pre data-copy><code>uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v{{VERSION}}"
+      <pre data-copy><code>uv tool install agent-kanban
 agent-kanban login --url <span class="origin">https://YOUR-SERVER</span>
 claude plugin marketplace add fluxvane/agent-kanban
 claude plugin install agent-kanban@agent-kanban</code></pre>
@@ -36,7 +36,8 @@ claude plugin install agent-kanban@agent-kanban</code></pre>
         sign-in is saved in <code>~/.agent-kanban/config.toml</code> (mode 0600) and renews itself; on a machine
         without a browser add <code>--no-browser</code> and open the printed URL elsewhere on the same machine.
         Inside a session the plugin commands also work as <code>/plugin marketplace add …</code> and
-        <code>/plugin install …</code>. Update later: <code>claude plugin update agent-kanban@agent-kanban</code>.</p>
+        <code>/plugin install …</code>. Update later: <code>claude plugin update agent-kanban@agent-kanban</code>
+        and <code>uv tool upgrade agent-kanban</code>.</p>
     </article>
 
     <article class="g-card">
@@ -63,7 +64,7 @@ claude plugin install agent-kanban@agent-kanban</code></pre>
       <h3>C. CLI + local MCP proxy</h3>
       <p>For scripts and terminals, or Claude Code without the plugin. The CLI and the MCP proxy use the saved sign-in;
         the board follows the directory (<code>.agent-kanban.toml</code>, the git repo name, or <code>--board</code>).</p>
-      <pre data-copy><code>uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v{{VERSION}}"
+      <pre data-copy><code>uv tool install agent-kanban
 agent-kanban login --url <span class="origin">https://YOUR-SERVER</span>
 claude mcp add kanban -s user -- agent-kanban mcp
 agent-kanban hooks install          # optional: heartbeat + MR/PR links from Claude Code hooks</code></pre>
@@ -127,7 +128,7 @@ agent-kanban hooks install          # optional: heartbeat + MR/PR links from Cla
         <tr><td><code>429</code> “too many failed token attempts”</td><td>Too many bad tokens or sign-in attempts from your address: wait a few minutes.</td></tr>
         <tr><td>“no board given” / board “not found”</td><td>Set <code>X-Kanban-Board</code> (option B) or the board for the directory (C); check you are a member of it.</td></tr>
         <tr><td>Tools missing after install</td><td>Start a new Claude Code session; check <code>agent-kanban --version</code> is on <code>PATH</code> (A, C).</td></tr>
-        <tr><td><code>uv tool install</code> fails with 404 / “revision not found”</td><td>The release tag <code>v{{VERSION}}</code> is not published yet, or GitHub is unreachable from your network. Install from the default branch instead: drop <code>@v{{VERSION}}</code> from the command.</td></tr>
+        <tr><td><code>uv tool install agent-kanban</code> fails to resolve</td><td>Needs Python 3.11+ and a recent <code>uv</code> (<code>uv self update</code>). The package comes from PyPI, so PyPI must be reachable from your network.</td></tr>
       </tbody>
     </table>
   </section>
