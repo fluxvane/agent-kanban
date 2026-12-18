@@ -11,7 +11,18 @@ from agent_kanban.auth import authz
 from agent_kanban.core.transitions import LEASED, role_of
 from agent_kanban.storage import db as _db
 
-STATUSES = ["todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused", "done", "cancelled"]
+STATUSES = [
+    "backlog",
+    "todo",
+    "claimed",
+    "in_progress",
+    "waiting_ci",
+    "review",
+    "blocked",
+    "paused",
+    "done",
+    "cancelled",
+]
 
 # Why a task is blocked, structured (#8041): '' means no kind recorded (unblocked, or blocked without one).
 BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"]
@@ -25,7 +36,10 @@ LIST_PAGE_MAX = 1000
 DESCRIPTION_PREVIEW_CHARS = 200
 
 
-OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+# Every status that is not closed. `backlog` is open but parked: planned work nobody is asked to do yet.
+OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+# The working set: open minus the backlog. Lists show it by default, and claim-next only draws from `todo`.
+ACTIVE = tuple(s for s in OPEN if s != "backlog")
 
 
 STALE_SECS = config.setting("defaults", "stale_secs", 15 * 60, env="KANBAN_STALE_SECS")

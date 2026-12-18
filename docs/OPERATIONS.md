@@ -270,6 +270,39 @@ the bound task at most every `hooks.heartbeat_secs` (300) and attaches MR/PR URL
 change a task's status, always exit 0, and give up after `hooks.timeout_secs` (3). Errors go to
 `<home>/hook.log`.
 
+## Backlog (planned work)
+
+`backlog` is a task status, first in the order (`backlog`, `todo`, `claimed`, ...). It holds work that is
+planned but not ready to start. The model follows Linear, where *Backlog* is its own status category ahead of
+*Unstarted*, and Jira's kanban backlog, where planned issues live on a separate screen and reach the board only
+when someone selects them. `todo` therefore means "ready, any agent may take it now", and `backlog` means "not
+yet": it is a status rather than a lane, because a lane says who does the work, not when.
+
+| | `backlog` | `todo` |
+| --- | --- | --- |
+| `claim` (next task) | never returned | returned by priority, then id |
+| `claim --id` / `kanban_claim id` | refused: `task N is in the backlog ...` | claims it |
+| `list` / `kanban_list` without a status | left out | listed |
+| Web | **Backlog** tab | **Board** tab, "To do" column |
+| Owner inbox, an agent's held tasks | not counted | counted |
+
+- **Create:** `agent-kanban add "title" --status backlog`, `kanban_add {status: "backlog"}`, or "Add to:
+  Backlog" in the web dialog (the default when it is opened from the Backlog tab).
+- **Read:** `agent-kanban list --status backlog` / `kanban_list {status: "backlog"}`. `--all` /
+  `include_closed` lifts the status filter, so it shows the backlog as well.
+- **Promote and park:** `agent-kanban update <id> MAIN --status todo` and `--status backlog`, or "Move to To do"
+  / "Move to: Backlog" in the web board. Both are planning decisions: with name-based roles only the orchestrator
+  and owner may do them (a worker gets `transition ... not allowed for role worker`); on a server with
+  `KANBAN_AUTH=required` every signed-in user may. Parking a held task releases it: the assignee and the lease
+  are cleared.
+- **No shortcut into work:** a backlog task has to pass through `todo` before an agent can claim it. A privileged
+  caller can still hand one out in a single step by setting a working status and an assignee with `update`, as
+  for any other task.
+
+Nothing is migrated: the column has no value constraint, and existing tasks keep their status. An older client
+talking to a newer server sees backlog tasks only when it asks for them by status; a newer client talking to an
+older server gets `bad status backlog`.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).

@@ -5,6 +5,9 @@ privileged — they may do any transition. Workers may only touch their own task
 and only via WORKER_TRANSITIONS. `paused` is never reachable through update();
 pause() is the only way in, so a pause always carries an `until`.
 
+`backlog` is planning, not work: it is in no worker transition, so only a
+privileged role parks a task there or promotes it to `todo`.
+
 Role name lists come from config (`roles.orchestrator` / `roles.owner` in
 config.toml). A configured list fully replaces the default.
 """
@@ -14,6 +17,8 @@ from agent_kanban import config
 ORCHESTRATOR, OWNER, WORKER = "orchestrator", "owner", "worker"
 PRIVILEGED = frozenset({ORCHESTRATOR, OWNER})
 LEASED = ("claimed", "in_progress", "waiting_ci")
+# Statuses nobody holds: entering one clears the assignee.
+UNHELD = ("backlog", "todo")
 
 
 def _names(v):

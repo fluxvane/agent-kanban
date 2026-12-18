@@ -4,7 +4,7 @@ from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards
-from agent_kanban.core._base import OPEN, STALE_SECS, STATUSES
+from agent_kanban.core._base import ACTIVE, OPEN, STALE_SECS, STATUSES
 from agent_kanban.core.presence import agents
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.tasks import HYDRATE_STMTS, _hydrate, _hydrate_stmts, _Hydration, _task_filter, list_tasks
@@ -41,14 +41,17 @@ def _board_tasks_capped(board, lane, assignee, q, closed_days, closed_limit):
 
 
 def board_view(board="*", include_closed=True, lane=None, assignee=None, q=None, closed_days=None, closed_limit=None):
-    """Web board payload. With include_closed and closed_limit set, closed tasks are
+    """Web board payload: every open task, the backlog included (the page shows it on its own tab).
+    With include_closed and closed_limit set, closed tasks are
     bounded: those updated within closed_days (None/0 = no time window), newest
     first, at most closed_limit; closed_truncated says whether older ones were left out."""
     truncated = False
     if include_closed and closed_limit is not None:
         tasks, truncated = _board_tasks_capped(board, lane, assignee, q, closed_days, closed_limit)
     else:
-        tasks = list_tasks(lane=lane, assignee=assignee, include_closed=include_closed, board=board, q=q)
+        tasks = list_tasks(
+            lane=lane, assignee=assignee, include_closed=include_closed, board=board, q=q, include_backlog=True
+        )
     return {
         "board": board,
         "statuses": STATUSES,
@@ -61,7 +64,8 @@ def board_view(board="*", include_closed=True, lane=None, assignee=None, q=None,
 
 
 def needs_me(board="*"):
-    """Owner inbox: owner-lane decisions, blocked tasks, recent reaps, stale holders."""
+    """Owner inbox: owner-lane decisions, blocked tasks, recent reaps, stale holders.
+    The backlog is not waiting on anyone: nothing parked there shows up here."""
     b = boards.resolve(board)[0]
     # Presence is per (board, name): an agent that went quiet on board A while
     # heart-beating on board B only strands the tasks it holds on A.
@@ -77,7 +81,8 @@ def needs_me(board="*"):
         # Round trip 1: every group of tasks. Round trip 2: hydration for all of them + blocked notes.
         curs = c.batch(
             (
-                f"SELECT * FROM tasks WHERE lane='owner' AND status NOT IN ('done','cancelled'){w} ORDER BY priority, id",
+                "SELECT * FROM tasks WHERE lane='owner' AND status NOT IN ('backlog','done','cancelled')"
+                f"{w} ORDER BY priority, id",
                 a,
             ),
             (f"SELECT * FROM tasks WHERE status='blocked'{w} ORDER BY priority, id", a),
@@ -94,7 +99,7 @@ def needs_me(board="*"):
                     "SELECT * FROM tasks WHERE assignee=%s AND status = ANY(%s::text[]) AND board=%s"
                     + s
                     + " ORDER BY priority, id",
-                    [name, list(OPEN), bname, *sa],
+                    [name, list(ACTIVE), bname, *sa],
                 )
                 for bname, name in holders
             ),

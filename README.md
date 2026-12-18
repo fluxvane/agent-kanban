@@ -10,7 +10,7 @@ board. It comes in three parts:
 
 - an **MCP server** (`agent-kanban mcp`) with eight `kanban_*` tools, for Claude Code and other MCP clients;
 - a **CLI** (`agent-kanban ...`) for agents and scripts;
-- a **web board** (`agent-kanban serve`): board, inbox ("needs you"), agents, metrics, history and board
+- a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, metrics, history and board
   administration, with live updates.
 
 **Status:** pre-1.0. The MCP tool schemas and CLI commands are a compatibility contract; the rest may still change
@@ -25,6 +25,8 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
   task to the queue, so a crashed agent never blocks work.
 - **Boards, lanes and roles.** Tasks live on boards with lanes (for example `worker` and `owner`) and optional WIP
   limits. The `owner` lane holds decisions that need a human.
+- **A backlog for planned work.** A task in the `backlog` status is parked: it has its own tab in the web board,
+  stays out of the default list, and is never handed out by `claim` until someone moves it to `todo`.
 - **Optional integrations:** GitHub and GitLab merge-request tracking and webhooks, S3-compatible
   storage for screenshots, Sentry, and a Claude Code plugin.
 

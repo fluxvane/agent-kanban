@@ -223,6 +223,11 @@ async function renderDrawer(id, quiet) {
     rel.addEventListener("click", () => save(id, { status: "todo" }, `#${id} released`));
     alerts.push(el("div", { class: "d-alert bad" }, icon("userx"), el("div", {}, el("div", { text: `${t.assignee} hasn't sent a heartbeat since ${ago(p.last_seen)}.` }), el("div", { text: "If it crashed, release the task so another agent can pick it up." })), rel));
   }
+  if (t.status === BACKLOG) {
+    const go = el("button", { class: "btn btn-sm", type: "button", text: "Move to To do" });
+    go.addEventListener("click", () => save(id, { status: "todo" }, `Moved #${id} to To do`));
+    alerts.push(el("div", { class: "d-alert planned" }, icon("calendar"), el("div", {}, el("div", { text: "In the backlog: planned for later." }), el("div", { text: "Agents will not pick it up until it moves to To do." })), go));
+  }
   if (t.status === "paused" && t.paused_until)
     alerts.push(el("div", { class: "d-alert warn" }, icon("pause"), el("div", {}, el("span", { class: "until", "data-until": t.paused_until, text: "Resumes in " + dur(t.paused_until - now()) }), ` (${absTime(t.paused_until)})` + (t.resume_hint ? ` · will be handed back to ${t.resume_hint}` : ""))));
   if (t.reaped_at && t.status === "todo" && now() - t.reaped_at < 86400)

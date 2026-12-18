@@ -155,6 +155,10 @@ class BoardRoutes:
         if self.path == "/api/add":
             if a.get("board") == "*":
                 return self._send(400, '{"error":"board required"}')
+            # The page creates work to do now or parks it for later; every other status is reached by a move.
+            status = a.get("status") or "todo"
+            if status not in ("todo", "backlog"):
+                return self._send(400, '{"error":"status must be todo or backlog"}')
             out = k.add_task(
                 a["title"],
                 a.get("description", ""),
@@ -162,6 +166,7 @@ class BoardRoutes:
                 a.get("repo", ""),
                 a.get("priority", 2),
                 "OWNER",
+                status=status,
                 op_id=a.get("op_id"),
                 board=a.get("board"),
                 depends_on=a.get("depends_on"),

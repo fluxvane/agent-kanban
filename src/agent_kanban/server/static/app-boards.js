@@ -112,7 +112,7 @@ function boardCard(b) {
       role ? el("span", { class: "tag", title: "Your role on this board", text: ROLE_LABEL[role] || role }) : null
     ),
     src.description ? el("p", { class: "bcard-desc", text: src.description }) : el("p", { class: "bcard-desc muted", text: "No description" }),
-    el("div", { class: "bcard-stats" }, boardStat(countWhere(c, (s) => !CLOSED.has(s)), "open"), boardStat(countWhere(c, (s) => LEASED.has(s)), "in flight"), boardStat(c.done || 0, "done")),
+    el("div", { class: "bcard-stats" }, boardStat(countWhere(c, (s) => !CLOSED.has(s) && s !== BACKLOG), "open"), boardStat(countWhere(c, (s) => LEASED.has(s)), "in flight"), boardStat(c.done || 0, "done")),
     el("div", { class: "bcard-meta" }, meta),
     el("div", { class: "bcard-actions" }, open, det)
   );

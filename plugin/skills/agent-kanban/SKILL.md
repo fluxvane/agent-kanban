@@ -30,6 +30,8 @@ Add a unique `op_id` (`"<agent>-<task>-<phase>"`) to make a retry safe.
 ## Statuses
 
 `todo → claimed → in_progress → review → done`; also `blocked`, `paused`, `cancelled`.
+`backlog` = planned for later: never claimable, not in the default list (`status=backlog` shows it); the
+orchestrator/owner moves it to `todo`.
 Workers can move: claimed/in_progress → review, blocked, done, todo; review → in_progress, done, blocked;
 blocked → in_progress, todo. `paused` only via `kanban_pause`. `done`/`cancelled` are terminal.
 Workers touch only their own tasks; note-only updates are allowed anywhere.
