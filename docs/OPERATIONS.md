@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-uv tool install '<path-or-wheel>[server]'   # e.g. 'dist/agent_kanban-0.3.0-py3-none-any.whl[server]'
+uv tool install 'agent-kanban[server]'   # from PyPI; the [server] extra is what a hosted server needs
 agent-kanban --version
 ```
 
