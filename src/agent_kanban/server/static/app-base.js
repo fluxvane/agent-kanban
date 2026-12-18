@@ -3,7 +3,7 @@
    Every piece of task/agent text reaches the DOM through textContent (via el()),
    never through innerHTML.
    The UI is plain scripts sharing one global scope, loaded in order by index.html: app-base (helpers, api,
-   formatting, modal), app-state, the views (app-board, app-needs, app-agents, app-metrics, app-history),
+   formatting, modal), app-state, the views (app-board, app-needs, app-backlog, app-agents, app-metrics, app-history),
    app-drawer, then app.js (new task, keys, live updates, init). Top-level code may only call what an
    earlier file (or its own) defines; function bodies run later and can use anything. */
 
@@ -59,6 +59,7 @@ const ICONS = {
   book: [P("M4 19.5A2.5 2.5 0 0 1 6.5 17H20"), P("M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z")],
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
   home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
+  calendar: [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18")],
   // issue types
   bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
   bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],
@@ -275,6 +276,7 @@ function dur(s) {
 const absTime = (t) => (t ? new Date(t * 1000).toLocaleString() : "");
 
 const STATUS_LABEL = {
+  backlog: "Backlog",
   todo: "To do",
   claimed: "Claimed",
   in_progress: "In progress",
@@ -288,6 +290,8 @@ const STATUS_LABEL = {
 const label = (s) => STATUS_LABEL[s] || s;
 const PRIO_LABEL = { 1: "Urgent", 2: "Normal", 3: "Low" };
 const CLOSED = new Set(["done", "cancelled"]);
+// Planned work parked for later: open, but off the board and never handed out by claim. It has its own tab.
+const BACKLOG = "backlog";
 const LEASED = new Set(["claimed", "in_progress", "waiting_ci"]);
 
 function hue(name) {

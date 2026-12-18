@@ -5,6 +5,7 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
+    ACTIVE,
     BLOCKER_KINDS,
     DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
@@ -630,8 +631,11 @@ def list_tasks(
     blocker_kind=None,
     limit=None,
     offset=0,
+    include_backlog=False,
 ):
-    """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
+    """With no `status`, the active tasks (open, minus the backlog); include_backlog adds the backlog,
+    include_closed lifts the status filter altogether. status="backlog" lists the backlog alone.
+    since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
     (last_event_id) *before* calling, so a change landing in between is seen again, never lost.
     limit/offset page the (priority, id)-ordered result; limit=None means no cap."""
     limit, offset = _page(limit, offset)
@@ -643,7 +647,7 @@ def list_tasks(
             a.append(status)
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
-            a.append(list(OPEN))
+            a.append(list(OPEN if include_backlog else ACTIVE))
         if blocker_kind and blocker_kind not in BLOCKER_KINDS:
             raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
@@ -676,6 +680,6 @@ def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, 
             a.append(status)
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
-            a.append(list(OPEN))
+            a.append(list(ACTIVE))
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
         return c.execute(sql + fsql, a + fa).fetchone()["n"]

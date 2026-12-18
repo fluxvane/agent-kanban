@@ -24,7 +24,7 @@ function renderAgents() {
   const titles = {};
   for (const t of src.tasks) {
     titles[t.id] = t.title;
-    if (t.assignee) openBy[t.assignee] = (openBy[t.assignee] || 0) + 1;
+    if (t.assignee && t.status !== BACKLOG) openBy[t.assignee] = (openBy[t.assignee] || 0) + 1; // parked work is not held
   }
   let list = [...pres.values()].sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0));
   // Agents quiet for a day that hold nothing only add noise; hide them unless asked.

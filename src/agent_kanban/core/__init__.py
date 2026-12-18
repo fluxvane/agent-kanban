@@ -2,6 +2,8 @@
 
 Statuses: todo -> claimed -> in_progress -> review -> done | blocked | cancelled
           claimed/in_progress can also go to paused (quota backoff) -> todo.
+          backlog (before todo) parks planned work: it is never handed out by claim
+          and stays out of the default list until someone promotes it to todo.
 
 Leases and lifecycle:
 - Leases: claim() sets lease_expires_at; heartbeat/update by the assignee extends it.
@@ -28,6 +30,7 @@ claim is 2 round trips, an update 2, a heartbeat 1, a get_task 1.
 # Test seams: tests patch _now, _touch_stmts, _reap_at and REAP_THROTTLE_SECS on this package. Submodules call
 # them as `_k.<name>` through the package, never as an imported name, so one patch reaches every caller.
 from agent_kanban.core._base import (  # noqa: F401
+    ACTIVE,
     BLOCKER_KINDS,
     DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,

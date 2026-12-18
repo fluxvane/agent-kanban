@@ -23,7 +23,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | Module | Contents |
 | --- | --- |
 | `__init__.py` | Re-exports every public and test-used name; holds no logic |
-| `_base.py` | `STATUSES`, `OPEN`, lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
+| `_base.py` | `STATUSES`, `OPEN`, `ACTIVE` (open minus `backlog`: what lists show and agents work on), lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
 | `reaper.py` | `_session()` (every core call: throttled lazy reap, then one pooled transaction), `reap()`, `conn()` |
 | `ops.py` | `op_id` idempotency (scoped per user, advisory lock, replay from `ops`) |
 | `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
@@ -82,7 +82,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 1. `md.js`, `hierarchy.js` (issue-type rules, mirrors `core/hierarchy.py`; node-tested), `auth.js`
 2. `app-base.js` (helpers, `api`, formatting, modal), then `mdfield.js` (the shared markdown editor field: toolbar, Write/Preview tabs, image upload; calls `md.js`/`el` from earlier files)
 3. `app-state.js`
-4. the views: `app-board.js`, `app-needs.js`, `app-agents.js`, `app-metrics.js`, `app-history.js`
+4. the views: `app-board.js`, `app-needs.js`, `app-backlog.js` (the Backlog tab: `backlog` tasks, kept off the
+   board), `app-agents.js`, `app-metrics.js`, `app-history.js`
 5. `app-drawer.js`
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`

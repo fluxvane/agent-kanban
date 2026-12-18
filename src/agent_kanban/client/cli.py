@@ -2,6 +2,7 @@
 """Kanban CLI (same functions as the MCP server). Examples:
   agent-kanban list [--lane worker|standin|owner] [--all] [--board NAME|*] [--json [--full] [--format table]]
   agent-kanban add "title" --desc "..." --lane worker --repo be-app --prio 1
+  agent-kanban add "later" --status backlog   # planned work: never claimed until `update N MAIN --status todo`
   agent-kanban claim W97 [--id 12] [--lane worker] [--lease 1800]
   agent-kanban update 12 W97 --status in_progress --note "building"
   agent-kanban update 12 W97 --mr be-app!1492
@@ -87,7 +88,7 @@ def _parser():
     x = s.add_parser("list")
     _globals(x, suppress=True)
     x.add_argument("--lane")
-    x.add_argument("--status")
+    x.add_argument("--status", help="only this status; default: active tasks (use `--status backlog` for the backlog)")
     x.add_argument("--assignee")
     x.add_argument("--query", help="only tasks whose title or description contains this text (case-insensitive)")
     x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="only blocked tasks with this blocker kind")
@@ -117,7 +118,11 @@ def _parser():
     x.add_argument("--prio", type=int, default=2)
     x.add_argument("--by", default="MAIN")
     x.add_argument("--assignee", default="")
-    x.add_argument("--status", default="todo")
+    x.add_argument(
+        "--status",
+        default="todo",
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
+    )
     x.add_argument("--op-id")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
     x.add_argument("--parent", type=int, help="parent task id (epic > story/task/bug > subtask)")

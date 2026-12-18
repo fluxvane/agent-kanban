@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **A backlog for planned work.** `backlog` is a new status before `todo`: open, but parked. Create a task
+  there (`add --status backlog`, `kanban_add status="backlog"`, or "Add to: Backlog" in the web dialog) and
+  it is never handed out by `claim`: claim-next only draws from `todo`, and claim-by-id answers
+  `… is in the backlog …`. The orchestrator/owner (any signed-in user on a hosted server) promotes it with
+  `update --status todo` and parks a task with `--status backlog`, which clears its assignee; workers can do
+  neither. The web board has a **Backlog** tab (shortcut `3`) that lists these tasks with a "Move to To do"
+  action; the Board tab keeps showing only the active work. See "Backlog" in `docs/OPERATIONS.md`.
+
+### Changed
+- **The default list is the active work, not everything open.** `list` / `kanban_list` / `count_tasks`
+  without a status leave backlog tasks out; ask with `--status backlog`, or `--all` / `include_closed=true`
+  for every status. The owner inbox and an agent's held-task count ignore the backlog too. Boards with no
+  backlog tasks see no difference.
+- **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
+
 ## [0.7.0] - 2026-12-18
 
 ### Removed

@@ -110,6 +110,13 @@ Notes: <b>html</b> must render as text, not markup."""
     k.add_task("Approve new pricing tier", lane="owner", board="acme-demo")
     k.add_task("Pick cover photo for landing", lane="owner", priority=3, board="acme-demo")
 
+    # backlog: planned for later, off the board and never handed out by claim
+    k.add_task("Support HEIC uploads", lane="worker", repo="acme-photos", status="backlog", board="acme-demo")
+    k.add_task("Dark mode for the album viewer", lane="worker", priority=3, status="backlog", board="acme-demo")
+    k.add_task("Evaluate a CDN for thumbnails", lane="standin", priority=1, status="backlog", board="acme-demo")
+    epic = k.add_task("Shared albums v3", type="epic", status="backlog", board="acme-demo")
+    k.add_task("Invite links with expiry", parent_id=epic["id"], status="backlog", board="acme-demo")
+
     t = k.add_task("Migrate album shares to v2 API", lane="worker", repo="acme-photos", board="acme-demo")
     k.claim("W1", task_id=t["id"])
     k.update(t["id"], "W1", status="in_progress", note="schema mapped, starting backfill")
@@ -165,6 +172,7 @@ Notes: <b>html</b> must render as text, not markup."""
     k.add_task("Generate 3 logo variants for Acme", lane="worker", board="acme-web")
     k.add_task("Tune vectorizer thresholds", lane="worker", priority=1, board="acme-web")
     k.add_task("Empty-state illustration", lane="worker", board="acme-web")
+    k.add_task("Animated logo export", lane="worker", status="backlog", board="acme-web")
     t = k.add_task("Export SVG with fonts embedded", lane="worker", board="acme-web")
     k.claim("W1", task_id=t["id"])
     k.update(t["id"], "W1", status="in_progress")

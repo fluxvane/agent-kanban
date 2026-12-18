@@ -45,6 +45,10 @@ function newTaskModal(parent) {
   const prioSel = el("select", { "aria-label": "Priority" }, [1, 2, 3].map((n) => el("option", { value: n, text: PRIO_LABEL[n] })));
   prioSel.value = "2";
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
+  // Where the task starts: To do (agents may claim it now) or the backlog (planned for later). Opened from the
+  // Backlog tab, the dialog parks by default.
+  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
+  statusSel.value = state.tab === "backlog" ? BACKLOG : "todo";
   const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
 
   // Parent and type: the parent's type decides which types the new task may take (epic > story/task/bug > subtask).
@@ -86,6 +90,7 @@ function newTaskModal(parent) {
       el(
         "div",
         { class: "modal-opts" },
+        el("label", { class: "opt" }, "Add to", statusSel),
         el("label", { class: "opt" }, "Template", tplSel),
         el("label", { class: "opt" }, "Type", typeSel),
         el("label", { class: "opt" }, "Parent", parentSel),
@@ -104,7 +109,7 @@ function newTaskModal(parent) {
     let created = null; // set once /api/add answers: from then on the modal is spent, never resubmittable
     try {
       // staged image marks can't persist: the create stores the text without them, the flush patches it back in
-      const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value };
+      const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value, status: statusSel.value };
       if (parentSel.value) body.parent_id = +parentSel.value;
       created = await post("/api/add", body);
       const t = created;
@@ -116,7 +121,7 @@ function newTaskModal(parent) {
       }
       store.set("ak-last-board", boardSel.value);
       closeModal(true);
-      toast(`Created ${TYPE_META[typeOf(t)].label.toLowerCase()} #${t.id}`);
+      toast(`Created ${TYPE_META[typeOf(t)].label.toLowerCase()} #${t.id}` + (t.status === BACKLOG ? " in the backlog" : ""));
       scheduleRefresh(0);
     } catch (err) {
       if (created) {
@@ -143,7 +148,7 @@ function helpModal() {
   const rows = [
     ["Search tasks", ["/"]],
     ["New task", ["n"]],
-    ["Inbox · Board · Agents", ["1", "2", "3"]],
+    ["Inbox · Board · Backlog · Agents", ["1", "2", "3", "4"]],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
     ["Save description / note", ["⌘", "↵"]],
@@ -190,7 +195,7 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();
-  } else if (["1", "2", "3"].includes(e.key)) {
+  } else if (["1", "2", "3", "4"].includes(e.key)) {
     switchTab(TABS[+e.key - 1][0]);
   }
 });

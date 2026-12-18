@@ -211,7 +211,8 @@ def _list(a):
 
 TOOLS = {
     "kanban_list": (
-        "List tasks (open unless include_closed; board '*' = all). Compact; full=true for all fields. "
+        "List tasks (active unless include_closed; status=backlog: the backlog; board '*' = all). "
+        "Compact; full=true for all fields. "
         "query = text the title or description must contain. limit/offset page the result (a full list "
         "pages at 100 by default and ships description_preview unless with_description); fields projects "
         "each item to those keys. "
@@ -245,7 +246,8 @@ TOOLS = {
     ),
     "kanban_add": (
         "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
-        "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask).",
+        "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask). "
+        "status=backlog: planned, not claimable until moved to todo.",
         {
             **S(
                 title=STR,
@@ -255,6 +257,7 @@ TOOLS = {
                 priority=INT,
                 created_by=STR,
                 assignee=STR,
+                status={"type": "string", "enum": ["todo", "backlog"]},
                 board=STR,
                 depends_on={"type": "array", "items": INT},
                 parent_id=INT,
@@ -274,6 +277,7 @@ TOOLS = {
                 a.get("priority", 2),
                 a.get("created_by", "MAIN"),
                 a.get("assignee", ""),
+                a.get("status") or "todo",
                 op_id=a.get("op_id"),
                 board=a.get("board") or BOARD,
                 depends_on=a.get("depends_on"),

@@ -23,7 +23,7 @@ from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_st
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.tasks import _task_from, _task_stmts
-from agent_kanban.core.transitions import LEASED, WORKER, check_update
+from agent_kanban.core.transitions import LEASED, UNHELD, WORKER, check_update
 
 
 def _blocker_kind(value):
@@ -307,6 +307,11 @@ def claim(
                 ]
                 if note_hit:
                     stmts.append(_event_stmt(tid, agent, "redacted", "fields=note"))
+            elif r["status"] == "backlog":
+                raise ValueError(
+                    f"task {task_id} is in the backlog (planned for later); only todo tasks can be claimed: "
+                    "the orchestrator or owner moves it to todo first"
+                )
             else:
                 raise ValueError(
                     f"task {task_id} is {r['status']}"
@@ -514,8 +519,8 @@ def update(
         old_status = r["status"]
         new_status = status or old_status
         new_assignee = assignee if assignee is not None else r["assignee"]
-        if new_status == "todo" and old_status != "todo":
-            new_assignee = ""  # releasing a task frees it for anyone
+        if new_status in UNHELD and old_status != new_status:
+            new_assignee = ""  # releasing or parking a task frees it for anyone
         if new_status in LEASED and new_assignee == "":
             new_assignee = agent  # privileged hand-off: assign to self
 
