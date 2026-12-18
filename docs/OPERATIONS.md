@@ -185,7 +185,7 @@ same database.
   a LISTEN reconnect (exponential backoff) every stream gets one catch-up `changed`. Heartbeat-only events
   stay coalesced into at most one `presence` per stream per second.
 - **Leader election.** The reaper, mr-sync, notify, merge-poller, auth-purge (expired login flows and sessions,
-  every 60 s), jira-sync (only when Jira is on, see below) and daily gc run in ONE process per
+  every 60 s) and daily gc run in ONE process per
   deployment: the holder of a session-level `pg_try_advisory_lock` on a dedicated connection. Followers retry
   every ~15 s; when the holder dies Postgres drops the lock and a follower takes over. Leadership is
   re-verified each tick (`/api/health` shows `leader`). Requests are served by every pod regardless.
@@ -235,71 +235,6 @@ a bad signature. Point the provider at `https://<public host>/hooks/<provider>` 
   `mr_closed` note. GitLab `Pipeline Hook` refreshes `mr_state.pipeline_status`. Other events answer `200 ignored`.
 - Responses are small summaries (`{"closed":[ids]}`); the payload is never echoed.
 
-## Jira sync
-
-A board can be linked to one Jira project. Jira is where humans file and follow work; agents never write to
-Jira. People import an issue as an **anchor** task; when the anchor reaches a mapped status the server moves
-the Jira issue once and leaves one comment. Child tasks, unmapped statuses and repeats never reach Jira.
-Agent rules and the CLI setup walk-through: `skills/agent-kanban/reference.md` ("Jira-linked boards").
-
-> **Experimental.** The Jira client was built from Atlassian's documentation and is tested against fakes, not yet
-> against a live Atlassian app. Expect to adjust details such as the loopback callback rule, and please report what
-> you find.
-
-**Turning it on.** Jira is **off** (every Jira route answers 404, the job does not run, the web UI hides its
-Jira controls) unless all of these hold:
-
-- `KANBAN_ENCRYPTION_KEYS` is a valid key ring (`doctor` D09 ok) and `cryptography` imports (it ships in the
-  `[server]` extra);
-- `KANBAN_JIRA_CLIENT_ID` and `KANBAN_JIRA_CLIENT_SECRET` name an Atlassian OAuth 2.0 (3LO) app whose
-  callback is `KANBAN_PUBLIC_URL` + `/auth/jira/callback` (https, except loopback). Use one app per environment.
-
-Scopes requested: `read:jira-work write:jira-work offline_access`.
-
-**Per-user connection.** Each person connects their own Jira from the web user menu (Connect Jira →
-Atlassian consent → back to `/?jira=connected`). An Atlassian login that reaches several sites picks one
-(`pick_site`). A refresh that Atlassian rejects marks the account `needs_reconnect`; the menu then offers
-Reconnect. Disconnect revokes the token at Atlassian (best effort) and deletes the row. Tokens are sealed
-with AES-GCM (AAD `jira:<user_id>:access|refresh`) in `jira_accounts`; they never appear in API responses,
-events, logs, Sentry or error text. Only a signed-in browser session can connect; API and OAuth tokens get 403.
-
-**Board link.** A board admin picks the project and maps kanban statuses to Jira statuses: `done` (required),
-`cancelled`, `review` (both optional), plus "comment on done" (default on). The admin's own Jira connection
-lists projects and statuses, and the link records that connection's site (`cloud_id`). Web: the board's Jira
-button. CLI (remote mode): `agent-kanban jira status|projects|statuses|map|unmap`.
-
-**Import.** An editor imports `PROJ-123` as `single` or `parent` (web modal, or
-`agent-kanban jira import PROJ-123 [--parent] [--lane L]`). The key must belong to the linked project and the
-importer's site must be the board's (`site_mismatch` otherwise). Title and description are redacted like any
-task text. Importing the same key again returns the existing task.
-
-**Push job (`jira-sync`, leader only, every 30 s).** The anchor entering a mapped status (or leaving
-`done`/`cancelled`, which only comments) queues one push in the same transaction as the status change. The job
-takes up to 20 due rows, uses the Jira connection of the person behind the change (for SYSTEM closes, such as a
-merge webhook: the last person who changed the task; never anyone else's), applies the transition whose target
-is the mapped status (already there counts as success) and adds the comment (report up to 2 KB plus MR/PR
-links). States in `jira_sync`:
-
-| State | Meaning | What moves it |
-| --- | --- | --- |
-| `idle` | nothing pending | a new mapped status |
-| `queued` | due at `next_at` | the job; a 429, 5xx or network error retries with backoff `min(2^attempts * 30 s, 1 h)`, at most 8 attempts |
-| `waiting_user` | the closer has no working connection, or it is on another site (`site_mismatch`) | that person connects or reconnects Jira (re-queued automatically), or Retry |
-| `failed` | Jira refused (4xx, e.g. `no_transition`) or attempts ran out | fix the mapping or workflow, then Retry |
-
-`waiting_user` and `failed` anchors show in the board's Inbox under "Jira" with a Retry button
-(`POST /api/tasks/<id>/jira/push`, CLI `agent-kanban jira retry <id>`, editors and up). Events `jira:pushed`
-and `jira:failed` (with the error code) land on the task.
-
-**Routes** (all 404 while Jira is off): `POST /api/jira/connect`, `GET /auth/jira/callback`,
-`GET|PUT|DELETE /api/jira/account` (own account only), `GET /api/jira/projects`,
-`GET|PUT|DELETE /api/boards/<board>/jira`, `GET /api/boards/<board>/jira/statuses`,
-`POST /api/boards/<board>/jira/import`, `POST /api/tasks/<id>/jira/push`. The same calls are on `/api/rpc` for
-the CLI. Egress: the pods need `https://auth.atlassian.com` and `https://api.atlassian.com`.
-
-**Key rotation.** Old blobs stay readable while their key is in the ring and
-are re-sealed with the first key on the account's next token refresh.
-
 ## doctor
 
 ```bash
@@ -309,8 +244,7 @@ agent-kanban doctor [--json]
 Checks: D01 python ≥ 3.11 · D02 database connection, `schema_version` and pool vs `max_connections` ·
 D03 web server health (its `db` must equal this process's) · D04 service label ·
 D05 MCP registration (reads only `mcpServers.kanban` from `.claude.json` files) · D06 stuck tasks ·
-D08 retention · D09 encryption key ring (warn when unset: Jira off,
-error when `KANBAN_ENCRYPTION_KEYS` is malformed; key material is never printed). Exit code 1 if any check is an error.
+D08 retention. Exit code 1 if any check is an error.
 
 `doctor` never creates or migrates a schema (D06/D08 are skipped until D02 is ok). To apply pending
 migrations explicitly (for example before upgrading a running server), run:
@@ -418,9 +352,6 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_AUTH_OWNERS`        | (none) (`[auth] owners`)                      | emails that become `is_owner` at login, comma-separated |
 | `KANBAN_AUTH_BOARD_CREATORS`| (none) (`[auth] board_creators`)              | emails (besides owners) that may create boards |
 | `KANBAN_AUTH_BOOTSTRAP_ADMINS` | (none) (`[auth] bootstrap_admins`)         | emails that are admin of every board, existing and future |
-| `KANBAN_ENCRYPTION_KEYS`    | (none) (`[crypto] keys`)                      | key ring for secrets stored at rest (Jira tokens): `kid:urlsafe_b64(32 bytes)`, comma-separated, the first encrypts, all decrypt; unset or malformed = Jira off (`doctor` D09). Secret: Vault only |
-| `KANBAN_JIRA_CLIENT_ID`     | (none) (`[jira] client_id`)                   | Atlassian OAuth 2.0 (3LO) app client id; unset = Jira off |
-| `KANBAN_JIRA_CLIENT_SECRET` | (none) (`[jira] client_secret`)               | that app's client secret; unset = Jira off. Secret: Vault only |
 
 ### `~/.agent-kanban/config.toml`
 

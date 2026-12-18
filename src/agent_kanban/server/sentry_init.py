@@ -90,8 +90,8 @@ def init():
     IP are attached. Tracing is on at `SENTRY_TRACES_SAMPLE_RATE` (default 0.1).
 
     Privacy guardrails: frame locals are never sent (`include_local_variables=False`)
-    because secrets live in locals on auth/integration frames (OIDC verifier, Jira
-    client_secret, secretbox keys). Request bodies are dropped entirely
+    because secrets live in locals on auth/integration frames (OIDC verifier,
+    client secrets). Request bodies are dropped entirely
     (`max_request_body_size="never"`), and `before_send` strips Authorization/Cookie
     headers and cookies that `send_default_pii` would otherwise attach.
     """

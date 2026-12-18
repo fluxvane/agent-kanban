@@ -21,9 +21,9 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-# Hosted server: Postgres driver, optional Sentry, Jira token encryption. Client modules (CLI hooks,
+# Hosted server: Postgres driver, optional Sentry. Client modules (CLI hooks,
 # plugin, MCP proxy) stay stdlib-only and import these lazily.
-server = ["psycopg[binary,pool]>=3.2", "sentry-sdk>=2.19", "cryptography>=43"]
+server = ["psycopg[binary,pool]>=3.2", "sentry-sdk>=2.19"]
 
 [project.urls]
 Homepage = "https://github.com/fluxvane/agent-kanban"

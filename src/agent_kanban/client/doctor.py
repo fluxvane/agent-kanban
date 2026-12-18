@@ -1,4 +1,4 @@
-"""`agent-kanban doctor` — health checks D01-D09.
+"""`agent-kanban doctor` — health checks D01-D08.
 
 Every check is a separate function returning {id, status, message} with
 injected dependencies (runner, http, home_dir) so tests never touch the real
@@ -236,22 +236,6 @@ def _exit_code(results):
     return 1 if any(r["status"] == "error" for r in results) else 0
 
 
-def check_crypto():
-    """D09: the AES-GCM key ring for stored secrets (Jira tokens). Key material
-    is never printed — messages only distinguish unset / malformed / ok."""
-    from agent_kanban.auth import secretbox
-
-    if not secretbox.keys_setting():
-        return _result("D09", "warn", "KANBAN_ENCRYPTION_KEYS not set: Jira integration stays off")
-    try:
-        ring = secretbox.keys()
-    except secretbox.SecretboxError:
-        return _result("D09", "error", "KANBAN_ENCRYPTION_KEYS malformed (kid:b64 key ring not usable)")
-    if not secretbox.enabled():
-        return _result("D09", "error", "key ring ok but cryptography is not installed ([server] extra)")
-    return _result("D09", "ok", f"encryption key ring ok ({len(ring)} key(s), first encrypts)")
-
-
 def main(json_out=False, runner=None, http=None, home_dir=None, extra_dirs=None):
     from agent_kanban.client.service import Runner
 
@@ -268,7 +252,6 @@ def main(json_out=False, runner=None, http=None, home_dir=None, extra_dirs=None)
         check_mcp_registration(home_dir=home_dir, extra_dirs=extra_dirs),
         check_stuck() if ready else skipped("D06"),
         check_retention() if ready else skipped("D08"),
-        check_crypto(),
     ]
     if json_out:
         print(json.dumps(results, indent=2))

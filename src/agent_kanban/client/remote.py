@@ -38,7 +38,7 @@ OAUTH_KEYS = ("refresh_token", "token_expires_at", "oauth_client_id")
 # new module imported by cli.py) pick a side.
 REMOTE_COMMANDS = (
     "list add claim update move done block pause hb show agents context board mcp hook hooks worktree "
-    "login logout whoami jira"
+    "login logout whoami"
 ).split()
 LOCAL_ONLY_COMMANDS = ("gc", "migrate", "doctor", "service", "serve", "mr-sync")
 CLIENT_MODULES = ("authz", "boards", "config", "core", "hooks", "mcp_server", "remote", "worktree")

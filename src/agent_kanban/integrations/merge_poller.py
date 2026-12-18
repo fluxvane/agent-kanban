@@ -23,8 +23,6 @@ from urllib.parse import urlparse
 
 from agent_kanban import config
 from agent_kanban import core as k
-from agent_kanban.auth import authz
-from agent_kanban.core import jira_outbox
 from agent_kanban.core.transitions import LEASED
 
 STATE_TIMEOUT_SECS = 30
@@ -86,10 +84,8 @@ def close_merged(task_id, url, from_statuses=("review",)):
     webhooks (`[webhook] close_from`): both lock the row and re-check the status, so a task that
     moved on, or was already closed by the other path, is left alone (returns False)."""
     with k._session(write=True) as c:
-        cur, jira_cur = c.batch(
-            ("SELECT status FROM tasks WHERE id=%s FOR UPDATE", (int(task_id),)), jira_outbox.lookup_stmt(task_id)
-        )
-        r, jira_row = cur.fetchone(), jira_cur.fetchone()
+        (cur,) = c.batch(("SELECT status FROM tasks WHERE id=%s FOR UPDATE", (int(task_id),)))
+        r = cur.fetchone()
         if not r or r["status"] not in from_statuses:
             return False  # moved on since the scan
         sets, args = "status='done', updated_at=%s", [time.time()]
@@ -103,9 +99,6 @@ def close_merged(task_id, url, from_statuses=("review",)):
             k._event_stmt(int(task_id), "SYSTEM", "status:done", ""),
             k._event_stmt(int(task_id), "SYSTEM", "merged", url),
         ]
-        if jira_outbox.pending_for(jira_row, r["status"], "done"):
-            # SYSTEM closes, so the push runs as the newest human on the task.
-            writes.append(jira_outbox.enqueue_stmt(int(task_id), "done", authz.stamp()))
         c.batch(*writes, last=True)
         return True
 

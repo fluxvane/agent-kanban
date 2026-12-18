@@ -79,9 +79,6 @@ class TestSchema(TempDBTestCase):
                 "oauth_grants",
                 "oauth_refresh_used",
                 "runtime_state",
-                "jira_accounts",
-                "board_jira",
-                "jira_sync",
             },
         )
         cols = {
