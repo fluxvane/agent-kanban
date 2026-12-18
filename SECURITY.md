@@ -36,7 +36,7 @@ Run it behind TLS, set `KANBAN_PUBLIC_URL`, list your reverse proxy in `KANBAN_T
 Things we treat as vulnerabilities: authentication or authorization bypass, reading or writing another user's or
 board's data, injection (SQL, HTML/script in task text, header or log injection), SSRF, secret leakage in responses
 or logs, bypassing the Host/Origin or CSRF protections, and unsafe handling of stored secrets (API tokens are stored
-hashed; Jira tokens are stored only as AES-GCM ciphertext).
+hashed).
 
 Out of scope: attacks that need a signed-in owner or database access, findings that only apply to a deployment that
 exposes local mode to a network, denial of service by sheer volume, and missing hardening that has no demonstrated
@@ -61,6 +61,5 @@ impact.
 
 - Hosted mode on TLS only; `KANBAN_AUTH=required`; a real `KANBAN_PUBLIC_URL`.
 - The database user has only the privileges it needs, and the database is not reachable from the internet.
-- `KANBAN_ENCRYPTION_KEYS` set if Jira sync is on, and the keys kept in your secret manager.
 - Tokens issued to agents are scoped to people who may use them and revoked when no longer needed (web UI >
   API tokens > Connected apps).

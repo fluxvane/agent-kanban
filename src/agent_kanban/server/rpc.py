@@ -40,14 +40,6 @@ CORE = (
     "board_view",
     "last_event_id",
     "worktree_bindings",
-    # Jira: the board mapping
-    "jira_board",
-    "jira_projects",
-    "jira_statuses",
-    "jira_board_set",
-    "jira_board_remove",
-    "jira_import",
-    "jira_retry",
 )
 # boards functions (wire name "boards.<fn>")
 BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
@@ -70,9 +62,6 @@ READ_ONLY = frozenset(
         "board_view",
         "last_event_id",
         "worktree_bindings",
-        "jira_board",
-        "jira_projects",
-        "jira_statuses",
         "boards.list_boards",
         "boards.list_wip",
     }

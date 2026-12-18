@@ -13,9 +13,6 @@
   agent-kanban show 12 | agents
   agent-kanban context [--json]
   agent-kanban board list|show|add-lane|rename
-  agent-kanban jira status|projects|statuses|map|unmap   # the board's Jira link (remote mode, your own Jira account)
-  agent-kanban jira import PROJ-123 [--parent] [--lane L]   # a Jira issue as one anchor task
-  agent-kanban jira retry ID   # queue a failed / waiting Jira push again
   agent-kanban doctor [--json]
   agent-kanban gc [--dry-run] [--json]   # retention: archive old closed tasks, trim heartbeats
   agent-kanban worktree bind PATH --agent W97 --task 42   # enable hooks for that directory
@@ -262,33 +259,6 @@ def _parser():
     y.add_argument("name")
     y.add_argument("text", nargs="?")
     y.add_argument("--clear", action="store_true", help="clear the description")
-    x = s.add_parser("jira", help="the board's Jira link (served remotely, with your own Jira account)")
-    _globals(x, suppress=True)
-    jsub = x.add_subparsers(dest="jira_cmd", required=True)
-    y = jsub.add_parser("status", help="show the board's Jira project and status mapping")
-    _globals(y, suppress=True)
-    y = jsub.add_parser("projects", help="list the Jira projects your Jira account can see")
-    _globals(y, suppress=True)
-    y = jsub.add_parser("statuses", help="list a Jira project's statuses (default: the board's project)")
-    _globals(y, suppress=True)
-    y.add_argument("--project", help="Jira project key, e.g. PROJ")
-    y = jsub.add_parser("map", help="connect the board to a Jira project and map kanban statuses (board admins)")
-    _globals(y, suppress=True)
-    y.add_argument("--project", help="Jira project key (default: the project the board is connected to)")
-    y.add_argument("--done", required=True, help="Jira status id for done (required)")
-    y.add_argument("--cancelled", help="Jira status id for cancelled")
-    y.add_argument("--review", help="Jira status id for review")
-    y.add_argument("--no-comment", action="store_true", help="do not comment on the Jira issue when the task is done")
-    y = jsub.add_parser("unmap", help="disconnect the board from Jira (board admins)")
-    _globals(y, suppress=True)
-    y = jsub.add_parser("import", help="import a Jira issue as one anchor task (again: the same task)")
-    _globals(y, suppress=True)
-    y.add_argument("key", help="Jira issue key, e.g. PROJ-123")
-    y.add_argument("--parent", action="store_true", help="import as a parent: add the work as children (--parent ID)")
-    y.add_argument("--lane", default="worker")
-    y = jsub.add_parser("retry", help="queue a task's failed or waiting Jira push again")
-    _globals(y, suppress=True)
-    y.add_argument("id", type=int)
     x = s.add_parser("mcp")
     _globals(x, suppress=True)
     x = s.add_parser("serve")
@@ -400,77 +370,6 @@ def _hook(event):
         hooks._log(f"{event}: timed out")
     sys.stdout.flush()
     os._exit(0)
-
-
-def _print_jira_board(out):
-    if not out["connected"]:
-        print(
-            f"board {out['board']}: not connected to Jira" + ("" if out["enabled"] else " (Jira is off on the server)")
-        )
-        return
-    print(f"board {out['board']}: Jira project {out['project_key']}")
-    for status, target in sorted(out["status_map"].items()):
-        print(f"  {status:<10} -> {target.get('name') or '?'} (id {target.get('id')})")
-    print(f"  comment on done: {'yes' if out['comment_on_done'] else 'no'}")
-
-
-def _jira(a, k, boards, as_json, board_arg):
-    """`agent-kanban jira ...`: every call goes to core (remote: /api/rpc) with the board resolved here."""
-    sub = a.jira_cmd
-    board = boards.resolve(board_arg)[0] if sub not in ("projects", "retry") else None
-    if board == "*":
-        raise ValueError("give one board (--board NAME), not '*'")
-    if sub == "status":
-        out = k.jira_board(board)
-        if as_json:
-            print(k.dumps(out))
-        else:
-            _print_jira_board(out)
-    elif sub == "projects":
-        rows = k.jira_projects()
-        if as_json:
-            print(k.dumps(rows))
-        else:
-            for p in rows:
-                print(f"{p.get('key', ''):<12} {p.get('name', '')}")
-            print(f"{len(rows)} project(s)")
-    elif sub == "statuses":
-        out = k.jira_statuses(board, a.project)
-        if as_json:
-            print(k.dumps(out))
-        else:
-            print(f"project {out['project_key']}:")
-            for st in out["statuses"]:
-                cat = f"  [{st['category']}]" if st.get("category") else ""
-                print(f"  {st.get('id', ''):<10} {st.get('name', '')}{cat}")
-    elif sub == "map":
-        project = a.project or k.jira_board(board)["project_key"]
-        if not project:
-            raise ValueError(f"board {board!r} is not connected to Jira yet: pass --project KEY")
-        status_map = {"done": a.done}
-        if a.cancelled:
-            status_map["cancelled"] = a.cancelled
-        if a.review:
-            status_map["review"] = a.review
-        out = k.jira_board_set(board, project, status_map, not a.no_comment)
-        if as_json:
-            print(k.dumps(out))
-        else:
-            _print_jira_board(out)
-    elif sub == "unmap":
-        out = k.jira_board_remove(board)
-        print(k.dumps(out) if as_json else ("ok" if out["removed"] else f"board {board!r} was not connected to Jira"))
-    elif sub == "import":
-        out = k.jira_import(board, a.key, "parent" if a.parent else "single", a.lane)
-        if as_json:
-            print(k.dumps(out))
-        elif out["created"]:
-            print(f"created #{out['id']} from {out['issue_key']} ({out['mode']})")
-        else:
-            print(f"{out['issue_key']} is already #{out['id']}")
-    elif sub == "retry":
-        out = k.jira_retry(a.id)
-        print(k.dumps(out) if as_json else f"queued #{out['id']}: {out['issue_key']} {out['pending']}")
 
 
 def main(argv=None):
@@ -732,8 +631,6 @@ def main(argv=None):
                     raise ValueError("give the description text, or --clear to remove it")
                 boards.update_board(a.name, description="" if a.clear else a.text)
                 print("ok")
-        elif a.cmd == "jira":
-            _jira(a, k, boards, as_json, board_arg)
         elif a.cmd == "gc":
             from agent_kanban.storage import gc
 

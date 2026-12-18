@@ -591,7 +591,7 @@ def _dependants(c, name):
 
 def delete_board(name):
     """Delete a board that holds nothing: no task, archived task, agent presence or any other row keyed by it
-    (board_jira, ...). Its memberships go with it. Admin only; never `default`."""
+    Its memberships go with it. Admin only; never `default`."""
     require_existing(name, "admin")
     if name == "default":
         raise ValueError("the default board cannot be deleted")

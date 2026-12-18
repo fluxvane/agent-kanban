@@ -72,8 +72,7 @@ class TestMigration(TempDBTestCase):
                 "AND column_name='board' AND table_name <> 'boards'"
             )
         }
-        # board_jira follows a rename by FK cascade; delete_board refuses while a Jira mapping exists
-        self.assertEqual(tables, {"tasks", "presence", "task_archive", "board_members", "board_jira"})
+        self.assertEqual(tables, {"tasks", "presence", "task_archive", "board_members"})
 
 
 class TestCoreBoardManage(TempDBTestCase):
@@ -229,7 +228,7 @@ class TestCoreBoardManage(TempDBTestCase):
             boards.board_details("p")
 
     def test_delete_refused_when_any_other_table_keyed_by_board_has_rows(self):
-        """Future tables (board_jira, ...) are covered by discovery, not by a hard-coded list."""
+        """Future tables keyed by board are covered by discovery, not by a hard-coded list."""
         boards.create_board("p")
         rows("CREATE TABLE board_extra (board TEXT PRIMARY KEY REFERENCES boards(name) ON UPDATE CASCADE)")
         rows("INSERT INTO board_extra(board) VALUES ('p')")

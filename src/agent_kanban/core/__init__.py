@@ -65,15 +65,6 @@ from agent_kanban.core.claims import (  # noqa: F401
     update,
 )
 from agent_kanban.core.hierarchy import TYPES  # noqa: F401  (re-export)
-from agent_kanban.core.jira import (  # noqa: F401
-    jira_board,
-    jira_board_remove,
-    jira_board_set,
-    jira_import,
-    jira_projects,
-    jira_retry,
-    jira_statuses,
-)
 from agent_kanban.core.ops import (  # noqa: F401
     _op_replay,
     _op_stmts,

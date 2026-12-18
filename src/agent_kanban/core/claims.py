@@ -5,7 +5,6 @@ import json
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
-from agent_kanban.core import jira_outbox as _jira_outbox
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
 from agent_kanban.core._base import (
@@ -424,8 +423,6 @@ def update(
             stmts.append(("SELECT ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s", (tid,)))
         if lane is not None:
             stmts.append(("SELECT lanes FROM boards WHERE name=(SELECT board FROM tasks WHERE id=%s)", (tid,)))
-        if status is not None:
-            stmts.append(_jira_outbox.lookup_stmt(tid))  # is this an anchor of a Jira-mapped board?
         if type is not None:
             # The hierarchy around the task: its parent's type and its children's types.
             stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
@@ -449,9 +446,6 @@ def update(
             mr_cur, nxt = curs[nxt], nxt + 1
         if lane is not None:
             lanes_cur, nxt = curs[nxt], nxt + 1
-        jira_row = None
-        if status is not None:
-            jira_row, nxt = curs[nxt].fetchone(), nxt + 1
         if status is not None and status not in STATUSES:
             raise ValueError(f"bad status {status}; one of {STATUSES}")
         type_changed = type is not None and type != r["type"]
@@ -663,10 +657,6 @@ def update(
         ]
         if redacted_fields:
             writes.append(_event_stmt(tid, agent, "redacted", f"fields={','.join(redacted_fields)}"))
-        jira_pending = _jira_outbox.pending_for(jira_row, old_status, new_status)
-        if jira_pending:
-            # The closer is whoever made this change; SYSTEM falls back to the newest human on the task.
-            writes.append(_jira_outbox.enqueue_stmt(tid, jira_pending, authz.stamp()))
         writes += _k._touch_stmts(agent, r["board"], tid)
         # Round trip 2: the writes and the response together.
         curs = c.batch(*writes, *_task_stmts(tid), last=not op_id)

@@ -25,7 +25,7 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
   task to the queue, so a crashed agent never blocks work.
 - **Boards, lanes and roles.** Tasks live on boards with lanes (for example `worker` and `owner`) and optional WIP
   limits. The `owner` lane holds decisions that need a human.
-- **Optional integrations:** GitHub and GitLab merge-request tracking and webhooks, Jira sync, S3-compatible
+- **Optional integrations:** GitHub and GitLab merge-request tracking and webhooks, S3-compatible
   storage for screenshots, Sentry, and a Claude Code plugin.
 
 ## Quick start: run a server

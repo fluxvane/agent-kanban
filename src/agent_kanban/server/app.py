@@ -45,8 +45,6 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
     require_ipv4_host,
 )
 from agent_kanban.server.routes import auth as auth_routes
-from agent_kanban.server.routes import jira as jira_routes
-from agent_kanban.server.routes import jira_board as jira_board_routes
 from agent_kanban.server.routes import oauth as oauth_routes
 from agent_kanban.server.routes import tokens as token_routes
 from agent_kanban.server.routes.attachments import UPLOAD_PATH, UPLOAD_TYPES, AttachmentRoutes  # noqa: F401
@@ -116,34 +114,17 @@ ROUTE_AUTH = {
     ("DELETE", "/api/tokens/*"): "any",
     ("GET", "/api/oauth/grants"): "any",
     ("DELETE", "/api/oauth/grants/*"): "any",
-    # personal Jira connection (signed-in browser users only; tokens get 403 in the handler)
-    ("POST", "/api/jira/connect"): "any",
-    ("GET", "/api/jira/account"): "any",
-    ("PUT", "/api/jira/account"): "any",
-    ("DELETE", "/api/jira/account"): "any",
-    # Jira board routes (routes/jira_board.py; 404 while Jira is off): the caller's own projects, a board's mapping
-    ("GET", "/api/jira/projects"): "any",
-    ("GET", "/api/boards/*/jira"): "read",
-    ("PUT", "/api/boards/*/jira"): "admin",
-    ("DELETE", "/api/boards/*/jira"): "admin",
-    ("GET", "/api/boards/*/jira/statuses"): "read",
-    ("POST", "/api/boards/*/jira/import"): "write",
-    ("POST", "/api/tasks/*/jira/push"): "write",
 }
 # Routes whose handlers live in their own modules; each takes the request handler (and the raw body).
 EXTRA_GET = {
     "/mcp": mcp_http.get,
     "/api/tokens": token_routes.list_own,
     "/api/oauth/grants": token_routes.list_grants,
-    jira_routes.ACCOUNT_PATH: jira_routes.get_account,
 }
 EXTRA_WRITE = {
     ("POST", "/api/rpc"): rpc.serve,
     ("POST", "/mcp"): mcp_http.post,
     ("POST", "/api/tokens"): token_routes.create,
-    ("POST", jira_routes.CONNECT_PATH): jira_routes.connect,
-    ("PUT", jira_routes.ACCOUNT_PATH): jira_routes.put_account,
-    ("DELETE", jira_routes.ACCOUNT_PATH): jira_routes.delete_account,
 }
 # Machine endpoints: a 401 there carries WWW-Authenticate pointing at the OAuth metadata.
 MACHINE_PATHS = frozenset({"/mcp", "/api/rpc"})
@@ -194,7 +175,7 @@ DRAIN_WAIT_SECS = 4.0  # SIGTERM: in-flight requests get this long to finish
 def _jobs():
     """The leader-only background loops (see runtime.JobRunner). The reaper also runs lazily on
     every core call; the loop keeps leases/pauses fresh when nobody hits the API."""
-    from agent_kanban.integrations import gitlab, jira_sync, mr_sync
+    from agent_kanban.integrations import gitlab, mr_sync
     from agent_kanban.storage import gc
 
     def sync_mrs():
@@ -213,8 +194,6 @@ def _jobs():
         runtime.Job("auth-purge", purge_auth, lambda: AUTH_PURGE_INTERVAL_SECS),
         runtime.Job("notify", notify.poll, notify.interval_secs, notify.enabled),
         runtime.Job("merge-poller", merge_poller.poll, merge_poller.interval_secs, merge_poller.enabled),
-        # the only writer to Jira; off unless encryption keys + the Atlassian app are configured
-        runtime.Job("jira-sync", jira_sync.push_pending, jira_sync.interval_secs, jira_sync.enabled),
     ]
 
 
@@ -393,15 +372,15 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return False
         fetch_site = self.headers.get("Sec-Fetch-Site")
         path = self.path.partition("?")[0]
-        # Two cross-site navigations are legitimate, both plain GETs that carry no board data: the IdP (or Atlassian)
-        # sending the browser back to /auth/callback or /auth/jira/callback (state + the flow cookie are
+        # Two cross-site navigations are legitimate, both plain GETs that carry no board data: the IdP
+        # sending the browser back to /auth/callback (state + the flow cookie are
         # checked there), and a link on another site
         # (Slack, GitLab, mail) opening the page shell (framing it stays refused: Sec-Fetch-Dest must be `document`).
         # An MCP host's sign-in link starts at /oauth/authorize, and a browser keeps `cross-site` on every hop of a
         # redirect chain that began on another site: authorize -> /oauth/consent -> /auth/login -> IdP -> /auth/callback
         # -> /oauth/consent. Those GETs only show a page or start a login; the consent answer is a same-origin POST.
         # Every other route still refuses a cross-site request.
-        idp_return = self.command == "GET" and path in ("/auth/callback", "/auth/jira/callback")
+        idp_return = self.command == "GET" and path == "/auth/callback"
         opens_shell = (
             self.command == "GET"
             and path in ("/", "/index.html", "/guide", "/oauth/authorize", "/oauth/consent", "/auth/login")
@@ -505,8 +484,6 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         if not self._authn("GET", path):
             return
         q = parse_qs(qs)
-        if path == "/auth/jira/callback":
-            return jira_routes.callback(self, q)
         if path.startswith("/auth/"):
             return auth_routes.handle_get(self, path, q)
         if oauth_routes.handle_get(self, path, q):
@@ -536,8 +513,6 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return self._s3_object(unquote(path[len("/api/s3/") :]))
         if path == "/api/s3-list":
             return self._s3_list((q.get("card") or [""])[0])
-        if jira_board_routes.handle_get(self, path, q):
-            return
         if self._board_get(path, q) is not UNHANDLED:
             return
         if path == "/api/stream":
@@ -610,8 +585,6 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             if auth_routes.dispatch_write(self, method, path, a):
                 return
             if self._boards_write(method, path, a):
-                return
-            if jira_board_routes.dispatch_write(self, method, path, a):
                 return
             if method != "POST":
                 return self._members_write(method, a)

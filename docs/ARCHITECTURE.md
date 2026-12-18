@@ -10,13 +10,13 @@ Short on purpose: use it to find the file you need, then read the module docstri
 | `config.py`, `__init__.py` | Settings (env > `config.toml` > default), `__version__` |
 | `core/` | Task logic. `from agent_kanban import core as k` is the public surface |
 | `storage/` | Postgres pool, sessions and migrations, frozen `schema.sql`, GC, S3 bucket |
-| `auth/` | Principals and board ACL (`authz`), sessions, API tokens, OIDC login, the OAuth 2.1 server for MCP/CLI (`oauth`), the bearer brute-force damper, AES-GCM key ring for secrets at rest (`secretbox`) |
+| `auth/` | Principals and board ACL (`authz`), sessions, API tokens, OIDC login, the OAuth 2.1 server for MCP/CLI (`oauth`), the bearer brute-force damper |
 | `server/` | Hosted HTTP server: handler and dispatch (`app`), runtime, `/api/rpc`, `/mcp`, static UI |
 | `client/` | Runs on the agent's machine: CLI, stdio MCP server, remote client, hooks, worktree binding, service, doctor |
-| `integrations/` | GitLab MR sync, merge poller, GitHub/GitLab webhooks, notifications, Jira (`jira` Atlassian OAuth + REST client, `jira_accounts` encrypted per-user tokens with locked refresh, `jira_sync` push job) |
+| `integrations/` | GitLab MR sync, merge poller, GitHub/GitLab webhooks, notifications |
 
-Everything a client runs is stdlib-only. psycopg, sentry-sdk and cryptography come from the `[server]` extra and
-are imported lazily (`storage/db.py`, `server/sentry_init.py`, `auth/secretbox.py`).
+Everything a client runs is stdlib-only. psycopg and sentry-sdk come from the `[server]` extra and
+are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 
 ## core/
 
@@ -35,8 +35,6 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`, `auth/secretbox.p
 | `boards.py` | Board resolution (arg > env > `.agent-kanban.toml` > git repo > `default`) and board admin |
 | `links.py`, `pathglobs.py`, `redact.py` | Task links, glob overlap heuristic, secret redaction |
 | `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
-| `jira.py` | Board ↔ Jira project mapping (`jira_board*`, `jira_projects`, `jira_statuses`), `jira_import`, `jira_retry` |
-| `jira_outbox.py` | Statements that queue a Jira push when an anchor task enters a mapped status; they ride `update()`'s round trips |
 
 **Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
 Submodules therefore call them as `_k.<name>(...)` (`from agent_kanban import core as _k`), never as imported
@@ -58,7 +56,6 @@ is 2 round trips, an update 2, a heartbeat 1, a `get_task` 1. Build statements f
 | `routes/stream.py` | Mixin: `/api/stream` SSE and the stream caps |
 | `routes/auth.py`, `routes/tokens.py` | `/auth/*` login flow and invites; `/api/tokens`, `/api/oauth/grants` (connected apps) |
 | `routes/oauth.py` | OAuth 2.1 for MCP clients and `agent-kanban login`: `/.well-known/*`, `/oauth/{register,authorize,consent,token,revoke}` (logic in `auth/oauth.py`) |
-| `routes/jira.py` | Jira (404 while off): `/api/jira/{connect,account,projects}`, `/auth/jira/callback`, `/api/boards/<b>/jira[/statuses,/import]`, `/api/tasks/<id>/jira/push` |
 | `net.py` | Public URL, trusted proxies, client IP, Host/Origin allowlist |
 | `caching.py` | gzip negotiation, ETag from one whole-DB change token |
 | `rpc.py` | `POST /api/rpc`: allowlisted core calls for remote clients |
@@ -89,7 +86,6 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 5. `app-drawer.js`
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
-8. `jira.js` (user-menu Jira connection, board Jira modal; adds nothing while the server has Jira off)
 
 They share one global scope. Top-level code may only call what an earlier file defines. Text reaches the DOM
 through `textContent` (`el()`), never `innerHTML`. `/static/` serves only flat names (`[a-z0-9_-]+.(js|css|svg)`).

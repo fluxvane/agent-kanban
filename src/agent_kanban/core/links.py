@@ -1,4 +1,4 @@
-"""Structured links on tasks: GitHub PRs, GitLab MRs, Jira issues, plain refs, other URLs.
+"""Structured links on tasks: GitHub PRs, GitLab MRs, plain refs, other URLs.
 
 `links` column holds a JSON array of {kind, ref, label, url}; it is the single
 source (the legacy `mrs` CSV column is gone). `mrs` in task payloads is derived
@@ -13,9 +13,6 @@ _GH_PR = re.compile(r"^https://github\.com/[^/]+/([^/]+)/pull/(\d+)")
 _GL_MR = re.compile(r"^https://[^/]+/(?:[^/]+/)*([^/]+)/-/merge_requests/(\d+)")
 _REPO_MR = re.compile(r"^[\w.-]+(?:/[\w.-]+)*![0-9]+$")
 _REPO_PR = re.compile(r"^[\w.-]+#[0-9]+$")
-_JIRA = re.compile(
-    r"^https://[a-z0-9][a-z0-9-]{0,62}\.atlassian\.net/browse/([A-Z][A-Z0-9_]{1,9}-[0-9]{1,9})(?:[?#].*)?$"
-)
 
 
 def parse(ref: str) -> dict:
@@ -27,9 +24,6 @@ def parse(ref: str) -> dict:
     m = _GL_MR.match(ref)
     if m:
         return {"kind": "mr", "ref": ref, "label": f"{m.group(1)}!{m.group(2)}", "url": ref}
-    m = _JIRA.fullmatch(ref)
-    if m:
-        return {"kind": "jira", "ref": ref, "label": m.group(1), "url": ref}
     if _REPO_MR.match(ref):
         return {"kind": "mr", "ref": ref, "label": ref, "url": None}
     if _REPO_PR.match(ref):

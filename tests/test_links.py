@@ -50,11 +50,6 @@ class TestParse(unittest.TestCase):
         out = links.parse("JIRA-123")
         self.assertEqual(out, {"kind": "ref", "ref": "JIRA-123", "label": "JIRA-123", "url": None})
 
-    def test_jira_issue_url(self):
-        url = "https://acme.atlassian.net/browse/PROJ-123"
-        self.assertEqual(links.parse(url), {"kind": "jira", "ref": url, "label": "PROJ-123", "url": url})
-        self.assertEqual(links.parse(url + "?focusedCommentId=1")["label"], "PROJ-123")
-
     def test_file_paths_are_file_links(self):
         for ref in (
             "knowledge/50-Reports/2026-12-15-brief.md",
@@ -79,12 +74,11 @@ class TestParse(unittest.TestCase):
         self.assertEqual(links.parse("!690")["kind"], "ref")  # a bare bang ref has no slash
         self.assertEqual(links.parse("README.md")["kind"], "ref")  # no slash: still a plain ref
 
-    def test_browse_urls_that_are_not_atlassian_jira_stay_plain_links(self):
+    def test_atlassian_browse_urls_are_plain_links(self):
+        # the Jira integration is gone: atlassian.net/browse/... is just another URL
         for url in (
-            "https://acme.example.com/browse/PROJ-123",
-            "https://acme.atlassian.net.evil.example/browse/PROJ-123",
-            "http://acme.atlassian.net/browse/PROJ-123",
-            "https://acme.atlassian.net/browse/proj-123",
+            "https://acme.atlassian.net/browse/PROJ-123",
+            "https://acme.atlassian.net/browse/PROJ-123?focusedCommentId=1",
         ):
             with self.subTest(url=url):
                 self.assertEqual(links.parse(url)["kind"], "link")

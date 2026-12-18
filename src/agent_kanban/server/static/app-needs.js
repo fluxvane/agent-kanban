@@ -1,5 +1,5 @@
 "use strict";
-/* The inbox view (needs me): owner decisions, blocked tasks, stale holders, stuck Jira pushes. */
+/* The inbox view (needs me): owner decisions, blocked tasks, stale holders. */
 
 // ---------------------------------------------------------------- inbox (needs me)
 async function act(btn, fn, okMsg) {
@@ -39,19 +39,6 @@ function inboxRow(t, metaBits, quote, actions) {
 }
 const dotSep = () => el("span", { text: "·" });
 
-// Why a linked task's Jira push is stuck (`jira.last_error_code`); unknown codes show as they are.
-const JIRA_WHY = {
-  no_transition: "Jira has no transition to the mapped status",
-  site_mismatch: "the closer is connected to a different Jira site",
-  invalid_grant: "the Jira connection expired",
-  rate_limited: "Jira rate limit",
-  unreachable: "Jira was unreachable",
-};
-function jiraWhy(j) {
-  if (j.state === "waiting_user") return "waiting for the closer to connect Jira";
-  return "failed: " + (JIRA_WHY[j.last_error_code] || j.last_error_code || "unknown error");
-}
-
 let needsPainted = null; // {src, board, ids}: the rows of the last paint, to spot the ones a live update adds
 function renderNeeds() {
   const v = $("#view-needs");
@@ -76,7 +63,6 @@ function renderNeeds() {
     ["blocked", "Blocked", "Agents are stuck and need someone to unblock them.", needs.blocked, "var(--danger)"],
     ["reaped", "Stale leases", "Leases that expired in the last 24h; the task stays with its assignee until someone force-claims it.", needs.reaped, "var(--warn)"],
     ["stale", "Held by stale agents", "These agents stopped heart-beating while holding work.", staleRows, "var(--warn)"],
-    ["jira", "Jira", "Linked tasks whose Jira update did not go through. Reconnect Jira or fix the board mapping, then retry.", needs.jira_pending || [], "var(--warn)"],
   ];
 
   const page = el(
@@ -133,12 +119,6 @@ function renderNeeds() {
             act(b, () => move(t.id, "todo"), `#${t.id} released`);
         }),
       ]),
-    jira: (t) => {
-      const j = t.jira || {};
-      return inboxRow(t, [dotSep(), el("span", { text: t.board }), j.issue_key ? dotSep() : null, j.issue_key ? el("span", { class: "mono", text: j.issue_key }) : null, dotSep(), el("span", { text: jiraWhy(j) })], "", [
-        actionBtn("Retry", "", "rotate", (b) => act(b, () => post(`/api/tasks/${t.id}/jira/push`, {}), `#${t.id} queued for Jira again`)),
-      ]);
-    },
   };
   for (const [key, title, hint, rows] of groups) {
     if (!rows.length) continue;
