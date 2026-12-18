@@ -11,8 +11,8 @@ behavior is described in `docs/OPERATIONS.md`.
 Breaking one of these is a stop-and-ask, not a judgment call.
 
 1. **Stdlib only on the client.** The CLI, the MCP stdio proxy, hooks and the plugin run on Python >= 3.11 with
-   no third-party imports. The hosted server has the `[server]` extra (`psycopg[binary,pool]`, `sentry-sdk`,
-   `cryptography`), always imported lazily. Adding any other dependency needs a maintainer's approval. The only
+   no third-party imports. The hosted server has the `[server]` extra (`psycopg[binary,pool]`, `sentry-sdk`),
+   always imported lazily. Adding any other dependency needs a maintainer's approval. The only
    dev tool is `ruff`. Tests use `unittest`, not pytest.
 2. **Backward compatibility is part of the API.**
    - Do not rename or remove the 8 `kanban_*` MCP tools or add `required` fields to them. New tools and new

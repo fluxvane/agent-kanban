@@ -1,7 +1,7 @@
-"""Regression tests for the core fixes: a reopen -> re-done cycle must not lose the `done` push to
-Jira, the archive must be cut with the key the merge sorts by, './' paths must overlap their plain
-spelling, needs_me must not count a task twice, resolve() must not serve a stale board name, a
-renamed board must not break the replay of a stored op, and the metrics cache must not grow forever.
+"""Regression tests for the core fixes: the archive must be cut with the key the merge sorts by,
+'./' paths must overlap their plain spelling, needs_me must not count a task twice, resolve() must
+not serve a stale board name, a renamed board must not break the replay of a stored op, and the
+metrics cache must not grow forever.
 
 Each test fails on the code as it was and passes on the fixed code.
 """
@@ -20,50 +20,6 @@ from agent_kanban.core import boards, history, metrics
 from agent_kanban.core import pathglobs as pg
 from tests.authz_helpers import AuthzCase
 from tests.helpers import TempDBTestCase
-
-
-class TestJiraReopenRedone(AuthzCase):
-    """A task that is reopened and set back to `done` before the push job runs: the queued
-    `reopened` push is stale and must be replaced by the `done` one."""
-
-    def anchor(self, board="alpha", last_pushed=None):
-        self.sql(
-            "INSERT INTO board_jira(board, cloud_id, project_key, status_map, updated_at) VALUES(%s,%s,%s,%s,%s) "
-            "ON CONFLICT (board) DO UPDATE SET status_map=EXCLUDED.status_map",
-            (board, "c" * 8, "PROJ", json.dumps({"done": {"id": "31", "name": "Done"}}), time.time()),
-        )
-        tid = self.fresh_task(board=board)
-        self.sql(
-            "INSERT INTO jira_sync(task_id, issue_key, last_pushed, updated_at) VALUES(%s,%s,%s,%s)",
-            (tid, "PROJ-1", last_pushed, time.time()),
-        )
-        return tid
-
-    def sync(self, tid):
-        rows = self.sql("SELECT * FROM jira_sync WHERE task_id=%s", (tid,))
-        return rows[0] if rows else None
-
-    def move(self, tid, status, who="owner"):
-        with authz.use(self.principals[who]):
-            k.update(tid, "OWNER", status=status)
-
-    def test_reopen_then_redone_queues_the_done_push(self):
-        tid = self.anchor(last_pushed="done")
-        self.move(tid, "done")  # done, and Jira already has that status
-        self.move(tid, "in_progress")  # reopened: a `reopened` comment is queued
-        row = self.sync(tid)
-        self.assertEqual((row["state"], row["pending"]), ("queued", "reopened"))
-        self.move(tid, "done")  # back to done, before the push job ran
-        row = self.sync(tid)
-        self.assertEqual((row["state"], row["pending"]), ("queued", "done"))
-
-    def test_a_queued_push_is_not_queued_twice(self):
-        tid = self.anchor()
-        self.move(tid, "done")
-        self.assertEqual(self.sync(tid)["pending"], "done")
-        self.move(tid, "in_progress")
-        self.move(tid, "done")
-        self.assertEqual(self.sync(tid)["pending"], "done")
 
 
 class TestHistoryArchiveOrder(TempDBTestCase):
@@ -136,17 +92,18 @@ class TestClaimOverlapDotPrefix(TempDBTestCase):
 class TestNeedsMeTotal(TempDBTestCase):
     """The inbox total counts the tasks, not the groups they appear in."""
 
-    def test_a_blocked_anchor_counts_once(self):
-        t = k.add_task("blocked anchor", board="b1")
-        k.update(t["id"], "OWNER", status="blocked")
+    def test_a_reaped_task_held_by_a_stale_agent_counts_once(self):
+        t = k.add_task("reaped and stale", board="b1")
+        k.claim("W_STALE", task_id=t["id"])
         with k._session(write=True) as c:
             c.execute(
-                "INSERT INTO jira_sync(task_id, issue_key, state, last_pushed, updated_at) VALUES(%s,%s,%s,%s,%s)",
-                (t["id"], "PROJ-1", "failed", "done", time.time()),
+                "UPDATE tasks SET reaped_at=%s, lease_expires_at=%s WHERE id=%s",
+                (time.time(), time.time() - 10, t["id"]),
             )
+            c.execute("UPDATE presence SET last_seen=%s WHERE name='W_STALE'", (time.time() - 2000,))
         out = k.needs_me("b1")
-        self.assertEqual([x["id"] for x in out["blocked"]], [t["id"]])
-        self.assertEqual([x["id"] for x in out["jira_pending"]], [t["id"]])
+        self.assertEqual([x["id"] for x in out["reaped"]], [t["id"]])
+        self.assertEqual([x["id"] for h in out["stale_holders"] for x in h["tasks"]], [t["id"]])
         self.assertEqual(out["total"], 1)
 
 

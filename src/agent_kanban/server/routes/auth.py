@@ -99,7 +99,7 @@ def _redirect(h, location, headers=()):
 
 def _fail(h, kind, headers=(), messages=None, title="Sign-in failed"):
     """The one failure answer of the OAuth client routes: a fixed message, as JSON for API clients, else a tiny
-    page. `messages`/`title` let another flow (Jira connect) use its own fixed wording."""
+    page. `messages`/`title` let another flow use its own fixed wording."""
     code, msg = (messages or _MESSAGES)[kind]
     if "application/json" in (h.headers.get("Accept") or "") and "text/html" not in (h.headers.get("Accept") or ""):
         return _json(h, code, {"error": msg}, headers)
@@ -167,7 +167,7 @@ def purge_flows():
 def _start_flow(provider, next_path, purpose="login", user_id=None):
     """Create a flow. Returns (state, nonce, verifier, browser_secret), or None when the table is full.
     `purpose` keeps flows apart: a callback only consumes flows of its own purpose. `user_id` binds a flow
-    to the signed-in user who started it (Jira connect)."""
+    to the signed-in user who started it."""
     state, nonce, verifier, binder = (oidc.new_secret() for _ in range(4))
     now = _db._now()
     with _db.session("write") as c:

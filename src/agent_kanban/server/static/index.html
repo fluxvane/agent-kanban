@@ -37,8 +37,6 @@
           <div class="user-id" id="user-id"></div>
           <!-- hook for the API-tokens page: add its link/button inside this element -->
           <div class="user-hook" id="menu-tokens-hook" data-hook="tokens"></div>
-          <!-- hook for the personal Jira connection: filled by jira.js only when the server has Jira on -->
-          <div class="user-hook" id="menu-jira-hook" data-hook="jira"></div>
           <button class="user-item" id="signout-btn" type="button">Sign out</button>
         </div>
       </div>
@@ -56,7 +54,6 @@
       </label>
       <button class="icon-btn" id="board-info-btn" type="button" aria-label="Board details" title="Board details" data-icon="info" hidden></button>
       <button class="icon-btn" id="members-btn" type="button" aria-label="Board members" title="Board members" hidden></button>
-      <button class="icon-btn" id="jira-btn" type="button" aria-label="Jira link for this board" title="Jira link for this board" hidden></button>
       <div class="topbar-spacer"></div>
       <div class="search">
         <span class="search-icon" data-icon="search" aria-hidden="true"></span>
@@ -115,6 +112,5 @@
 <script src="/static/app-boards.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/tokens.js"></script>
-<script src="/static/jira.js"></script>
 </body>
 </html>

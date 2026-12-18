@@ -61,7 +61,7 @@ def board_view(board="*", include_closed=True, lane=None, assignee=None, q=None,
 
 
 def needs_me(board="*"):
-    """Owner inbox: owner-lane decisions, blocked tasks, recent reaps, stale holders, stuck Jira pushes."""
+    """Owner inbox: owner-lane decisions, blocked tasks, recent reaps, stale holders."""
     b = boards.resolve(board)[0]
     # Presence is per (board, name): an agent that went quiet on board A while
     # heart-beating on board B only strands the tasks it holds on A.
@@ -74,10 +74,6 @@ def needs_me(board="*"):
         w, a = w0 + s, [*a0, *sa]
         if b != "*":
             w, a = w + " AND board=%s", [*a, b]
-        # The jira_sync query aliases tasks as t: same param list, t-qualified predicates.
-        wJ = authz.read_filter("t.board")[0] + authz.task_scope(alias="t")[0]
-        if b != "*":
-            wJ += " AND t.board=%s"
         # Round trip 1: every group of tasks. Round trip 2: hydration for all of them + blocked notes.
         curs = c.batch(
             (
@@ -93,15 +89,6 @@ def needs_me(board="*"):
                 f"AND status IN ('claimed','in_progress','waiting_ci') AND assignee != ''{w} ORDER BY reaped_at DESC",
                 [now - 86400] + a,
             ),
-            # Anchors whose Jira push is stuck. The sync columns ride along under
-            # _jira_* aliases, so this stays inside round trip 1. Scope/board predicates are
-            # t-qualified (jira_sync has neither column).
-            (
-                "SELECT t.*, j.state AS _jira_state, j.last_error_code AS _jira_code, j.issue_key AS _jira_key "
-                "FROM tasks t JOIN jira_sync j ON j.task_id = t.id "
-                f"WHERE j.state IN ('waiting_user','failed'){wJ} ORDER BY t.priority, t.id",
-                [*a0, *sa] + ([b] if b != "*" else []),
-            ),
             *(
                 (
                     "SELECT * FROM tasks WHERE assignee=%s AND status = ANY(%s::text[]) AND board=%s"
@@ -113,7 +100,7 @@ def needs_me(board="*"):
             ),
         )
         groups = [[dict(r) for r in cur] for cur in curs]
-        owner_todo, blocked_rows, reaped_rows, jira_pending, *held_groups = groups
+        owner_todo, blocked_rows, reaped_rows, *held_groups = groups
         ids = sorted({d["id"] for g in groups for d in g})
         if ids:
             blocked_ids = [d["id"] for d in blocked_rows]
@@ -135,12 +122,6 @@ def needs_me(board="*"):
         for g in groups:
             for d in g:
                 hyd.apply(d, deps=False)
-        for t in jira_pending:
-            t["jira"] = {
-                "state": t.pop("_jira_state"),
-                "last_error_code": t.pop("_jira_code"),
-                "issue_key": t.pop("_jira_key"),
-            }
         blocked = []
         for t in blocked_rows:
             t["stale"] = False
@@ -156,13 +137,12 @@ def needs_me(board="*"):
             for (bname, name), held in zip(holders, held_groups)
             if held
         ]
-    # The groups overlap - a blocked task can also be an anchor whose Jira push is stuck, a reaped
-    # one can still be held by a stale agent - so the total counts the distinct tasks, not the
-    # sum of the group sizes.
+    # The groups overlap - a blocked task can also be reaped or still held by a
+    # stale agent - so the total counts the distinct tasks, not the sum of the
+    # group sizes.
     seen = {t["id"] for t in owner_todo}
     seen.update(t["id"] for t in blocked)
     seen.update(t["id"] for t in reaped)
-    seen.update(t["id"] for t in jira_pending)
     for h in stale_holders:
         seen.update(t["id"] for t in h["tasks"])
     return {
@@ -171,7 +151,6 @@ def needs_me(board="*"):
         "blocked": blocked,
         "reaped": reaped,
         "stale_holders": stale_holders,
-        "jira_pending": jira_pending,
         "total": len(seen),
         "now": now,
     }

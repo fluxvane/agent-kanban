@@ -1,6 +1,5 @@
-"""doctor checks D01-D09 with injected fakes."""
+"""doctor checks D01-D08 with injected fakes."""
 
-import base64
 import io
 import json
 import os
@@ -13,8 +12,6 @@ from agent_kanban import core as k
 from agent_kanban.client import doctor
 from agent_kanban.storage import db as _db
 from tests.helpers import TempDBTestCase, create_schema, drop_schema
-
-D09_K1 = base64.urlsafe_b64encode(bytes([1]) * 32).decode().rstrip("=")
 
 
 class FakeRunner:
@@ -288,48 +285,8 @@ class TestDoctor(TempDBTestCase):
             )
         out = json.loads(buf.getvalue())
         self.assertIsInstance(out, list)
-        self.assertEqual({r["id"] for r in out}, {"D01", "D02", "D03", "D04", "D05", "D06", "D08", "D09"})
+        self.assertEqual({r["id"] for r in out}, {"D01", "D02", "D03", "D04", "D05", "D06", "D08"})
         self.assertEqual(rc, 0)
-
-
-class TestDoctorCrypto(unittest.TestCase):
-    """D09: AES-GCM key ring check — never prints key material."""
-
-    def setUp(self):
-        self._old = os.environ.get("KANBAN_ENCRYPTION_KEYS")
-        os.environ.pop("KANBAN_ENCRYPTION_KEYS", None)
-
-    def tearDown(self):
-        if self._old is None:
-            os.environ.pop("KANBAN_ENCRYPTION_KEYS", None)
-        else:
-            os.environ["KANBAN_ENCRYPTION_KEYS"] = self._old
-
-    def test_d09_unset_warns_jira_off(self):
-        r = doctor.check_crypto()
-        self.assertEqual(r["id"], "D09")
-        self.assertEqual(r["status"], "warn")
-        self.assertIn("KANBAN_ENCRYPTION_KEYS", r["message"])
-
-    def test_d09_malformed_is_error_without_key_material(self):
-        os.environ["KANBAN_ENCRYPTION_KEYS"] = f"k1:{D09_K1},K2:{D09_K1}"
-        r = doctor.check_crypto()
-        self.assertEqual(r["status"], "error")
-        self.assertNotIn(D09_K1, r["message"])
-
-    def test_d09_valid_ring_ok(self):
-        os.environ["KANBAN_ENCRYPTION_KEYS"] = f"k1:{D09_K1}"
-        r = doctor.check_crypto()
-        try:
-            from agent_kanban.auth import secretbox
-
-            secretbox._aesgcm()
-        except secretbox.SecretboxError:
-            self.assertEqual(r["status"], "error")
-            self.assertIn("cryptography", r["message"])
-        else:
-            self.assertEqual(r["status"], "ok", r["message"])
-            self.assertNotIn(D09_K1, r["message"])
 
 
 if __name__ == "__main__":

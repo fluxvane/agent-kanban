@@ -199,9 +199,10 @@ ALTER TABLE api_tokens ADD COLUMN grant_id BIGINT REFERENCES oauth_grants(id) ON
 CREATE INDEX idx_api_tokens_grant ON api_tokens(grant_id);
 """
 
-# Jira sync: per-user Atlassian OAuth accounts (tokens stored only as AES-GCM ciphertext, never plain),
-# the board <-> Jira project mapping, and the per-task sync outbox. JSON stays TEXT (see schema.sql).
-# auth_flows is shared with the login flow: `purpose` tells login from a Jira connect, `user_id` is who connects.
+# v15: per-user Atlassian OAuth accounts, the board <-> Jira project mapping and the per-task sync
+# outbox. The integration is gone (v24 drops the tables); the entry stays because migration order is
+# immutable history - and because its auth_flows columns (purpose, user_id) are shared with the login
+# flow. JSON stays TEXT (see schema.sql).
 _V15_JIRA = """
 CREATE TABLE jira_accounts (
   user_id          BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -315,6 +316,15 @@ _V23_PIPELINE_DETAIL = """
 ALTER TABLE mr_state ADD COLUMN pipeline_detail TEXT NOT NULL DEFAULT '';
 """
 
+# v24 (2026-12-18): the Jira integration is removed. v15 stays in the list - migration order is
+# immutable history and the auth_flows columns it added (purpose, user_id) are shared with the login
+# flow - but its three tables go, with whatever sealed tokens and sync state they still hold.
+_V24_DROP_JIRA = """
+DROP TABLE IF EXISTS jira_sync;
+DROP TABLE IF EXISTS board_jira;
+DROP TABLE IF EXISTS jira_accounts;
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -330,6 +340,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (21, _V21_TASK_WORKTREE),
     (22, _V22_BLOCKER_KIND),
     (23, _V23_PIPELINE_DETAIL),
+    (24, _V24_DROP_JIRA),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

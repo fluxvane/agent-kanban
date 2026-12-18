@@ -144,7 +144,7 @@ class TestNeedsMeShape(TempDBTestCase):
         with WebServer() as web:
             status, _, body = web.request("GET", "/api/needs-me?board=*")
         self.assertEqual(status, 200)
-        for key in ("owner_todo", "blocked", "reaped", "stale_holders", "jira_pending", "total"):
+        for key in ("owner_todo", "blocked", "reaped", "stale_holders", "total"):
             self.assertIn(key, body)
 
 

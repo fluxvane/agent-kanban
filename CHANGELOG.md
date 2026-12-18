@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+- **The Jira integration is gone**: the per-user Atlassian OAuth connection, the board ↔ project mapping,
+  issue import and the status-push job, the `agent-kanban jira` CLI commands, the web UI controls and the
+  Inbox "Jira" group. Migration v24 drops `jira_accounts` (including the sealed tokens), `board_jira` and
+  `jira_sync`. The `cryptography` dependency, the `secretbox` key ring, doctor D09 and
+  `KANBAN_ENCRYPTION_KEYS` / `KANBAN_JIRA_CLIENT_ID` / `KANBAN_JIRA_CLIENT_SECRET` go with it. The integration
+  never ran against a live Atlassian app. The passive `jira` link kind for `*.atlassian.net/browse/…` URLs is
+  gone too: they parse as plain links, and links already stored with `kind: "jira"` render with the generic
+  link icon.
+
 ## [0.6.0] - 2026-12-15
 
 ### Fixed

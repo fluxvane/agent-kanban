@@ -956,23 +956,6 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   .progress::before { animation: none !important; width: 100%; opacity: .6; }
   .btn[aria-busy="true"]::before, .icon-btn[aria-busy="true"]::before { animation: spin 1.6s linear infinite !important; }
 }
-/* Jira: board link modal, import form, user-menu notes. Reuses .opt, .toggle, .d-alert. */
-.modal.jira { width: min(620px, 100%); }
-.jira .d-alert { margin-bottom: 0; align-items: center; }
-.jira .d-alert > div { flex: 1; }
-.jira-sec { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
-.jira-sec + .jira-sec { padding-top: 10px; border-top: 1px solid var(--border); }
-.jira-sec h3 { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
-.jira-sec p { margin: 0; font-size: 12.5px; }
-.jira-map { display: flex; flex-direction: column; gap: 6px; }
-.jira-map .opt { justify-content: space-between; }
-.jira-map .opt select { min-width: 220px; max-width: 60%; }
-.jira-from { white-space: nowrap; }
-.jira-import { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.jira-import .opt input { width: 130px; text-transform: uppercase; }
-.user-note { padding: 6px 10px; font-size: 12px; overflow-wrap: anywhere; }
-.user-note.jira-warn { color: var(--warn); }
-
 /* ---------------------------------------------------------------- live motion: cues for realtime changes */
 @keyframes card-enter { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
 @keyframes card-flash {
