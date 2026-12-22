@@ -377,6 +377,20 @@ CREATE TABLE connect_grants (
 );
 """
 
+# v27: the workflows and checks of a GitHub commit; together they are the pipeline status of its PR (core/repos.py).
+_V27_REPO_CHECKS = """
+CREATE TABLE repo_checks (
+  repo_id    BIGINT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  head_sha   TEXT NOT NULL,
+  name       TEXT NOT NULL,              -- workflow:<id>:<event> | app:<id>
+  run_id     BIGINT NOT NULL,
+  status     TEXT NOT NULL,              -- failed | running | pending | canceled | success
+  status_at  DOUBLE PRECISION NOT NULL,  -- provider time of that status
+  updated_at DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (repo_id, head_sha, name)
+);
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -395,6 +409,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (24, _V24_DROP_JIRA),
     (25, _V25_REPOS),
     (26, _V26_REPO_HOOKS),
+    (27, _V27_REPO_CHECKS),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

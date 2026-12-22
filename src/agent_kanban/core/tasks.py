@@ -151,9 +151,10 @@ def add_task(
 
 def _apply_mr_state(links, state_map):
     """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status, pipeline_detail}}
-    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
+    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet). A `pr` link gets the fields only
+    when its state is known (a GitHub repository linked to the board)."""
     for link in links:
-        if link.get("kind") == "mr":
+        if link.get("kind") == "mr" or (link.get("kind") == "pr" and link["ref"] in (state_map or {})):
             found = (state_map or {}).get(link["ref"], {})
             link["state"] = found.get("state", "")
             link["pipeline_status"] = found.get("pipeline_status", "")

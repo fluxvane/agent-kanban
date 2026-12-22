@@ -2,15 +2,17 @@
 
     GET    /api/boards/<b>/repos                 {repos, providers}: linked repositories, and what can be connected
     POST   /api/boards/<b>/connect               {provider} -> {url}: start OAuth; the page navigates to `url`
-    GET    /auth/connect/callback                GitLab sends the browser back here
-    GET    /api/boards/<b>/connect/projects?q=   projects the connected user can add
-    POST   /api/boards/<b>/repos                 {project_id}: create the webhook, link, import recent MR states
+    GET    /auth/connect/callback                the provider sends the browser back here
+    GET    /api/boards/<b>/connect/projects?provider=&q=   projects the connected user can add
+    POST   /api/boards/<b>/repos                 {provider, project_id}: link, import recent MR/PR states; on GitLab
+                                                 also create the webhook (a GitHub App has its own)
     PUT    /api/boards/<b>/repos/<id>            {auto_close}
     DELETE /api/boards/<b>/repos/<id>            unlink (and delete the webhook, when still connected)
-    DELETE /api/boards/<b>/connect               done: revoke the GitLab token
+    DELETE /api/boards/<b>/connect               done: revoke the user's token
 
-Everything that changes something needs a board admin. The project is always read back from GitLab with the user's
-own token; nothing the browser says about it is trusted. See integrations/connect.py for how the token is kept.
+Everything that changes something needs a board admin. The project is always read back from the provider with the
+user's own token; nothing the browser says about it is trusted. See integrations/connect.py (GitLab, and how the
+token is kept) and integrations/github_app.py.
 """
 
 import logging
@@ -20,19 +22,20 @@ from urllib.parse import quote, unquote
 
 from agent_kanban.auth import authz, oidc, sessions
 from agent_kanban.core import boards, repos
-from agent_kanban.integrations import connect
+from agent_kanban.integrations import connect, github_app
 from agent_kanban.server.routes import auth as auth_routes
 
 log = logging.getLogger("agent_kanban.connect")
 
 CALLBACK = "/auth/connect/callback"
 PURPOSE = "connect"
+_APIS = {"gitlab": connect, "github": github_app}
 _ROUTE = re.compile(r"^/api/boards/([^/]+)/(repos|connect|connect/projects|repos/(\d{1,18}))$")
 _MESSAGES = {
     "invalid": (400, "This connection link is invalid or has expired. Please start again from the board page."),
-    "denied": (400, "The connection was cancelled or refused by GitLab."),
-    "idp": (502, "GitLab could not complete the connection. Please try again later."),
-    "config": (503, "GitLab is not available on this server."),
+    "denied": (400, "The connection was cancelled or refused."),
+    "idp": (502, "The connection could not be completed. Please try again later."),
+    "config": (503, "Connecting is not available on this server."),
 }
 
 
@@ -56,8 +59,17 @@ def _user_id():
     return authz.effective().user_id
 
 
-def _token(h):
-    return connect.load_grant(_sent_cookie(h), _user_id())
+def _token(h, provider):
+    return connect.load_grant(_sent_cookie(h), _user_id(), provider)
+
+
+def _configured(name):
+    """(api module, oidc.Provider) of a provider named by the browser."""
+    api = _APIS.get(name) if isinstance(name, str) else None
+    prov = api.provider() if api else None
+    if prov is None:
+        raise ValueError("that provider is not configured on this server")
+    return api, prov
 
 
 # ---- GET ---------------------------------------------------------------------------------------
@@ -73,22 +85,29 @@ def handle_get(h, path, q):
         return False
     board, what = unquote(m.group(1)), m.group(2)
     if what == "repos":
-        prov = connect.provider()
+        providers = [p for p in (api.provider() for api in _APIS.values()) if p]
         rows = repos.list_repos(board)
         for r in rows:
             r["hooks_url"] = r["url"] + "/-/hooks" if r["provider"] == "gitlab" else None
-        auth_routes._json(
-            h, 200, {"repos": rows, "providers": [{"name": prov.name, "label": prov.label}] if prov else []}
-        )
+        auth_routes._json(h, 200, {"repos": rows, "providers": [{"name": p.name, "label": p.label} for p in providers]})
         return True
     if what == "connect/projects":
         boards.require_existing(board, "admin")
+        api, prov = _configured((q.get("provider") or ["gitlab"])[0])
         query = (q.get("q") or [""])[0].strip()[:200]
-        linked = {(r["host"], r["path"].lower()) for r in repos.list_repos(board)}
-        out = connect.list_projects(_token(h), query)
-        for p in out:
-            p["linked"] = tuple(x.lower() for x in repos.parse_repo(p["url"], "gitlab")[1:]) in linked
-        auth_routes._json(h, 200, {"projects": out})
+        # A GitHub repository without the App's events (linked by an operator, or the App was removed) can be added.
+        linked = {
+            (r["host"], r["path"].lower())
+            for r in repos.list_repos(board)
+            if r["provider"] == prov.name and (r["webhook"] or prov.name == "gitlab")
+        }
+        projects = api.list_projects(_token(h, prov.name), query)
+        for p in projects:
+            p["linked"] = tuple(x.lower() for x in repos.parse_repo(p["url"], prov.name)[1:]) in linked
+        out = {"projects": projects}
+        if api is github_app:
+            out["install_url"] = github_app.install_url()
+        auth_routes._json(h, 200, out)
         return True
     return False
 
@@ -98,7 +117,8 @@ def _callback(h, q):
     if taken is None:
         return
     flow, clear = taken
-    prov = connect.provider()
+    api = _APIS.get(flow["provider"])
+    prov = api.provider() if api else None
     code = (q.get("code") or [""])[0]
     if prov is None:
         return _fail(h, "config", clear)
@@ -106,7 +126,7 @@ def _callback(h, q):
         return _fail(h, "denied", clear)
     try:
         token = oidc.exchange_code(prov, code, flow["code_verifier"], oidc.redirect_uri(CALLBACK))
-        cookie = connect.save_grant(flow["user_id"], token)
+        cookie = connect.save_grant(flow["user_id"], token, prov.name)
     except oidc.LoginError as e:
         log.warning("connect failed reason=%s", e.code)
         return _fail(h, "idp", clear)
@@ -133,10 +153,15 @@ def dispatch_write(h, method, path, body):
     if what == "connect" and method == "POST":
         _start(h, board, body)
     elif what == "connect" and method == "DELETE":
-        connect.end_grant(_sent_cookie(h), _user_id())
+        grant = connect.take_grant(_sent_cookie(h), _user_id())
+        if grant:
+            try:
+                _APIS[grant[0]].revoke(grant[1])
+            except connect.ConnectError:
+                pass  # best effort: it expires on its own
         auth_routes._json(h, 200, {"ok": True}, [_grant_cookie("", 0)])
     elif what == "repos" and method == "POST":
-        auth_routes._json(h, 200, _add(h, board, body.get("project_id")))
+        auth_routes._json(h, 200, _add(h, board, body.get("provider", "gitlab"), body.get("project_id")))
     elif repo_id and method == "PUT":
         repos.set_auto_close(board, int(repo_id), body.get("auto_close"))
         auth_routes._json(h, 200, {"ok": True})
@@ -150,9 +175,7 @@ def dispatch_write(h, method, path, body):
 def _start(h, board, body):
     if authz.effective().kind == "token":
         raise authz.PermissionDenied("connect from the web page, not with an API token")
-    prov = connect.provider()
-    if prov is None or body.get("provider") != prov.name:
-        raise ValueError("that provider is not configured on this server")
+    prov = _configured(body.get("provider"))[1]
     redirect = oidc.redirect_uri(CALLBACK)
     if not auth_routes.start_allowed(h):
         return
@@ -168,24 +191,28 @@ def _start(h, board, body):
     auth_routes._json(h, 200, {"url": url}, [("Set-Cookie", cookie)])
 
 
-def _add(h, board, project_id):
+def _add(h, board, provider, project_id):
     if isinstance(project_id, bool) or not isinstance(project_id, int):
         raise ValueError("project_id is required")
-    token = _token(h)
-    project = connect.get_project(token, project_id)
-    uid, secret = secrets.token_urlsafe(18), secrets.token_urlsafe(32)
-    ref = connect.create_hook(token, project["id"], oidc.redirect_uri("/hooks/gitlab/" + uid), secret)
-    hook = {"uid": uid, "token_hash": oidc.sha256_hex(secret), "ref": ref, "external_id": str(project["id"])}
-    with authz.use(authz.system()):  # the caller is a board admin and just proved to be a Maintainer
+    api, prov = _configured(provider)
+    token = _token(h, prov.name)
+    project = api.get_project(token, project_id)
+    hook = {"uid": None, "token_hash": "", "ref": "", "external_id": str(project["id"])}
+    if api is connect:
+        uid, secret = secrets.token_urlsafe(18), secrets.token_urlsafe(32)
+        ref = connect.create_hook(token, project["id"], oidc.redirect_uri("/hooks/gitlab/" + uid), secret)
+        hook.update(uid=uid, token_hash=oidc.sha256_hex(secret), ref=ref)
+    with authz.use(authz.system()):  # a board admin who just proved to be a Maintainer (GitLab) / to have write access
         try:
-            repo = repos.link_repo(board, project["url"], "gitlab", hook=hook)
+            repo = repos.link_repo(board, project["url"], prov.name, hook=hook)
         except BaseException:
-            _delete_hook(token, project["id"], ref)
+            if hook["ref"]:
+                _delete_hook(token, project["id"], hook["ref"])
             raise
         if repo["old_hook_ref"]:
             _delete_hook(token, project["id"], repo["old_hook_ref"])
         try:
-            imported = repos.import_mrs(board, project["url"], connect.recent_mrs(token, project["id"]))
+            imported = repos.import_mrs(board, project["url"], api.recent_mrs(token, project))
         except connect.ConnectError:
             imported = None  # the webhook works; only the history is missing
     log.info("repository linked board=%s repo=%s", board, repo["id"])
@@ -209,7 +236,7 @@ def _remove(h, board, repo_id):
     left = bool(forgotten and ref)
     if left:
         try:
-            left = not _delete_hook(_token(h), repo["external_id"], ref)
+            left = not _delete_hook(_token(h, "gitlab"), repo["external_id"], ref)
         except connect.NotConnected:
             pass
     return {"ok": True, "hook_left": left}

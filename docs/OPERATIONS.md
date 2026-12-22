@@ -257,6 +257,31 @@ One-time setup: register an OAuth application on GitLab (confidential, scope **`
 - Removing a repository later leaves its webhook on GitLab, because no token is kept. Its events are refused (401)
   and the page links to the project's webhook settings.
 
+#### GitHub
+
+GitHub uses a **GitHub App** (github.com only), registered once under Settings > Developer settings > GitHub Apps:
+
+- Callback URL `https://<public host>/auth/connect/callback`; leave "Request user authorization during installation"
+  off.
+- Webhook active, URL `https://<public host>/hooks/github`, with a secret.
+- Repository permissions, all read-only: Pull requests, Checks, Actions (and Metadata, which GitHub adds).
+- Events: Pull request, Workflow run, Check suite.
+- To use it outside the account that owns it, make the App public.
+
+Set `KANBAN_GITHUB_APP_SLUG` (the name in `github.com/apps/<slug>`), `KANBAN_GITHUB_CLIENT_ID`,
+`KANBAN_GITHUB_CLIENT_SECRET` and `KANBAN_WEBHOOK_GITHUB_SECRET`; "Add from GitHub" appears once all four are set. No
+private key is needed. The dialog links to GitHub, where the owner of a repository installs the App on it; it then
+lists the installed repositories the user can write to.
+
+- The App has one webhook for every repository, so nothing is created or left behind on GitHub per repository.
+- The CI status of a pull request is the worst of the workflows and check suites of its head commit. Runs started by
+  a schedule or by hand are left out, and so are legacy commit statuses.
+- An open or failing pull request does not block `done`: GitHub does not redeliver a failed event by itself, so a
+  missed one would leave the task stuck. Redeliver from the App's "Recent deliveries" page.
+- When the App is removed from a repository the board shows "No webhook"; install it and add the repository again.
+
+#### Short refs, and linking without connecting
+
 A short ref such as `be-app!12` names a project only by the end of its path, so neither `mr-sync` nor a webhook
 can resolve it. Without the GitLab application, an operator can link the repository where the database is reachable
 (no webhook is created; use `mr-sync` or the shared-secret webhook above):
@@ -413,6 +438,7 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_WEBHOOK_GITHUB_SECRET` | (none) (`[webhook] github_secret`)         | enables `POST /hooks/github`; empty = every request 401 |
 | `KANBAN_WEBHOOK_GITLAB_SECRET` | (none) (`[webhook] gitlab_secret`)         | enables `POST /hooks/gitlab`; empty = every request 401 |
 | `KANBAN_GITLAB_CLIENT_ID` / `KANBAN_GITLAB_CLIENT_SECRET` | (none) (`[gitlab] client_id`, `client_secret`) | GitLab OAuth application for "Add from GitLab" on the board page |
+| `KANBAN_GITHUB_APP_SLUG`, `KANBAN_GITHUB_CLIENT_ID`, `KANBAN_GITHUB_CLIENT_SECRET` | (none) (`[github] app_slug`, `client_id`, `client_secret`) | GitHub App for "Add from GitHub" on the board page; also needs `KANBAN_WEBHOOK_GITHUB_SECRET` |
 | `KANBAN_WEBHOOK_CLOSE_FROM` | `review,waiting_ci` (`[webhook] close_from`)  | statuses a merged event may close tasks from |
 | `KANBAN_REAP_INTERVAL_SECS` | `30`                                          | web reaper loop interval                     |
 | `KANBAN_LEASE_SECS`         | `1200`                                        | default claim lease                          |

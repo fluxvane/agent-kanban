@@ -352,8 +352,8 @@ async function renderDrawer(id, quiet) {
         { class: "link-item" },
         el("span", { class: "k", title: l.kind }, icon(linkIcon(l.kind), "sm")),
         l.url ? el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label, title: l.url }) : el("span", { class: "t", text: l.label }),
-        l.kind === "mr" && l.state ? el("span", { class: "tag mr-state mr-state-" + l.state, text: l.state }) : null,
-        l.kind === "mr" && l.pipeline_status ? el("span", { class: "tag mr-pipeline mr-pipeline-" + l.pipeline_status, text: l.pipeline_status }) : null
+        l.state ? el("span", { class: "tag mr-state mr-state-" + l.state, text: l.state }) : null,
+        l.pipeline_status ? el("span", { class: "tag mr-pipeline mr-pipeline-" + l.pipeline_status, text: l.pipeline_status }) : null
       )
     )
   );

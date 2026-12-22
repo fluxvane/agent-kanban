@@ -66,6 +66,7 @@ def _selectors(now, cfg):
             [now - WEBHOOK_DELIVERY_TTL_SECS],
         ),
         "old_repo_mrs": ("FROM repo_mrs WHERE updated_at < %s", [now - REPO_MR_TTL_SECS]),
+        "old_repo_checks": ("FROM repo_checks WHERE updated_at < %s", [now - REPO_MR_TTL_SECS]),
     }
 
 

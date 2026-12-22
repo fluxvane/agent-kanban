@@ -41,7 +41,10 @@ Effects (all as the SYSTEM principal, matched by normalized PR/MR URL against `p
 - GitLab merge/close/pipeline events also refresh `mr_state` of the matching tasks, closed ones included (a task
   is often closed before its MR merges);
 - for a repository linked to a board (core/repos.py) every MR and pipeline event is remembered, so an MR attached
-  to a task later shows its state at once, and out-of-order deliveries are dropped.
+  to a task later shows its state at once, and out-of-order deliveries are dropped;
+- the webhook of the GitHub App (integrations/github_app.py) also arrives at `/hooks/github`: `pull_request`,
+  `workflow_run` and `check_suite` refresh the PR state on the boards that link the repository, and
+  `installation` / `installation_repositories` tell when the App lost access to one.
 The response is a small summary of task ids; payload content is never echoed.
 """
 
@@ -210,11 +213,9 @@ def _closed(url, *, gitlab, scope=None):
 
 
 def _sync_mr_state(matches, state, pipeline_status):
-    """Refresh mr_state of the matching GitLab MR links. `None` keeps what is stored."""
+    """Refresh mr_state of the matching links. `None` keeps what is stored."""
     synced = []
     for tid, _status, lnk, _board in matches:
-        if lnk.get("kind") != "mr":
-            continue
         ref = lnk["ref"]
         with k._session(write=False) as c:
             row = c.execute(
@@ -228,14 +229,92 @@ def _sync_mr_state(matches, state, pipeline_status):
     return synced
 
 
+_CONCLUSIONS = {
+    "success": "success",
+    "neutral": "success",
+    "skipped": "success",
+    "failure": "failed",
+    "timed_out": "failed",
+    "startup_failure": "failed",
+    "action_required": "pending",
+    "cancelled": "canceled",
+    "stale": "canceled",
+}
+_PR_WORKFLOW_EVENTS = ("push", "pull_request", "pull_request_target")  # a nightly run says nothing about a PR
+
+
 def _github(event, p):
-    if event != "pull_request" or not isinstance(p.get("pull_request"), dict) or p.get("action") != "closed":
-        return None
-    pr = p["pull_request"]
-    url = pr.get("html_url")
+    repo = p.get("repository")
+    repo_url = repo.get("html_url") if isinstance(repo, dict) else None
+    if isinstance(repo_url, str):
+        repos.touch_repo(repo_url)
+    if event == "pull_request":
+        return _github_pr(p)
+    if event in ("workflow_run", "check_suite") and isinstance(repo_url, str):
+        return _github_check(event, p.get(event), repo_url)
+    gone = {
+        ("installation", "deleted"): "repositories",
+        ("installation_repositories", "removed"): "repositories_removed",
+    }
+    rows = p.get(gone.get((event, p.get("action"))))
+    if isinstance(rows, list):
+        repos.app_removed([r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), int)])
+        return {"closed": []}
+    return None
+
+
+def _show(prs):
+    """Show PR states on the tasks of the boards that link the repository, and only there: a private repository's
+    state is not for whoever pastes its URL."""
+    synced = []
+    for pr in prs:
+        matches = _matches(k.STATUSES, normalize_url(pr["url"]), list(repos.board_rules(pr["url"])))
+        synced += _sync_mr_state(matches, pr["state"], pr["pipeline_status"])
+    return synced
+
+
+def _github_pr(p):
+    pr = p.get("pull_request")
+    url = pr.get("html_url") if isinstance(pr, dict) else None
     if not isinstance(url, str):
         return None
-    return (_merged if pr.get("merged") is True else _closed)(url, gitlab=False)
+    closed, merged = p.get("action") == "closed", pr.get("merged") is True
+    state = "merged" if merged else "closed" if closed else {"open": "opened", "closed": "closed"}.get(pr.get("state"))
+    known = None
+    if state:
+        head = pr.get("head")
+        sha = head.get("sha") if isinstance(head, dict) else None
+        known = repos.record_pr(url, state, _timestamp(pr.get("updated_at")), sha if isinstance(sha, str) else "")
+    if not closed and not known:
+        return None
+    out = (_merged if merged else _closed)(url, gitlab=False) if closed else {"closed": []}
+    if known:
+        out["synced"] = _show([{"url": url, **known}])
+    return out
+
+
+def _github_check(event, run, repo_url):
+    """`workflow_run` covers GitHub Actions, `check_suite` every other CI (only its end: GitHub sends the start of
+    a suite to nobody but the App that owns it)."""
+    if not isinstance(run, dict):
+        return None
+    if event == "workflow_run":
+        if run.get("event") not in _PR_WORKFLOW_EVENTS:
+            return None
+        name = f"workflow:{run.get('workflow_id')}:{run['event']}"
+    else:
+        app = run.get("app")
+        if not isinstance(app, dict) or app.get("slug") == "github-actions":
+            return None
+        name = f"app:{app.get('id')}"
+    if run.get("status") == "completed":
+        status = _CONCLUSIONS.get(run.get("conclusion"))
+    else:
+        status = "running" if run.get("status") == "in_progress" else "pending"
+    sha, run_id, at = run.get("head_sha"), run.get("id"), _timestamp(run.get("updated_at"))
+    if not status or not isinstance(sha, str) or not sha or not isinstance(run_id, int) or at is None:
+        return None
+    return {"closed": [], "synced": _show(repos.record_check(repo_url, sha, name, run_id, status, at))}
 
 
 def _gitlab_mr(p, scope):

@@ -102,8 +102,6 @@ def attach_stmts(task_id, link, repos):
         return []
     repo, number = found
     link["url"] = link.get("url") or mr_url(repo, number)
-    if link["kind"] != "mr":
-        return []
     return [
         (
             "INSERT INTO mr_state(task_id, ref, state, pipeline_status, checked_at) "
@@ -202,7 +200,8 @@ def list_repos(board):
     boards.require_existing(board, "read")
     with _session(write=False) as c:
         rows = c.execute(
-            "SELECT r.id, r.provider, r.host, r.path, r.external_id, r.hook_uid IS NOT NULL AS webhook, "
+            "SELECT r.id, r.provider, r.host, r.path, r.external_id, "
+            "(r.hook_uid IS NOT NULL OR (r.provider = 'github' AND r.external_id <> '')) AS webhook, "
             "r.last_event_at, br.auto_close FROM board_repos br JOIN repos r ON r.id = br.repo_id "
             "WHERE br.board=%s ORDER BY r.host, r.path",
             (board,),
@@ -250,6 +249,32 @@ def touch_hook(repo_id):
     authz.require_system("touch_hook")
     with _session(write=True) as c:
         c.execute("UPDATE repos SET last_event_at=%s WHERE id=%s", (_k._now(), repo_id), last=True)
+
+
+def touch_repo(url):
+    """An authenticated event about a repository arrived on a shared webhook. SYSTEM only."""
+    authz.require_system("touch_repo")
+    try:
+        repo = parse_repo(url)
+    except ValueError:
+        return
+    with _session(write=True) as c:
+        c.execute(
+            "UPDATE repos SET last_event_at=%s WHERE provider=%s AND host=%s AND lower(path)=lower(%s)",
+            (_k._now(), *repo),
+            last=True,
+        )
+
+
+def app_removed(github_ids):
+    """The GitHub App lost access to these repositories: no more events. They stay linked. SYSTEM only."""
+    authz.require_system("app_removed")
+    with _session(write=True) as c:
+        c.execute(
+            "UPDATE repos SET external_id='' WHERE provider='github' AND external_id = ANY(%s::text[])",
+            ([str(i) for i in github_ids],),
+            last=True,
+        )
 
 
 def board_rules(url):
@@ -303,6 +328,65 @@ def record_mr(url, state="", state_at=None, pipeline_status="", pipeline_id=None
     return dict(row) if row else None
 
 
+# GitHub has no pipeline: a commit has any number of workflows and checks, each reported on its own. The status of
+# a PR is the worst one of its head commit.
+_LOCK_REPO = "SELECT id FROM repos WHERE provider=%s AND host=%s AND lower(path)=lower(%s) FOR NO KEY UPDATE"
+_CHECKS_TO_PRS = (
+    "UPDATE repo_mrs m SET pipeline_status = COALESCE((SELECT CASE "
+    "WHEN bool_or(c.status = 'failed') THEN 'failed' WHEN bool_or(c.status = 'running') THEN 'running' "
+    "WHEN bool_or(c.status = 'pending') THEN 'pending' WHEN bool_or(c.status = 'canceled') THEN 'canceled' "
+    "WHEN COUNT(*) > 0 THEN 'success' END "
+    "FROM repo_checks c WHERE c.repo_id = m.repo_id AND c.head_sha = m.head_sha), '') "
+    "FROM repos r WHERE r.id = m.repo_id AND r.provider=%s AND r.host=%s AND lower(r.path)=lower(%s) "
+    "AND {} RETURNING r.provider, r.host, r.path, m.number, m.state, m.pipeline_status"
+)
+
+
+def record_pr(url, state, state_at, head_sha):
+    """record_mr() for a GitHub PR: its pipeline status is that of the checks known for its head commit, so a new
+    push starts from nothing. Returns {state, pipeline_status}, or None when no board links the repository."""
+    authz.require_system("record_pr")
+    parsed = parse_mr(url)
+    if parsed is None or parsed[1] is None:
+        return None
+    repo, number = parsed[:3], parsed[3]
+    with _session(write=True) as c:
+        row = c.batch(
+            (_LOCK_REPO, repo),  # events of one repository in turn: each one then counts all the others
+            _record_stmt(repo, number, state, state_at, head_sha=head_sha),
+            (_CHECKS_TO_PRS.format("m.number=%s"), (*repo, number)),
+            last=True,
+        )[2].fetchone()
+    return {"state": row["state"], "pipeline_status": row["pipeline_status"]} if row else None
+
+
+def record_check(repo_url, sha, name, run_id, status, at):
+    """Remember one workflow or check of a commit: the newest run counts, and of one run the newest report.
+    Returns the PRs whose head it is, as {url, state, pipeline_status}. SYSTEM only."""
+    authz.require_system("record_check")
+    try:
+        repo = parse_repo(repo_url)
+    except ValueError:
+        return []
+    with _session(write=True) as c:
+        rows = c.batch(
+            (_LOCK_REPO, repo),
+            (
+                "INSERT INTO repo_checks AS c (repo_id, head_sha, name, run_id, status, status_at, updated_at) "
+                "SELECT id, %s, %s, %s, %s, %s, %s FROM repos "
+                "WHERE provider=%s AND host=%s AND lower(path)=lower(%s) "
+                "ON CONFLICT (repo_id, head_sha, name) DO UPDATE SET run_id=excluded.run_id, status=excluded.status, "
+                "status_at=excluded.status_at, updated_at=excluded.updated_at "
+                "WHERE excluded.run_id > c.run_id OR (excluded.run_id = c.run_id AND (excluded.status_at > c.status_at "
+                "OR (excluded.status_at = c.status_at AND c.status IN ('running', 'pending'))))",
+                (sha, name, run_id, status, at, _k._now(), *repo),
+            ),
+            (_CHECKS_TO_PRS.format("m.head_sha=%s"), (*repo, sha)),
+            last=True,
+        )[2].fetchall()
+    return [{"url": mr_url(r, r["number"]), "state": r["state"], "pipeline_status": r["pipeline_status"]} for r in rows]
+
+
 def mrs_with_head(repo_url, sha):
     """URLs of the known MRs whose head is commit `sha`: a branch pipeline names a commit, not an MR. SYSTEM only."""
     authz.require_system("mrs_with_head")
@@ -325,6 +409,7 @@ def import_mrs(board, spec, mrs):
     tasks. No task changes status: only what happens from now on closes tasks. SYSTEM only."""
     authz.require_system("import_mrs")
     repo = parse_repo(spec)
+    kind, page = ("pr", "/pull/") if repo[0] == "github" else ("mr", "/-/merge_requests/")
     with _session(write=True) as c:
         if mrs:
             c.batch(*(_record_stmt(repo, m["number"], m["state"], m["state_at"], head_sha=m["head_sha"]) for m in mrs))
@@ -334,11 +419,11 @@ def import_mrs(board, spec, mrs):
             "FROM tasks t CROSS JOIN LATERAL jsonb_array_elements(t.links::jsonb) lk "
             "JOIN repos r ON r.provider=%s AND r.host=%s AND lower(r.path)=lower(%s) "
             "JOIN repo_mrs m ON m.repo_id = r.id "
-            "AND lower(lk->>'url') = lower('https://' || r.host || '/' || r.path || '/-/merge_requests/' || m.number) "
-            "WHERE t.board=%s AND lk->>'kind'='mr' "
+            "AND lower(lk->>'url') = lower('https://' || r.host || '/' || r.path || %s || m.number) "
+            "WHERE t.board=%s AND lk->>'kind'=%s "
             "ON CONFLICT (task_id, ref) DO UPDATE SET state = excluded.state, checked_at = excluded.checked_at, "
             "pipeline_status = COALESCE(NULLIF(excluded.pipeline_status, ''), s.pipeline_status)",
-            (_k._now(), *repo, board),
+            (_k._now(), *repo, page, board, kind),
             last=True,
         )
     return len(mrs)

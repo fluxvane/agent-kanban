@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Connect GitHub from the board page.** "Add from GitHub" lists the repositories your GitHub App is installed on and
+  links the ones you pick; the App's single webhook then reports them all. Pull requests now show their state and a
+  CI status, the worst of all workflows and checks of the head commit. They are shown only: an open or failing pull
+  request does not block `done`. The App is read-only and needs no private key. Set `KANBAN_GITHUB_APP_SLUG`,
+  `KANBAN_GITHUB_CLIENT_ID`, `KANBAN_GITHUB_CLIENT_SECRET` and `KANBAN_WEBHOOK_GITHUB_SECRET`. Migration v27.
 - **Connect GitLab from the board page.** A new Repositories section signs in to GitLab, lists your projects and
   sets up a webhook for the ones you add, each with its own token and limited to its own repository. Recent merge
   request states are imported, "Close on merge" is a switch per repository, and branch pipelines are matched to

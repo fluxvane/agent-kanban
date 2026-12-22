@@ -40,7 +40,11 @@ class ConnectError(ValueError):
 
 class NotConnected(ConnectError):
     def __init__(self):
-        super().__init__("Your GitLab connection has expired. Connect again.")
+        super().__init__("Your connection has expired. Connect again.")
+
+
+class NoAccess(ConnectError):
+    pass
 
 
 def base_url():
@@ -76,26 +80,33 @@ def provider():
 # ---- the short-lived grant ---------------------------------------------------------------------
 
 
-def save_grant(user_id, token):
+def save_grant(user_id, token, provider="gitlab"):
     """Keep `token` for GRANT_TTL_SECS; returns the cookie value that is needed to read it back."""
     raw = token.encode()
     if len(raw) > MAX_TOKEN_BYTES:
-        raise ConnectError("GitLab answered with an unusable token.")
+        raise ConnectError("The provider answered with an unusable token.")
     gid, pad = secrets.token_urlsafe(24), secrets.token_bytes(len(raw))
     with _db.session("write") as c:
         c.execute(
-            "INSERT INTO connect_grants(id_hash, user_id, provider, token_ct, created_at) VALUES(%s,%s,'gitlab',%s,%s)",
-            (oidc.sha256_hex(gid), user_id, bytes(a ^ b for a, b in zip(raw, pad)).hex(), _db._now()),
+            "INSERT INTO connect_grants(id_hash, user_id, provider, token_ct, created_at) VALUES(%s,%s,%s,%s,%s)",
+            (oidc.sha256_hex(gid), user_id, provider, bytes(a ^ b for a, b in zip(raw, pad)).hex(), _db._now()),
         )
     return gid + "." + base64.urlsafe_b64encode(pad).decode().rstrip("=")
 
 
-def load_grant(cookie, user_id):
-    """The token behind a cookie, for the user who connected. Raises NotConnected."""
+def load_grant(cookie, user_id, provider="gitlab"):
+    """The token behind a cookie, for the user who connected to `provider`. Raises NotConnected."""
+    name, token = _read_grant(cookie, user_id)
+    if name != provider:
+        raise NotConnected
+    return token
+
+
+def _read_grant(cookie, user_id):
     gid, _, pad = (cookie or "").partition(".")
     with _db.session("auto") as c:
         row = c.execute(
-            "SELECT token_ct FROM connect_grants WHERE id_hash=%s AND user_id IS NOT DISTINCT FROM %s::bigint "
+            "SELECT provider, token_ct FROM connect_grants WHERE id_hash=%s AND user_id IS NOT DISTINCT FROM %s::bigint "
             "AND created_at > %s",
             (oidc.sha256_hex(gid), user_id, _db._now() - GRANT_TTL_SECS),
         ).fetchone()
@@ -105,30 +116,20 @@ def load_grant(cookie, user_id):
         ct, key = bytes.fromhex(row["token_ct"]), base64.urlsafe_b64decode(pad + "=" * (-len(pad) % 4))
         if len(ct) != len(key):
             raise NotConnected
-        return bytes(a ^ b for a, b in zip(ct, key)).decode("ascii")
+        return row["provider"], bytes(a ^ b for a, b in zip(ct, key)).decode("ascii")
     except ValueError:  # a damaged cookie
         raise NotConnected from None
 
 
-def end_grant(cookie, user_id):
-    """Forget the grant and revoke its token at GitLab (best effort)."""
+def take_grant(cookie, user_id):
+    """Forget the grant. Returns (provider, token) for the caller to revoke, or None."""
     try:
-        token = load_grant(cookie, user_id)
+        found = _read_grant(cookie, user_id)
     except NotConnected:
-        return
+        return None
     with _db.session("write") as c:
         c.execute("DELETE FROM connect_grants WHERE id_hash=%s", (oidc.sha256_hex(cookie.partition(".")[0]),))
-    prov = provider()
-    if prov:
-        try:
-            _request(
-                "POST",
-                "/oauth/revoke",
-                None,
-                {"client_id": prov.client_id, "client_secret": prov.client_secret, "token": token},
-            )
-        except ConnectError:
-            pass
+    return found
 
 
 def purge_grants():
@@ -136,19 +137,19 @@ def purge_grants():
         return c.execute("DELETE FROM connect_grants WHERE created_at <= %s", (_db._now() - GRANT_TTL_SECS,)).rowcount
 
 
-# ---- GitLab API --------------------------------------------------------------------------------
+# ---- HTTP, shared with github_app.py -----------------------------------------------------------
 
 
-def _request(method, path, token, body=None):
+def http(label, method, url, authorization, body=None):
     """(status, parsed JSON | None). HTTP errors come back as a status; only an unreachable server raises."""
     headers = {"Accept": "application/json", "User-Agent": "agent-kanban"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    if authorization:
+        headers["Authorization"] = authorization
     data = None
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(base_url() + path, data=data, method=method, headers=headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
         with oidc._opener.open(req, timeout=TIMEOUT_SECS) as r:  # follows no redirect: the token stays here
             raw, status = r.read(MAX_RESPONSE_BYTES + 1), r.status
@@ -156,26 +157,45 @@ def _request(method, path, token, body=None):
         e.close()
         return e.code, None
     except (urllib.error.URLError, OSError, ValueError):
-        raise ConnectError("GitLab could not be reached. Try again.") from None
+        raise ConnectError(f"{label} could not be reached. Try again.") from None
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise ConnectError("GitLab's answer is too large.")
+        raise ConnectError(f"{label}'s answer is too large.")
     try:
         return status, json.loads(raw) if raw else None
     except ValueError:
-        raise ConnectError("GitLab answered something unexpected.") from None
+        raise ConnectError(f"{label} answered something unexpected.") from None
 
 
-def _get(path, token, params=None):
-    status, data = _request("GET", path + ("?" + urllib.parse.urlencode(params) if params else ""), token)
+def checked(label, url, token, params=None):
+    """The JSON of a GET as the user, or a ConnectError."""
+    status, data = http(label, "GET", url + ("?" + urllib.parse.urlencode(params) if params else ""), f"Bearer {token}")
     if status == 401:
         raise NotConnected
     if status in (403, 404):
-        raise ConnectError("You have no access to that project on GitLab.")
+        raise NoAccess(f"You have no access to that project on {label}.")
     if status == 429:
-        raise ConnectError("GitLab is rate limiting requests. Try again in a minute.")
+        raise ConnectError(f"{label} is rate limiting requests. Try again in a minute.")
     if status != 200:
-        raise ConnectError("GitLab could not answer. Try again.")
+        raise ConnectError(f"{label} could not answer. Try again.")
     return data
+
+
+# ---- GitLab API --------------------------------------------------------------------------------
+
+
+def _request(method, path, token, body=None):
+    return http("GitLab", method, base_url() + path, f"Bearer {token}" if token else None, body)
+
+
+def _get(path, token, params=None):
+    return checked("GitLab", base_url() + path, token, params)
+
+
+def revoke(token):
+    prov = provider()
+    if prov:
+        body = {"client_id": prov.client_id, "client_secret": prov.client_secret, "token": token}
+        _request("POST", "/oauth/revoke", None, body)
 
 
 def _project(p):
@@ -242,13 +262,13 @@ def delete_hook(token, project_id, hook_ref):
     return status in (200, 202, 204, 404)
 
 
-def recent_mrs(token, project_id):
+def recent_mrs(token, project):
     """Merge requests updated in the last IMPORT_DAYS days, as core.repos.import_mrs takes them."""
     since = datetime.fromtimestamp(time.time() - IMPORT_DAYS * 86400, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = []
     for page in range(1, IMPORT_PAGES + 1):
         data = _get(
-            f"/api/v4/projects/{int(project_id)}/merge_requests",
+            f"/api/v4/projects/{int(project['id'])}/merge_requests",
             token,
             {"scope": "all", "updated_after": since, "order_by": "updated_at", "per_page": 100, "page": page},
         )
