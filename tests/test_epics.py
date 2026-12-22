@@ -108,9 +108,9 @@ class TestEpicsCli(TempDBTestCase):
         r2 = self._run("add", "child", "--parent", str(pid))
         self.assertEqual(r2.returncode, 0, r2.stderr)
         cid = int(re.search(r"#(\d+)", r2.stdout).group(1))
-        shown = json.loads(self._run("show", str(cid)).stdout)
+        shown = json.loads(self._run("show", str(cid), "--full").stdout)
         self.assertEqual(shown["parent_id"], pid)
-        epic = json.loads(self._run("show", str(pid)).stdout)
+        epic = json.loads(self._run("show", str(pid), "--full").stdout)
         self.assertEqual(epic["progress"], {"done": 0, "total": 1})
 
 

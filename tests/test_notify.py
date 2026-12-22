@@ -66,7 +66,7 @@ class TestPoll(TempDBTestCase):
     def test_blocked_task(self):
         t = k.add_task("stuck thing", lane="worker")
         notify.poll()
-        k.update(t["id"], "OWNER", status="blocked", note="need creds")
+        k.update(t["id"], "OWNER", status="blocked", note="need creds", blocker_kind="decision")
         notify.poll()
         self.assertEqual(len(self.sent), 1)
         self.assertIn("blocked", self.sent[0][0])

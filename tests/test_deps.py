@@ -129,7 +129,7 @@ class TestDepsCli(TempDBTestCase):
         r2 = self._run("add", "second", "--depends-on", str(tid))
         self.assertEqual(r2.returncode, 0, r2.stderr)
         tid2 = int(re.search(r"#(\d+)", r2.stdout).group(1))
-        shown = json.loads(self._run("show", str(tid2)).stdout)
+        shown = json.loads(self._run("show", str(tid2), "--full").stdout)
         self.assertEqual(shown["depends_on"], [tid])
 
 

@@ -131,12 +131,14 @@ Notes: <b>html</b> must render as text, not markup."""
     t = k.add_task("Fix 429 on batch import", lane="worker", repo="acme-photos", board="acme-demo")
     k.claim("W2", task_id=t["id"])
     k.update(t["id"], "W2", status="in_progress")
-    k.update(t["id"], "W2", status="blocked", note="rate-limited by upstream; need API quota bump")
+    k.update(
+        t["id"], "W2", status="blocked", note="rate-limited by upstream; need API quota bump", blocker_kind="upstream"
+    )
 
     t = k.add_task("Backfill missing EXIF dates", lane="worker", board="acme-demo")
     k.claim("W_STALE1", task_id=t["id"])
     k.update(t["id"], "W_STALE1", status="in_progress")
-    k.update(t["id"], "W_STALE1", status="blocked", note="db lock contention with nightly job")
+    k.update(t["id"], "W_STALE1", status="blocked", note="db lock contention with nightly job", blocker_kind="infra")
 
     t = k.add_task("Quota backoff demo task", lane="worker", board="acme-demo")
     k.claim("W2", task_id=t["id"])

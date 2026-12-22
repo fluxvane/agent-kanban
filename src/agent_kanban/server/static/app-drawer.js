@@ -212,7 +212,14 @@ async function renderDrawer(id, quiet) {
   const moves = el("div", { class: "d-status" }, statusPill(t.status), el("span", { class: "lbl", text: "Move to" }));
   for (const s of validTargets(t.status)) {
     const b = el("button", { class: "move-btn", type: "button", "data-status": s, text: label(s) });
-    b.addEventListener("click", () => save(id, { status: s }, `Moved #${id} to ${label(s)}`));
+    b.addEventListener("click", async () => {
+      let kind = null;
+      if (s === "blocked") {
+        kind = await blockerKindDialog();
+        if (!kind) return;
+      }
+      save(id, kind ? { status: s, blocker_kind: kind } : { status: s }, `Moved #${id} to ${label(s)}`);
+    });
     moves.append(b);
   }
 

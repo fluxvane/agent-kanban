@@ -377,6 +377,33 @@ $("#modal").addEventListener("mousedown", (e) => {
   if (e.target === e.currentTarget) closeModal(false);
 });
 
+const BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"];
+// Blocking needs a reason (core refuses the transition without one): ask for it before the write.
+function blockerKindDialog() {
+  return new Promise((resolve) => {
+    const sel = el("select", { name: "blocker_kind" });
+    for (const kind of BLOCKER_KINDS) sel.append(el("option", { value: kind, text: kind }));
+    const ok = el("button", { class: "btn btn-primary", type: "button", text: "Block" });
+    const cancel = el("button", { class: "btn btn-ghost", type: "button", text: "Cancel" });
+    const node = el(
+      "div",
+      { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Block task" },
+      el("div", { class: "modal-head" }, el("h2", { text: "Block task" })),
+      el(
+        "div",
+        { class: "modal-body" },
+        el("p", { class: "muted", text: "Why is it blocked? The owner inbox filters on this." }),
+        sel
+      ),
+      el("div", { class: "modal-foot" }, el("span"), el("div", { class: "row-actions" }, cancel, ok))
+    );
+    ok.addEventListener("click", () => closeModal(sel.value));
+    cancel.addEventListener("click", () => closeModal(null));
+    openModal(node, (r) => resolve(r || null));
+    sel.focus();
+  });
+}
+
 function confirmDialog(title, body, okLabel, danger) {
   return new Promise((resolve) => {
     const ok = el("button", { class: "btn " + (danger ? "btn-danger" : "btn-primary"), type: "button", text: okLabel });

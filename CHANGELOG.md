@@ -22,6 +22,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   backlog tasks see no difference.
 - **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
 
+### Fixed
+- **Blocking needs a reason.** A task can no longer move to `blocked` without a `blocker_kind`: `core.update`
+  refuses it for CLI `block` / `update --status blocked`, MCP `kanban_update` and the web API alike, with
+  `--force` (CLI) / `force=true` (MCP) as the urgent bypass. The web drawer and drag-and-drop ask for the kind
+  before blocking, and `/api/update` accepts `blocker_kind`.
+- **The CLI takes either argument order.** `update`, `move`, `done`, `block` and `pause` accept `ID AGENT` or
+  `AGENT ID`; `claim` and `hb` accept the id first too (`claim 12 W97`, `hb 12 W97`). `get` is an alias of
+  `show`, which now prints the compact summary by default (`--full` for the whole task with events;
+  `--compact` is still accepted). A bare `hb` inside a worktree bound by `worktree bind` heartbeats that
+  agent and task.
+
 ## [0.7.1] - 2026-12-18
 
 ### Changed

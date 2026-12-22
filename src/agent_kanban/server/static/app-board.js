@@ -340,12 +340,17 @@ boardEl.addEventListener("drop", async (e) => {
   const to = col.dataset.status;
   col.classList.remove("over");
   if (!validTargets(from).includes(to)) return;
+  let kind = null;
+  if (to === "blocked") {
+    kind = await blockerKindDialog();
+    if (!kind) return;
+  }
   const wrap = $(".cards", col);
   const empty = $(".col-empty", wrap);
   if (empty) empty.remove();
   wrap.prepend(card); // optimistic
   try {
-    await post("/api/update", { id, status: to });
+    await post("/api/update", kind ? { id, status: to, blocker_kind: kind } : { id, status: to });
     toast(`Moved #${id} to ${label(to)}`);
   } catch (err) {
     fail(err);

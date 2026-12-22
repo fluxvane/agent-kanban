@@ -10,8 +10,8 @@
   agent-kanban done 12 W97 --report "MR !1492 green"
   agent-kanban block 12 W97 --note "needs owner decision X"
   agent-kanban pause 12 W97 --until "+30m" --note "429 resets 03:30"
-  agent-kanban hb W97 --task 12 --note "running tests"
-  agent-kanban show 12 | agents
+  agent-kanban hb W97 --task 12 --note "running tests"   # or: hb 12 W97
+  agent-kanban show 12 | get 12 | agents   # show/get are aliases; --full for events
   agent-kanban context [--json]
   agent-kanban board list|show|add-lane|rename
   agent-kanban doctor [--json]
@@ -133,6 +133,8 @@ def _parser():
     x = s.add_parser("claim")
     _globals(x, suppress=True)
     x.add_argument("agent")
+    # second positional so both `claim W97 12` and `claim 12 W97` work (folded into --id)
+    x.add_argument("id_or_agent", nargs="?", help=argparse.SUPPRESS)
     x.add_argument("--id", type=int)
     x.add_argument("--lane")
     x.add_argument("--lease", type=int, help="lease seconds override (default KANBAN_LEASE_SECS or 1200)")
@@ -151,7 +153,7 @@ def _parser():
     x.add_argument("--note", help="required with --force: why this expired-lease task is being stolen")
     x = s.add_parser("update")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--status")
     x.add_argument("--note")
@@ -173,11 +175,12 @@ def _parser():
     x.add_argument(
         "--force",
         action="store_true",
-        help="override a `done` block from an open/failed-pipeline MR (requires --note as the reason)",
+        help="override a `done` block from an open/failed-pipeline MR (requires --note as the reason) "
+        "or the required --blocker-kind",
     )
     x = s.add_parser("move", help="move a task to another lane (orchestrator/owner only)")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--lane", required=True)
     x.add_argument("--op-id")
@@ -189,7 +192,7 @@ def _parser():
     for name in ("done", "block"):
         x = s.add_parser(name)
         _globals(x, suppress=True)
-        x.add_argument("id", type=int)
+        x.add_argument("id")
         x.add_argument("agent")
         x.add_argument("--note")
         x.add_argument("--report")
@@ -206,25 +209,30 @@ def _parser():
             x.add_argument(
                 "--blocker-kind",
                 choices=list(_BLOCKER_KINDS),
-                help="why it is blocked: decision, credential, external, upstream or infra",
+                help="why it is blocked: decision, credential, external, upstream or infra (required unless --force)",
             )
+            x.add_argument("--force", action="store_true", help="block without --blocker-kind when urgent")
     x = s.add_parser("pause")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--until", required=True, help='"HH:MM", ISO datetime, or "+30m"')
     x.add_argument("--note")
     x.add_argument("--op-id")
     x = s.add_parser("hb")
     _globals(x, suppress=True)
-    x.add_argument("agent")
+    x.add_argument("agent", nargs="?", help="agent name; inside a bound worktree it defaults to the binding")
+    # second positional so both `hb W97 --task 12` and `hb 12 W97` work (folded into --task)
+    x.add_argument("id_or_agent", nargs="?", help=argparse.SUPPRESS)
     x.add_argument("--task", type=int)
     x.add_argument("--note")
-    x = s.add_parser("show")
-    _globals(x, suppress=True)
-    x.add_argument("id", type=int)
-    x.add_argument("--compact", action="store_true", help="print a compact summary instead of the full task")
-    x.add_argument("--events-limit", type=int, default=30, dest="events_limit")
+    for name, text in (("show", None), ("get", "alias of show: one task plus its recent events")):
+        x = s.add_parser(name, help=text)
+        _globals(x, suppress=True)
+        x.add_argument("id", type=int)
+        x.add_argument("--compact", action="store_true", help="compact summary (the default; kept for compatibility)")
+        x.add_argument("--full", action="store_true", help="print the full task with its events instead of the summary")
+        x.add_argument("--events-limit", type=int, default=30, dest="events_limit")
     x = s.add_parser("agents")
     _globals(x, suppress=True)
     x.add_argument("--all", action="store_true", help="also show agents idle >24h with no open task")
@@ -359,6 +367,57 @@ _HOOK_EVENTS = ("post-tool-use", "session-end")
 _BLOCKER_KINDS = ("decision", "credential", "external", "upstream", "infra")
 
 
+def _task_id(value):
+    """The positive int in `value`, or None when it is not one (an agent name, empty, garbage)."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _bad_args(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _normalize(a):
+    """Accept both `ID AGENT` and `AGENT ID` everywhere a task id and an agent are given together.
+
+    The documented order is ID AGENT (update/move/done/block/pause); claim and hb take the id as
+    --id/--task, so for them a second positional is folded into that option. Agents typed the
+    wrong order often enough that rejecting it costs more than accepting both."""
+    if a.cmd in ("update", "move", "done", "block", "pause"):
+        first, second = a.id, a.agent
+        n1, n2 = _task_id(first), _task_id(second)
+        if n1 is not None and n2 is not None:
+            _bad_args(f"expected TASK_ID AGENT (either order), got two task ids: {first!r} {second!r}")
+        if n1 is not None:
+            a.id, a.agent = n1, second
+        elif n2 is not None:
+            a.id, a.agent = n2, first
+        else:
+            _bad_args(f"expected TASK_ID AGENT (either order), got {first!r} {second!r}")
+        return
+    if a.cmd in ("claim", "hb"):
+        first, second = a.agent, getattr(a, "id_or_agent", None)
+        attr = "id" if a.cmd == "claim" else "task"
+        n = None
+        if _task_id(first) is not None and _task_id(second) is not None:
+            _bad_args(f"expected TASK_ID AGENT (either order), got two task ids: {first!r} {second!r}")
+        if _task_id(first) is not None:
+            if not second:
+                _bad_args(f"expected TASK_ID AGENT (either order), got {first!r} alone")
+            n, a.agent = int(first), second
+        elif _task_id(second) is not None:
+            n = int(second)
+        if n is not None:
+            cur = getattr(a, attr, None)
+            if cur is not None and cur != n:
+                _bad_args(f"two different task ids: {cur} and {n}")
+            setattr(a, attr, n)
+
+
 def _hook(event):
     """Run a hook without ever failing the Claude tool call: always exit 0, and
     give up after hooks.timeout_secs (default 3) so a busy DB can't stall it."""
@@ -398,6 +457,7 @@ def main(argv=None):
         from agent_kanban.client import remote
 
         sys.exit(remote.main(a))
+    _normalize(a)
     # Global flags become env vars BEFORE core is imported/called.
     if getattr(a, "db", None):
         os.environ["KANBAN_DATABASE_URL"] = a.db
@@ -557,6 +617,11 @@ def main(argv=None):
             out = k.update(a.id, a.agent, "done", a.note, a.mr, a.report, op_id=a.op_id, link=a.link, force=a.force)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "block":
+            if not a.blocker_kind and not a.force:
+                raise ValueError(
+                    "block needs --blocker-kind (decision, credential, external, upstream or infra), "
+                    "or --force when urgent"
+                )
             out = k.update(
                 a.id,
                 a.agent,
@@ -567,17 +632,26 @@ def main(argv=None):
                 op_id=a.op_id,
                 link=a.link,
                 blocker_kind=a.blocker_kind,
+                force=a.force,
             )
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "pause":
             out = k.pause(a.id, a.agent, a.until, a.note, op_id=a.op_id)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "hb":
-            out = k.heartbeat(a.agent, a.task, a.note)
+            agent, task = a.agent, a.task
+            if agent is None:
+                from agent_kanban.client import worktree as _wt
+
+                b = _wt.find_binding(os.getcwd())
+                if not b:
+                    raise ValueError("hb needs an agent, or run inside a worktree bound with `worktree bind`")
+                agent, task = b["agent"], task if task is not None else b["task"]
+            out = k.heartbeat(agent, task, a.note)
             print(k.dumps(out) if as_json else "ok")
-        elif a.cmd == "show":
+        elif a.cmd in ("show", "get"):
             t = k.get_task(a.id, a.events_limit)
-            print(k.dumps(k.compact(t) if a.compact else t))
+            print(k.dumps(t if a.full and not a.compact else k.compact(t)))
         elif a.cmd == "agents":
             rows = k.agents(board=board_arg)
             shown = rows if a.all or a.full else [g for g in rows if not k.agent_is_idle(g)]

@@ -76,7 +76,7 @@ class TestMoveLaneCore(TempDBTestCase):
     def test_combined_status_and_lane_change_logs_both_lane_is_newest(self):
         t = k.add_task("x", lane="worker")
         k.claim("W1", t["id"])
-        u = k.update(t["id"], "MAIN", status="blocked", lane="standin", note="reroute")
+        u = k.update(t["id"], "MAIN", status="blocked", lane="standin", note="reroute", blocker_kind="decision")
         self.assertEqual(u["lane"], "standin")
         self.assertEqual(u["status"], "blocked")
         after = k.get_task(t["id"], events_limit=10)

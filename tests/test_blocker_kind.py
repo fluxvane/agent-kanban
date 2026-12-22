@@ -9,7 +9,7 @@ import unittest
 
 from agent_kanban import core as k
 from agent_kanban.client import cli, mcp_server
-from tests.helpers import TempDBTestCase
+from tests.helpers import TempDBTestCase, WebServer
 
 
 class TestKindsInStep(unittest.TestCase):
@@ -84,6 +84,40 @@ class TestBlockerKind(TempDBTestCase):
         with self.assertRaisesRegex(ValueError, "blocker_kind must be one of"):
             k.update(t["id"], "W1", status="blocked", blocker_kind="bad-kid")
 
+    def test_blocking_requires_a_kind(self):
+        t = k.add_task("x")
+        k.claim("W1", t["id"])
+        with self.assertRaisesRegex(ValueError, "blocking needs blocker_kind"):
+            k.update(t["id"], "W1", status="blocked")
+        self.assertEqual(k.get_task(t["id"])["status"], "claimed")
+
+    def test_force_skips_the_kind(self):
+        t = k.add_task("x")
+        k.claim("W1", t["id"])
+        out = k.update(t["id"], "W1", status="blocked", force=True)
+        self.assertEqual(out["status"], "blocked")
+        self.assertEqual(out["blocker_kind"], "")
+
+
+class TestBlockerKindWeb(TempDBTestCase):
+    def test_update_route_carries_the_kind(self):
+        t = k.add_task("x")
+        k.claim("W1", t["id"])
+        with WebServer() as web:
+            status, _, body = web.request(
+                "POST", "/api/update", {"id": t["id"], "status": "blocked", "blocker_kind": "infra"}
+            )
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body["blocker_kind"], "infra")
+
+    def test_update_route_refuses_blocking_without_a_kind(self):
+        t = k.add_task("y")
+        k.claim("W1", t["id"])
+        with WebServer() as web:
+            status, _, body = web.request("POST", "/api/update", {"id": t["id"], "status": "blocked"})
+            self.assertEqual(status, 400)
+            self.assertIn("blocking needs blocker_kind", body["error"])
+
 
 class TestBlockerKindSurfaces(TempDBTestCase):
     def _run(self, *args):
@@ -107,6 +141,35 @@ class TestBlockerKindSurfaces(TempDBTestCase):
         self.assertEqual(json.loads(r.stdout)[0]["blocker_kind"], "credential")
         r = self._run("list", "--blocker-kind", "decision", "--json")
         self.assertEqual(json.loads(r.stdout), [])
+
+    def test_mcp_block_requires_kind_unless_forced(self):
+        t = k.add_task("needs a reason")
+        k.claim("W1", t["id"])
+        is_error, text = call_tool("kanban_update", {"id": t["id"], "agent": "W1", "status": "blocked"})
+        self.assertTrue(is_error)
+        self.assertIn("blocking needs blocker_kind", text)
+        is_error, text = call_tool("kanban_update", {"id": t["id"], "agent": "W1", "status": "blocked", "force": True})
+        self.assertFalse(is_error, text)
+        self.assertEqual(json.loads(text)["status"], "blocked")
+
+    def test_cli_block_requires_kind_unless_forced(self):
+        t = k.add_task("needs a reason")
+        k.claim("W1", t["id"])
+        r = self._run("block", str(t["id"]), "W1", "--note", "urgent")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("blocker-kind", r.stderr)
+        r = self._run("block", str(t["id"]), "W1", "--force", "--note", "urgent")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(k.get_task(t["id"])["status"], "blocked")
+
+    def test_cli_update_block_requires_kind(self):
+        t = k.add_task("needs a reason")
+        k.claim("W1", t["id"])
+        r = self._run("update", str(t["id"]), "W1", "--status", "blocked")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("blocking needs blocker_kind", r.stderr)
+        r = self._run("update", str(t["id"]), "W1", "--status", "blocked", "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_mcp_update_and_list(self):
         t = k.add_task("needs a decision")

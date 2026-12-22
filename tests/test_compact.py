@@ -161,14 +161,21 @@ class TestCompactCli(TempDBTestCase):
         t = json.loads(r.stdout)
         self.assertIn("events", t)
 
-    def test_show_stays_full_by_default(self):
+    def test_show_is_compact_by_default(self):
         self._run("add", "t1")
         r = self._run("show", "1")
+        t = json.loads(r.stdout)
+        self.assertLessEqual(set(t.keys()), COMPACT_KEYS)
+        self.assertLessEqual(COMPACT_REQUIRED, set(t.keys()))
+
+    def test_show_full_flag(self):
+        self._run("add", "t1")
+        r = self._run("show", "1", "--full")
         t = json.loads(r.stdout)
         self.assertIn("events", t)
         self.assertIn("report", t)
 
-    def test_show_compact_flag(self):
+    def test_show_compact_flag_still_accepted(self):
         self._run("add", "t1")
         r = self._run("show", "1", "--compact")
         t = json.loads(r.stdout)
@@ -179,7 +186,7 @@ class TestCompactCli(TempDBTestCase):
         self._run("add", "t1")
         for i in range(5):
             self._run("update", "1", "MAIN", "--note", f"n{i}")
-        r = self._run("show", "1", "--events-limit", "2")
+        r = self._run("show", "1", "--full", "--events-limit", "2")
         t = json.loads(r.stdout)
         self.assertEqual(len(t["events"]), 2)
 

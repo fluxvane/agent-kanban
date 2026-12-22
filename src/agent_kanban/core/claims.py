@@ -443,6 +443,11 @@ def update(
         resulting_status = status if status is not None else r["status"]
         if blocker_kind and resulting_status != "blocked":
             raise ValueError("blocker_kind describes a blocked task; set it with status=blocked (or clear it)")
+        if status == "blocked" and r["status"] != "blocked" and not blocker_kind and not force:
+            raise ValueError(
+                f"task {task_id}: blocking needs blocker_kind ({', '.join(BLOCKER_KINDS)}); "
+                "pass force=true (MCP) / --force (CLI) when urgent"
+            )
         if blocker_kind is None and resulting_status != "blocked" and r["status"] == "blocked":
             blocker_kind = ""  # leaving blocked clears the reason
         nxt = n + 1

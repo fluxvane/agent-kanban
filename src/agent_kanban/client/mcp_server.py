@@ -327,7 +327,7 @@ TOOLS = {
     "kanban_update": (
         "Update status/note/mr/link/report; lane (orchestrator/owner only). Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
-        "unless force=true + note. op_id = safe retry.",
+        "unless force=true + note; blocking needs blocker_kind unless force=true. op_id = safe retry.",
         {
             **S(
                 id=INT,
