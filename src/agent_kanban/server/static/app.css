@@ -864,6 +864,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .modal.bm { width: min(480px, 100%); }
 .modal.bm .modal-foot { flex-wrap: wrap; }
 .modal.bm .modal-body > p { margin: 0; }
+.modal.bm .modal-body > .input { flex: none; }
 
 /* board details page */
 .view-bdetails .page { max-width: 760px; }
@@ -906,6 +907,13 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .lane-add { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .lane-add-row { display: flex; gap: 8px; }
 .lane-add-row .input { flex: 1; min-width: 0; }
+
+.repo-path { min-width: 0; font-size: 13.5px; font-weight: 560; overflow-wrap: anywhere; }
+.repo-hook { display: inline-flex; align-items: center; gap: 6px; }
+.repo-hook::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.repo-hook[data-hook="ok"]::before { background: var(--success); }
+.repo-hook[data-hook="wait"]::before { background: var(--warn); }
+.repo-pick { max-height: 46vh; overflow-y: auto; }
 
 .view-bdetails .members-panel { min-width: 0; }
 .view-bdetails .member-invite { flex-direction: column; align-items: stretch; }

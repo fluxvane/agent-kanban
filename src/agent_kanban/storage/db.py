@@ -356,6 +356,27 @@ CREATE TABLE repo_mrs (
 );
 """
 
+# v26: webhooks of linked repositories, set up from the board page (integrations/connect.py). Only the hash of a
+# hook's token is stored. `connect_grants` holds half of a short-lived provider token; the browser has the rest.
+_V26_REPO_HOOKS = """
+ALTER TABLE repos ADD COLUMN external_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE repos ADD COLUMN hook_uid TEXT;
+ALTER TABLE repos ADD COLUMN hook_token_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE repos ADD COLUMN hook_ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE repos ADD COLUMN last_event_at DOUBLE PRECISION;
+CREATE UNIQUE INDEX idx_repos_hook_uid ON repos(hook_uid);
+ALTER TABLE board_repos ADD COLUMN auto_close BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE repo_mrs ADD COLUMN head_sha TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE connect_grants (
+  id_hash    TEXT PRIMARY KEY,
+  user_id    BIGINT,
+  provider   TEXT NOT NULL,
+  token_ct   TEXT NOT NULL,
+  created_at DOUBLE PRECISION NOT NULL
+);
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -373,6 +394,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (23, _V23_PIPELINE_DETAIL),
     (24, _V24_DROP_JIRA),
     (25, _V25_REPOS),
+    (26, _V26_REPO_HOOKS),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

@@ -204,7 +204,7 @@ function newBoardModal() {
 }
 
 // ---------------------------------------------------------------- Board details page
-const bp = { name: null, data: null, draft: null, members: null, activity: null, activitySig: "", activityAt: 0, returnFocus: null };
+const bp = { name: null, data: null, draft: null, members: null, repos: null, activity: null, activitySig: "", activityAt: 0, returnFocus: null };
 const bpage = $("#view-board-details");
 
 function panelBar(name) {
@@ -224,7 +224,7 @@ function panelBar(name) {
 function openBoardPanel(name) {
   if (state.task) closeDrawer();
   if (!state.panel) bp.returnFocus = document.activeElement;
-  Object.assign(bp, { name, data: null, draft: null, members: null, activity: null, activitySig: "", activityAt: 0 });
+  Object.assign(bp, { name, data: null, draft: null, members: null, repos: null, activity: null, activitySig: "", activityAt: 0 });
   state.panel = name;
   state.tab = "boards";
   writeURL();
@@ -241,6 +241,7 @@ async function loadPanel(name) {
     ensureMembers();
     renderPanel();
     loadActivity(name);
+    loadRepos(name);
   } catch (e) {
     if (bp.name !== name) return;
     fail(e);
@@ -305,7 +306,10 @@ async function refreshBoardPanel() {
     const changed = JSON.stringify(data) !== JSON.stringify(bp.data);
     bp.data = data;
     if (changed && !panelTyping()) renderPanel();
-    if (Date.now() - bp.activityAt > 10000) loadActivity(name);
+    if (Date.now() - bp.activityAt > 10000) {
+      loadActivity(name);
+      loadRepos(name);
+    }
   } catch {
     /* transient: the next refresh retries; a deleted board closes the page when it is next opened */
   }
@@ -359,7 +363,7 @@ function renderPanel() {
   }
   if (!admin) body.append(el("div", { class: "d-alert info bd-note" }, icon("shield"), el("span", { text: `You have ${ROLE_LABEL[role] || "read"} access. Only board admins can change these settings.` })));
 
-  body.append(bdDescription(d, admin), bdOverview(d), bdLanes(d, admin));
+  body.append(bdDescription(d, admin), bdOverview(d), bdLanes(d, admin), bdRepos(d, admin));
   if (admin && bp.members) {
     const m = section("Members", null, "bd-members");
     m.append(bp.members.node);

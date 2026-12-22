@@ -105,7 +105,9 @@ def close_merged(task_id, url, from_statuses=("review",)):
 
 def poll():
     """One scan pass. Returns the number of tasks auto-closed."""
-    candidates = []  # [task id, url, state]; GitLab state comes from mr_state, GitHub's filled in below
+    from agent_kanban.core import repos
+
+    candidates = []  # [task id, url, state, board]; GitLab state comes from mr_state, GitHub's filled in below
     gh_idx = []  # indexes into candidates that need a `gh` answer
     for task in k.list_tasks(status="review", board="*"):
         lnk = _link_for(task)
@@ -114,18 +116,20 @@ def poll():
         url = lnk["url"]
         if _is_github(url):
             gh_idx.append(len(candidates))
-            candidates.append([task["id"], url, None])
+            candidates.append([task["id"], url, None, task["board"]])
         else:
-            candidates.append([task["id"], url, str(lnk.get("state") or "").lower()])
+            candidates.append([task["id"], url, str(lnk.get("state") or "").lower(), task["board"]])
     if gh_idx:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
             for i, state in zip(gh_idx, ex.map(lambda j: _gh_state(candidates[j][1]), gh_idx)):
                 candidates[i][2] = state
     merged = 0
-    for task_id, url, state in candidates:
+    for task_id, url, state, board in candidates:
         if state != "merged":
             continue
         try:
+            if not repos.board_rules(url).get(board, True):  # the board turned auto-close off for this repository
+                continue
             if close_merged(task_id, url):
                 merged += 1
         except Exception as e:

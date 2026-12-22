@@ -145,9 +145,14 @@ def _complete_links(c, board):
     return changed
 
 
-def link_repo(board, spec, provider=None):
-    """Link a repository to a board and complete the short refs its tasks already have. Idempotent. SYSTEM only:
-    nothing here proves that the caller has access to the repository."""
+def web_url(repo):
+    return f"https://{repo['host']}/{repo['path']}"
+
+
+def link_repo(board, spec, provider=None, *, hook=None, auto_close=None):
+    """Link a repository to a board and complete the short refs its tasks already have. Idempotent. `hook`
+    ({uid, token_hash, ref, external_id}) replaces the repository's webhook; the replaced one's provider id comes
+    back as `old_hook_ref`. SYSTEM only: nothing here proves that the caller has access to the repository."""
     authz.require_system("linking a repository")
     provider, host, path = parse_repo(spec, provider)
     boards.require_existing(board)
@@ -155,31 +160,41 @@ def link_repo(board, spec, provider=None):
         repo = c.execute(
             "INSERT INTO repos(provider, host, path, created_at) VALUES(%s,%s,%s,%s) "
             "ON CONFLICT (provider, host, lower(path)) DO UPDATE SET path=excluded.path "
-            "RETURNING id, provider, host, path",
+            "RETURNING id, provider, host, path, hook_ref AS old_hook_ref",
             (provider, host, path, _k._now()),
         ).fetchone()
+        if hook:
+            c.execute(
+                "UPDATE repos SET hook_uid=%s, hook_token_hash=%s, hook_ref=%s, external_id=%s, last_event_at=NULL "
+                "WHERE id=%s",
+                (hook["uid"], hook["token_hash"], hook["ref"], hook["external_id"], repo["id"]),
+            )
         c.execute(
-            "INSERT INTO board_repos(board, repo_id, created_at) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-            (board, repo["id"], _k._now()),
+            "INSERT INTO board_repos AS br (board, repo_id, created_at, auto_close) "
+            "VALUES(%s,%s,%s,COALESCE(%s::boolean, TRUE)) "
+            "ON CONFLICT (board, repo_id) DO UPDATE SET auto_close = COALESCE(%s::boolean, br.auto_close)",
+            (board, repo["id"], _k._now(), auto_close, auto_close),
         )
         return {**dict(repo), "board": board, "tasks_updated": _complete_links(c, board)}
 
 
 def unlink_repo(board, spec, provider=None):
-    """Remove a repository from a board; one no board links any more is forgotten with its MR states."""
+    """Remove a repository from a board. One no board links any more is forgotten, with its MR states and its
+    webhook credentials (`forgotten`), so whatever its hook still sends is refused."""
     authz.require_system("unlinking a repository")
     provider, host, path = parse_repo(spec, provider)
     boards.require_existing(board)
     with _session(write=True) as c:
-        n = c.execute(
+        row = c.execute(
             "DELETE FROM board_repos br USING repos r WHERE r.id = br.repo_id AND br.board=%s AND r.provider=%s "
-            "AND r.host=%s AND lower(r.path)=lower(%s)",
+            "AND r.host=%s AND lower(r.path)=lower(%s) RETURNING r.id",
             (board, provider, host, path),
-        ).rowcount
-        if not n:
+        ).fetchone()
+        if not row:
             raise ValueError(f"{host}/{path} is not linked to board {board!r}")
         c.execute(boards.FORGET_UNLINKED_REPOS)
-    return {"ok": True}
+        left = c.execute("SELECT 1 FROM repos WHERE id=%s", (row["id"],)).fetchone()
+    return {"ok": True, "forgotten": left is None}
 
 
 def list_repos(board):
@@ -187,15 +202,92 @@ def list_repos(board):
     boards.require_existing(board, "read")
     with _session(write=False) as c:
         rows = c.execute(
-            "SELECT r.id, r.provider, r.host, r.path FROM board_repos br JOIN repos r ON r.id = br.repo_id "
+            "SELECT r.id, r.provider, r.host, r.path, r.external_id, r.hook_uid IS NOT NULL AS webhook, "
+            "r.last_event_at, br.auto_close FROM board_repos br JOIN repos r ON r.id = br.repo_id "
             "WHERE br.board=%s ORDER BY r.host, r.path",
             (board,),
             last=True,
         )
-        return [dict(r) for r in rows]
+        return [{**dict(r), "url": web_url(r)} for r in rows]
 
 
-def record_mr(url, state="", state_at=None, pipeline_status="", pipeline_id=None):
+def set_auto_close(board, repo_id, enabled):
+    """Whether a merged MR of this repository closes the board's tasks. Board admin."""
+    boards.require_existing(board, "admin")
+    if not isinstance(enabled, bool):
+        raise ValueError("auto_close must be true or false")
+    with _session(write=True) as c:
+        n = c.execute(
+            "UPDATE board_repos SET auto_close=%s WHERE board=%s AND repo_id=%s", (enabled, board, repo_id), last=True
+        ).rowcount
+    if not n:
+        raise ValueError("that repository is not linked to this board")
+
+
+# ---- what webhooks report ----------------------------------------------------------------------
+
+
+def hook_repo(uid):
+    """The repository a webhook URL belongs to, or None. SYSTEM only: the row carries the token hash."""
+    authz.require_system("hook_repo")
+    with _session(write=False) as c:
+        row = c.execute(
+            "SELECT id, provider, host, path, hook_token_hash, hook_ref FROM repos WHERE hook_uid=%s", (uid,), last=True
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def hook_ref(repo_id):
+    """The provider's id of a repository's webhook, '' when it has none. SYSTEM only."""
+    authz.require_system("hook_ref")
+    with _session(write=False) as c:
+        row = c.execute("SELECT hook_ref FROM repos WHERE id=%s", (repo_id,), last=True).fetchone()
+    return row["hook_ref"] if row else ""
+
+
+def touch_hook(repo_id):
+    """An authenticated delivery arrived."""
+    authz.require_system("touch_hook")
+    with _session(write=True) as c:
+        c.execute("UPDATE repos SET last_event_at=%s WHERE id=%s", (_k._now(), repo_id), last=True)
+
+
+def board_rules(url):
+    """{board: auto_close} of the boards that link the repository of an MR/PR URL. SYSTEM only."""
+    authz.require_system("board_rules")
+    parsed = parse_mr(url)
+    if parsed is None:
+        return {}
+    with _session(write=False) as c:
+        rows = c.execute(
+            "SELECT br.board, br.auto_close FROM board_repos br JOIN repos r ON r.id = br.repo_id "
+            "WHERE r.provider=%s AND r.host=%s AND lower(r.path)=lower(%s)",
+            parsed[:3],
+            last=True,
+        )
+        return {r["board"]: r["auto_close"] for r in rows}
+
+
+def _record_stmt(repo, number, state="", state_at=None, pipeline_status="", pipeline_id=None, head_sha=""):
+    return (
+        "INSERT INTO repo_mrs AS m "
+        "(repo_id, number, state, state_at, pipeline_status, pipeline_id, head_sha, updated_at) "
+        "SELECT id, %s, %s, %s::float8, %s, %s::bigint, %s, %s FROM repos "
+        "WHERE provider=%s AND host=%s AND lower(path)=lower(%s) "
+        "ON CONFLICT (repo_id, number) DO UPDATE SET "
+        "state = CASE WHEN excluded.state = '' OR excluded.state_at < m.state_at THEN m.state ELSE excluded.state END, "
+        "head_sha = CASE WHEN excluded.head_sha = '' OR excluded.state_at < m.state_at THEN m.head_sha "
+        "ELSE excluded.head_sha END, "
+        "state_at = GREATEST(m.state_at, excluded.state_at), "
+        "pipeline_status = CASE WHEN excluded.pipeline_status = '' OR excluded.pipeline_id < m.pipeline_id "
+        "THEN m.pipeline_status ELSE excluded.pipeline_status END, "
+        "pipeline_id = GREATEST(m.pipeline_id, excluded.pipeline_id), updated_at = excluded.updated_at "
+        "RETURNING state, pipeline_status",
+        (number, state, state_at, pipeline_status, pipeline_id, head_sha, _k._now(), *repo),
+    )
+
+
+def record_mr(url, state="", state_at=None, pipeline_status="", pipeline_id=None, head_sha=""):
     """Remember what a webhook said about an MR of a linked repository. Deliveries can arrive out of order: a
     state older than the stored one (`state_at`) or a pipeline older than the stored one (`pipeline_id`) is
     dropped, and '' means "not told". Returns the resulting {state, pipeline_status}, or None when no board links
@@ -204,21 +296,8 @@ def record_mr(url, state="", state_at=None, pipeline_status="", pipeline_id=None
     parsed = parse_mr(url)
     if parsed is None or parsed[1] is None:
         return None
-    provider, host, path, number = parsed
     with _session(write=True) as c:
         row = c.execute(
-            "INSERT INTO repo_mrs AS m (repo_id, number, state, state_at, pipeline_status, pipeline_id, updated_at) "
-            "SELECT id, %s, %s, %s::float8, %s, %s::bigint, %s FROM repos "
-            "WHERE provider=%s AND host=%s AND lower(path)=lower(%s) "
-            "ON CONFLICT (repo_id, number) DO UPDATE SET "
-            "state = CASE WHEN excluded.state = '' OR excluded.state_at < m.state_at THEN m.state "
-            "ELSE excluded.state END, "
-            "state_at = GREATEST(m.state_at, excluded.state_at), "
-            "pipeline_status = CASE WHEN excluded.pipeline_status = '' OR excluded.pipeline_id < m.pipeline_id "
-            "THEN m.pipeline_status ELSE excluded.pipeline_status END, "
-            "pipeline_id = GREATEST(m.pipeline_id, excluded.pipeline_id), updated_at = excluded.updated_at "
-            "RETURNING state, pipeline_status",
-            (number, state, state_at, pipeline_status, pipeline_id, _k._now(), provider, host, path),
-            last=True,
+            *_record_stmt(parsed[:3], parsed[3], state, state_at, pipeline_status, pipeline_id, head_sha), last=True
         ).fetchone()
     return dict(row) if row else None

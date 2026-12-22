@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Connect GitLab from the board page.** A new Repositories section signs in to GitLab, lists your projects and
+  sets up a webhook for the ones you add, each with its own token and limited to its own repository. Recent merge
+  request states are imported, "Close on merge" is a switch per repository, and branch pipelines are matched to
+  their MR by commit. The GitLab token is revoked when you finish, never stored. Needs a GitLab OAuth application
+  (`KANBAN_GITLAB_CLIENT_ID`, `KANBAN_GITLAB_CLIENT_SECRET`); see "Linked repositories" in `docs/OPERATIONS.md`.
+  Migration v26.
 - **Repositories linked to a board** (`agent-kanban repo link|unlink|list`, operator command). Short MR refs such
   as `be-app!12` never got a merge or pipeline state, because the project's full path was unknown; on a board that
   links the repository they now resolve, existing ones included. The GitLab webhook remembers the MR states of

@@ -82,6 +82,7 @@ class TestSchema(TempDBTestCase):
                 "repos",
                 "board_repos",
                 "repo_mrs",
+                "connect_grants",
             },
         )
         cols = {

@@ -238,8 +238,28 @@ a bad signature. Point the provider at `https://<public host>/hooks/<provider>` 
 
 ### Linked repositories
 
+Linking a repository to a board gives its tasks merge request and pipeline states as they happen, and lets short
+refs resolve. A board admin does it on the board page, under **Repositories**: "Add from GitLab" signs in to GitLab,
+lists the projects where that user is a Maintainer or Owner, and creates the project's webhook. The states of merge
+requests updated in the last 30 days are imported; importing never closes a task. "Close on merge" decides, per
+board and repository, whether a merged MR closes its tasks (from the `close_from` statuses). To renew a webhook
+that GitLab disabled, add the same project again.
+
+One-time setup: register an OAuth application on GitLab (confidential, scope **`api`**, redirect URI
+`https://<public host>/auth/connect/callback`) and set `KANBAN_GITLAB_CLIENT_ID` and `KANBAN_GITLAB_CLIENT_SECRET`
+(plus `KANBAN_GITLAB_HOST` for a self-managed instance). `KANBAN_PUBLIC_URL` must be reachable from GitLab.
+
+- `api` is the only GitLab scope that can create webhooks, and it can do everything the user can. The token is
+  therefore never kept: it is revoked when the dialog closes, unusable here after 15 minutes, and split between the
+  database and an HttpOnly cookie in the meantime.
+- Every repository has its own webhook, `POST /hooks/gitlab/<id>`, with its own random token (only the SHA-256 is
+  stored). It can only report on that repository, to the boards that link it.
+- Removing a repository later leaves its webhook on GitLab, because no token is kept. Its events are refused (401)
+  and the page links to the project's webhook settings.
+
 A short ref such as `be-app!12` names a project only by the end of its path, so neither `mr-sync` nor a webhook
-can resolve it. Link the repository to the board (operator command, run where the database is reachable):
+can resolve it. Without the GitLab application, an operator can link the repository where the database is reachable
+(no webhook is created; use `mr-sync` or the shared-secret webhook above):
 
 ```bash
 agent-kanban repo link acme/team/be-app --board acme     # or the repository URL; --provider github for a path
@@ -392,6 +412,7 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1`                                         | fraction of requests traced when `SENTRY_DSN` is set |
 | `KANBAN_WEBHOOK_GITHUB_SECRET` | (none) (`[webhook] github_secret`)         | enables `POST /hooks/github`; empty = every request 401 |
 | `KANBAN_WEBHOOK_GITLAB_SECRET` | (none) (`[webhook] gitlab_secret`)         | enables `POST /hooks/gitlab`; empty = every request 401 |
+| `KANBAN_GITLAB_CLIENT_ID` / `KANBAN_GITLAB_CLIENT_SECRET` | (none) (`[gitlab] client_id`, `client_secret`) | GitLab OAuth application for "Add from GitLab" on the board page |
 | `KANBAN_WEBHOOK_CLOSE_FROM` | `review,waiting_ci` (`[webhook] close_from`)  | statuses a merged event may close tasks from |
 | `KANBAN_REAP_INTERVAL_SECS` | `30`                                          | web reaper loop interval                     |
 | `KANBAN_LEASE_SECS`         | `1200`                                        | default claim lease                          |

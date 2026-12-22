@@ -46,6 +46,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
 )
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import oauth as oauth_routes
+from agent_kanban.server.routes import repos as repo_routes
 from agent_kanban.server.routes import tokens as token_routes
 from agent_kanban.server.routes.attachments import UPLOAD_PATH, UPLOAD_TYPES, AttachmentRoutes  # noqa: F401
 from agent_kanban.server.routes.board import _MEMBERS_RE, UNHANDLED, BoardRoutes  # noqa: F401
@@ -91,6 +92,7 @@ ROUTE_AUTH = {
     ("GET", "/api/s3-list"): "read",
     ("GET", "/api/stream"): "read",
     ("GET", "/api/boards/*/members"): "admin",
+    ("GET", "/api/boards/*/connect/projects"): "admin",
     ("GET", "/api/boards/*"): "read",
     ("POST", "/api/boards"): "write",
     ("PUT", "/api/boards/*"): "admin",
@@ -98,6 +100,8 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/rename"): "admin",
     ("POST", "/api/boards/*/archive"): "admin",
     ("POST", "/api/boards/*/invites"): "admin",
+    ("POST", "/api/boards/*/connect"): "admin",
+    ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
@@ -175,7 +179,7 @@ DRAIN_WAIT_SECS = 4.0  # SIGTERM: in-flight requests get this long to finish
 def _jobs():
     """The leader-only background loops (see runtime.JobRunner). The reaper also runs lazily on
     every core call; the loop keeps leases/pauses fresh when nobody hits the API."""
-    from agent_kanban.integrations import gitlab, mr_sync
+    from agent_kanban.integrations import connect, gitlab, mr_sync
     from agent_kanban.storage import gc
 
     warned_no_token = []
@@ -194,6 +198,7 @@ def _jobs():
         auth_routes.purge_flows()
         sessions.purge_expired()
         oauth.purge_expired()
+        connect.purge_grants()
 
     return [
         runtime.Job("reaper", k.reap, lambda: REAP_INTERVAL_SECS),
@@ -388,7 +393,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         # redirect chain that began on another site: authorize -> /oauth/consent -> /auth/login -> IdP -> /auth/callback
         # -> /oauth/consent. Those GETs only show a page or start a login; the consent answer is a same-origin POST.
         # Every other route still refuses a cross-site request.
-        idp_return = self.command == "GET" and path == "/auth/callback"
+        idp_return = self.command == "GET" and path in ("/auth/callback", repo_routes.CALLBACK)
         opens_shell = (
             self.command == "GET"
             and path in ("/", "/index.html", "/guide", "/oauth/authorize", "/oauth/consent", "/auth/login")
@@ -492,6 +497,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         if not self._authn("GET", path):
             return
         q = parse_qs(qs)
+        if repo_routes.handle_get(self, path, q):
+            return
         if path.startswith("/auth/"):
             return auth_routes.handle_get(self, path, q)
         if oauth_routes.handle_get(self, path, q):
@@ -535,11 +542,11 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return self._send(200, '{"ok":true}')
         self._send(503, json.dumps({"error": reason}))
 
-    def _hook(self, source):
-        """POST /hooks/<source>: read the (capped) raw body, let webhooks.py authenticate and apply it."""
+    def _hook(self, handle):
+        """POST /hooks/...: read the (capped) raw body, let webhooks.py authenticate and apply it."""
         self.connection.settimeout(30)
         raw = self._read_body(int(self.headers.get("Content-Length", 0)))
-        status, out = webhooks.handle(source, self.headers, raw)
+        status, out = handle(raw)
         self._send(status, json.dumps(out))
 
     def do_OPTIONS(self):
@@ -564,7 +571,10 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return self._send(403, '{"error":"forbidden origin"}')
         route = self.path.partition("?")[0]
         if route in webhooks.ROUTES:  # server-to-server, signature-authenticated: no Origin is normal
-            return self._hook(webhooks.ROUTES[route])
+            return self._hook(lambda raw: webhooks.handle(webhooks.ROUTES[route], self.headers, raw))
+        if route.startswith(webhooks.REPO_HOOK_PREFIX) and method == "POST":
+            uid = route[len(webhooks.REPO_HOOK_PREFIX) :]
+            return self._hook(lambda raw: webhooks.handle_repo(uid, self.headers, raw))
         if route.startswith("/oauth/"):  # its own content types (the token endpoint is form-encoded) and errors
             return oauth_routes.handle_write(self, method, route)
         if not self._authn(method, route):
@@ -590,7 +600,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             if handler is not None:
                 return handler(self, raw)
             a = json.loads(raw or b"{}")
-            if auth_routes.dispatch_write(self, method, path, a):
+            if auth_routes.dispatch_write(self, method, path, a) or repo_routes.dispatch_write(self, method, path, a):
                 return
             if self._boards_write(method, path, a):
                 return
