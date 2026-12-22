@@ -7,6 +7,7 @@ from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
     ACTIVE,
     BLOCKER_KINDS,
+    CLOSED,
     DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
     LIST_PAGE_MAX,
@@ -184,6 +185,28 @@ def set_mr_state(c, task_id, ref, state, pipeline_status, detail=""):
         or row["pipeline_status"] != pipeline_status
         or (bool(detail) and row["pipeline_detail"] != detail)
     )
+
+
+def mr_links_for_sync(board=None, closed_days=30):
+    """MR links whose cached state can still change, without hydrating tasks: every MR link of
+    an open task, plus a task closed within `closed_days` whose MR is not merged/closed yet
+    (a closed task's MR may merge later, and its state was never refreshed after the close).
+    Returns [{"task_id", "ref"}]. One query; board scope applies like any read."""
+    with _session(write=False) as c:
+        b = boards.resolve(board)[0]
+        fsql, fa = _task_filter(b, None, None, None)
+        cutoff = _k._now() - max(0, int(closed_days)) * 86400
+        rows = c.execute(
+            "SELECT tasks.id AS task_id, lk->>'ref' AS ref"
+            " FROM tasks CROSS JOIN LATERAL jsonb_array_elements(tasks.links::jsonb) lk"
+            " LEFT JOIN mr_state ms ON ms.task_id=tasks.id AND ms.ref=lk->>'ref'"
+            " WHERE lk->>'kind'='mr' AND (tasks.status != ALL(%s::text[])"
+            "   OR (tasks.updated_at >= %s AND COALESCE(ms.state,'') NOT IN ('merged','closed')))"
+            + fsql
+            + " ORDER BY tasks.id",
+            (list(CLOSED), cutoff, *fa),
+        )
+        return [dict(r) for r in rows]
 
 
 def sync_mr_state(task_id, ref, state, pipeline_status, detail=""):

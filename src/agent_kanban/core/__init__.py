@@ -120,6 +120,7 @@ from agent_kanban.core.tasks import (  # noqa: F401
     last_event_id,
     list_table,
     list_tasks,
+    mr_links_for_sync,
     preview_descriptions,
     project_fields,
     set_mr_state,

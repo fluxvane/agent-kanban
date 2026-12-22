@@ -40,6 +40,8 @@ DESCRIPTION_PREVIEW_CHARS = 200
 OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
 # The working set: open minus the backlog. Lists show it by default, and claim-next only draws from `todo`.
 ACTIVE = tuple(s for s in OPEN if s != "backlog")
+# Finished work: done or cancelled.
+CLOSED = ("done", "cancelled")
 
 
 STALE_SECS = config.setting("defaults", "stale_secs", 15 * 60, env="KANBAN_STALE_SECS")

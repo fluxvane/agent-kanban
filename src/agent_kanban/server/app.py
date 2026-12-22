@@ -178,9 +178,17 @@ def _jobs():
     from agent_kanban.integrations import gitlab, mr_sync
     from agent_kanban.storage import gc
 
+    warned_no_token = []
+
     def sync_mrs():
-        if gitlab.token():  # skip the whole board scan when nothing to check with
+        if gitlab.token():
             mr_sync.run()
+        elif not warned_no_token:  # once per process: every 300s would bury the log
+            warned_no_token.append(1)
+            runtime.log(
+                "mr-sync: no GitLab token (KANBAN_GITLAB_TOKEN or glab auth); MR states stay unsynced",
+                level="warning",
+            )
 
     def purge_auth():  # expired login flows and sessions: the daily gc alone lets them pile up
         auth_routes.purge_flows()

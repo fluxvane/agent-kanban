@@ -11,8 +11,7 @@ from agent_kanban import core as k
 from agent_kanban.auth import authz
 from agent_kanban.core import boards as _boards
 from agent_kanban.core import links as _links
-
-CLOSED = ("done", "cancelled")
+from agent_kanban.core._base import CLOSED
 
 # The archived side is cut with the very key the merge sorts by: the task's `updated_at` (`created_at`
 # when it has none), read out of the archived payload. Cutting by `closed_at` instead - a different

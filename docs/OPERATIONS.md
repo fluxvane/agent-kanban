@@ -244,9 +244,10 @@ agent-kanban doctor [--json]
 Checks: D01 python ≥ 3.11 · D02 database connection, `schema_version` and pool vs `max_connections` ·
 D03 web server health (its `db` must equal this process's) · D04 service label ·
 D05 MCP registration (reads only `mcpServers.kanban` from `.claude.json` files) · D06 stuck tasks ·
-D08 retention. Exit code 1 if any check is an error.
+D08 retention · D09 MR sync health (GitLab token found/missing and how many MR links have a synced state).
+Exit code 1 if any check is an error.
 
-`doctor` never creates or migrates a schema (D06/D08 are skipped until D02 is ok). To apply pending
+`doctor` never creates or migrates a schema (D06/D08/D09 are skipped until D02 is ok). To apply pending
 migrations explicitly (for example before upgrading a running server), run:
 
 ```bash

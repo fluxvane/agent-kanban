@@ -23,6 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
 
 ### Fixed
+- **MR state for closed tasks.** `mr-sync` now refreshes the MR links of tasks closed in the last 30 days
+  until the MR is merged or closed, instead of only ever scanning open tasks: a ticket closed before its
+  MR finished no longer keeps a blank merge/pipeline state. `doctor` D09 reports whether a GitLab token is
+  configured and how many MR links actually have a synced state, and the server logs one warning when the
+  periodic sync is skipped for lack of a token.
 - **Blocking needs a reason.** A task can no longer move to `blocked` without a `blocker_kind`: `core.update`
   refuses it for CLI `block` / `update --status blocked`, MCP `kanban_update` and the web API alike, with
   `--force` (CLI) / `force=true` (MCP) as the urgent bypass. The web drawer and drag-and-drop ask for the kind
