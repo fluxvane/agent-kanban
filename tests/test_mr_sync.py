@@ -293,6 +293,27 @@ class TestMrSyncRun(TempDBTestCase):
         out = mr_sync.run(tok="tok", fetch=lambda *a: {"state": "opened", "pipeline_status": "running"}, closed_days=0)
         self.assertEqual(out["checked"], 0)
 
+    def test_terminal_mr_on_an_open_task_is_not_resynced(self):
+        t = k.add_task("a")
+        k.update(t["id"], "MAIN", mr="be-app!1")
+        k.sync_mr_state(t["id"], "be-app!1", "merged", "success")
+        calls = []
+
+        def fake_fetch(*a):
+            calls.append(a)
+            return {"state": "merged", "pipeline_status": "success"}
+
+        out = mr_sync.run(tok="tok", fetch=fake_fetch)
+        self.assertEqual(out["checked"], 0)
+        self.assertEqual(calls, [])
+
+    def test_merged_mr_with_a_running_pipeline_is_resynced(self):
+        t = k.add_task("a")
+        k.update(t["id"], "MAIN", mr="be-app!1")
+        k.sync_mr_state(t["id"], "be-app!1", "merged", "running")
+        out = mr_sync.run(tok="tok", fetch=lambda *a: {"state": "merged", "pipeline_status": "success"})
+        self.assertEqual(out["checked"], 1)
+
 
 class TestMrSyncCli(TempDBTestCase):
     def _run(self, *args, env=None):

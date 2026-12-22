@@ -188,9 +188,10 @@ def set_mr_state(c, task_id, ref, state, pipeline_status, detail=""):
 
 
 def mr_links_for_sync(board=None, closed_days=30):
-    """MR links whose cached state can still change, without hydrating tasks: every MR link of
-    an open task, plus a task closed within `closed_days` whose MR is not merged/closed yet
-    (a closed task's MR may merge later, and its state was never refreshed after the close).
+    """MR links whose cached state can still change, without hydrating tasks: a merged/closed
+    MR whose pipeline is no longer running is skipped (nothing left to learn), every other MR
+    link of an open task is kept, and a closed task's is kept only within `closed_days` (its MR
+    may merge later, and its state was never refreshed after the close).
     Returns [{"task_id", "ref"}]. One query; board scope applies like any read."""
     with _session(write=False) as c:
         b = boards.resolve(board)[0]
@@ -200,10 +201,10 @@ def mr_links_for_sync(board=None, closed_days=30):
             "SELECT tasks.id AS task_id, lk->>'ref' AS ref"
             " FROM tasks CROSS JOIN LATERAL jsonb_array_elements(tasks.links::jsonb) lk"
             " LEFT JOIN mr_state ms ON ms.task_id=tasks.id AND ms.ref=lk->>'ref'"
-            " WHERE lk->>'kind'='mr' AND (tasks.status != ALL(%s::text[])"
-            "   OR (tasks.updated_at >= %s AND COALESCE(ms.state,'') NOT IN ('merged','closed')))"
-            + fsql
-            + " ORDER BY tasks.id",
+            " WHERE lk->>'kind'='mr'"
+            "   AND NOT (COALESCE(ms.state,'') IN ('merged','closed')"
+            "     AND COALESCE(ms.pipeline_status,'') NOT IN ('running','pending'))"
+            "   AND (tasks.status != ALL(%s::text[]) OR tasks.updated_at >= %s)" + fsql + " ORDER BY tasks.id",
             (list(CLOSED), cutoff, *fa),
         )
         return [dict(r) for r in rows]
