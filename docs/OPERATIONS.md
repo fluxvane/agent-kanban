@@ -233,7 +233,23 @@ a bad signature. Point the provider at `https://<public host>/hooks/<provider>` 
   AND whose status is in `close_from` go to `done` with `status:done` + `merged` events (agent SYSTEM), the
   same transaction the merge poller uses (the poller stays on as a fallback). Closed without merge only adds an
   `mr_closed` note. GitLab `Pipeline Hook` refreshes `mr_state.pipeline_status`. Other events answer `200 ignored`.
+- GitLab events refresh `mr_state` of closed tasks too: a task is often closed before its MR merges.
 - Responses are small summaries (`{"closed":[ids]}`); the payload is never echoed.
+
+### Linked repositories
+
+A short ref such as `be-app!12` names a project only by the end of its path, so neither `mr-sync` nor a webhook
+can resolve it. Link the repository to the board (operator command, run where the database is reachable):
+
+```bash
+agent-kanban repo link acme/team/be-app --board acme     # or the repository URL; --provider github for a path
+agent-kanban repo list --board acme
+agent-kanban repo unlink acme/team/be-app --board acme
+```
+
+Linking completes the refs that tasks of the board already have; new ones resolve when attached. A ref that fits
+two linked repositories is refused: use the full path or the URL. For linked GitLab repositories the webhook also
+remembers every MR's state for 90 days, so an MR attached after it merged shows its state at once.
 
 ## doctor
 

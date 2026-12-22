@@ -371,7 +371,8 @@ def list_boards(include_archived=False):
 
 DESCRIPTION_MAX = 2000
 _TABLE_LABEL = {"tasks": "task(s)", "task_archive": "archived task(s)", "presence": "agent presence row(s)"}
-_OWNED_TABLES = ("boards", "board_members")  # rows that go away with the board itself
+_OWNED_TABLES = ("boards", "board_members", "board_repos")  # rows that go away with the board itself
+FORGET_UNLINKED_REPOS = "DELETE FROM repos r WHERE NOT EXISTS (SELECT 1 FROM board_repos br WHERE br.repo_id = r.id)"
 
 
 def _not_found(name):
@@ -604,7 +605,8 @@ def delete_board(name):
             raise ValueError(f"board {name!r} is not empty ({what}): archive it instead, or remove those first")
         c.batch(
             ("DELETE FROM board_members WHERE board=%s", (name,)),
-            ("DELETE FROM boards WHERE name=%s", (name,)),
+            ("DELETE FROM boards WHERE name=%s", (name,)),  # board_repos goes with it (cascade)
+            (FORGET_UNLINKED_REPOS, ()),
             last=True,
         )
     _RESOLVE_CACHE.clear()

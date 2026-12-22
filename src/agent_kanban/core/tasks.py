@@ -192,13 +192,13 @@ def mr_links_for_sync(board=None, closed_days=30):
     MR whose pipeline is no longer running is skipped (nothing left to learn), every other MR
     link of an open task is kept, and a closed task's is kept only within `closed_days` (its MR
     may merge later, and its state was never refreshed after the close).
-    Returns [{"task_id", "ref"}]. One query; board scope applies like any read."""
+    Returns [{"task_id", "ref", "url"}]. One query; board scope applies like any read."""
     with _session(write=False) as c:
         b = boards.resolve(board)[0]
         fsql, fa = _task_filter(b, None, None, None)
         cutoff = _k._now() - max(0, int(closed_days)) * 86400
         rows = c.execute(
-            "SELECT tasks.id AS task_id, lk->>'ref' AS ref"
+            "SELECT tasks.id AS task_id, lk->>'ref' AS ref, lk->>'url' AS url"
             " FROM tasks CROSS JOIN LATERAL jsonb_array_elements(tasks.links::jsonb) lk"
             " LEFT JOIN mr_state ms ON ms.task_id=tasks.id AND ms.ref=lk->>'ref'"
             " WHERE lk->>'kind'='mr'"

@@ -79,6 +79,9 @@ class TestSchema(TempDBTestCase):
                 "oauth_grants",
                 "oauth_refresh_used",
                 "runtime_state",
+                "repos",
+                "board_repos",
+                "repo_mrs",
             },
         )
         cols = {

@@ -34,7 +34,10 @@ Effects (all as the SYSTEM principal, matched by normalized PR/MR URL against `p
   go to `done` via merge_poller.close_merged (the same transactional close as the poller, which stays
   as the fallback); a task in any other status is left alone;
 - closed without merge -> an `mr_closed` note on the matching open tasks, no status change;
-- GitLab merge/close/pipeline events also refresh `mr_state` of the matching open tasks.
+- GitLab merge/close/pipeline events also refresh `mr_state` of the matching tasks, closed ones included (a task
+  is often closed before its MR merges);
+- for a repository linked to a board (core/repos.py) every MR and pipeline event is remembered, so an MR attached
+  to a task later shows its state at once, and out-of-order deliveries are dropped.
 The response is a small summary of task ids; payload content is never echoed.
 """
 
@@ -42,10 +45,12 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from agent_kanban import config
 from agent_kanban import core as k
+from agent_kanban.core import repos
 from agent_kanban.integrations import merge_poller
 from agent_kanban.server import runtime
 
@@ -109,7 +114,7 @@ def normalize_url(url):
 
 
 def _matches(statuses, key):
-    """[(task_id, status, link)] of open tasks in `statuses` with a pr/mr link whose URL normalizes
+    """[(task_id, status, link)] of the tasks in `statuses` with a pr/mr link whose URL normalizes
     to `key`. The SQL prefilter (last two path segments, e.g. `pull/42`) keeps the JSON scan to a
     handful of rows; the exact comparison is done here."""
     needle = "/".join(key.split("/")[-2:]).lower()
@@ -135,12 +140,21 @@ def _matches(statuses, key):
 # --- effects ----------------------------------------------------------------------------------
 
 
+def _timestamp(value):
+    """Epoch seconds of a GitLab time (`2026-01-31T10:00:00Z` or `2026-01-31 10:00:00 UTC`), or None."""
+    try:
+        d = datetime.fromisoformat(value.replace(" UTC", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return d.timestamp() if d.tzinfo else None
+
+
 def _merged(url, *, gitlab):
     key = normalize_url(url)
     if key is None:
         return {"closed": []}
     allowed = close_from()
-    matches = _matches(k.OPEN, key)
+    matches = _matches(k.STATUSES, key)
     closed = [
         tid for tid, status, lnk in matches if status in allowed and merge_poller.close_merged(tid, lnk["url"], allowed)
     ]
@@ -154,9 +168,11 @@ def _closed(url, *, gitlab):
     key = normalize_url(url)
     if key is None:
         return {"closed": []}
-    matches = _matches(k.OPEN, key)
+    matches = _matches(k.STATUSES, key)
     noted = []
-    for tid, _status, lnk in matches:
+    for tid, status, lnk in matches:
+        if status not in k.OPEN:
+            continue
         with k._session(write=True) as c:
             c.execute(*k._event_stmt(tid, "SYSTEM", "mr_closed", lnk["url"]), last=True)
         noted.append(tid)
@@ -202,10 +218,16 @@ def _gitlab(p):
         if not isinstance(attrs, dict) or not isinstance(attrs.get("url"), str):
             return None
         action, state = attrs.get("action"), attrs.get("state")
+        known = None
+        if state in ("opened", "closed", "merged"):
+            known = repos.record_mr(attrs["url"], state, _timestamp(attrs.get("updated_at")))
         if action == "merge" and state in (None, "merged"):
             return _merged(attrs["url"], gitlab=True)
         if action == "close":
             return _closed(attrs["url"], gitlab=True)
+        if known:  # opened, reopened, updated: only tracked for linked repositories
+            matches = _matches(k.STATUSES, normalize_url(attrs["url"]))
+            return {"closed": [], "synced": _sync_mr_state(matches, known["state"], known["pipeline_status"] or None)}
         return None
     if kind == "pipeline":
         attrs, mr = p.get("object_attributes"), p.get("merge_request")
@@ -216,7 +238,12 @@ def _gitlab(p):
         if key is None or not isinstance(status, str):
             return None
         state = mr.get("state") if isinstance(mr.get("state"), str) else None
-        return {"closed": [], "synced": _sync_mr_state(_matches(k.OPEN, key), state, status)}
+        pipeline_id = attrs.get("id") if isinstance(attrs.get("id"), int) else None
+        # The MR state in a pipeline event has no time of its own: time 0 never overrides a dated one.
+        known = repos.record_mr(mr["url"], state or "", 0, status, pipeline_id)
+        if known:
+            state, status = known["state"], known["pipeline_status"]
+        return {"closed": [], "synced": _sync_mr_state(_matches(k.STATUSES, key), state, status)}
     return None
 
 

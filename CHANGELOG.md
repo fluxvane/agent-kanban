@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Repositories linked to a board** (`agent-kanban repo link|unlink|list`, operator command). Short MR refs such
+  as `be-app!12` never got a merge or pipeline state, because the project's full path was unknown; on a board that
+  links the repository they now resolve, existing ones included. The GitLab webhook remembers the MR states of
+  linked repositories, so an MR attached after it merged shows its state at once. Migration v25 adds `repos`,
+  `board_repos` and `repo_mrs`. See "Linked repositories" in `docs/OPERATIONS.md`.
 - **A backlog for planned work.** `backlog` is a new status before `todo`: open, but parked. Create a task
   there (`add --status backlog`, `kanban_add status="backlog"`, or "Add to: Backlog" in the web dialog) and
   it is never handed out by `claim`: claim-next only draws from `todo`, and claim-by-id answers
@@ -23,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
 
 ### Fixed
+- **GitLab webhooks update closed tasks.** A merge or pipeline event now refreshes the MR state of tasks that
+  were already closed; out-of-order deliveries no longer overwrite newer states of linked repositories.
 - **MR state for closed tasks.** `mr-sync` now refreshes the MR links of tasks closed in the last 30 days
   until the MR is merged or closed, instead of only ever scanning open tasks: a ticket closed before its
   MR finished no longer keeps a blank merge/pipeline state. `doctor` D09 reports whether a GitLab token is

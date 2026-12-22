@@ -77,6 +77,8 @@ def fetch_mr_state(host, project_path, iid, tok, *, http=None):
         return None
     if host.lower() != default_host().lower():
         return None  # the token belongs to one GitLab: a host named in a task link must never receive it
+    if "/" not in project_path:
+        return None  # `be-app!1` on a board that links no such repository: always a 404, do not spend a request
     http = http or _http_get
     encoded_path = urllib.parse.quote(project_path, safe="")
     url = f"https://{host}/api/v4/projects/{encoded_path}/merge_requests/{iid}"

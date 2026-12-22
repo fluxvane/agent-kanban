@@ -14,6 +14,7 @@
   agent-kanban show 12 | get 12 | agents   # show/get are aliases; --full for events
   agent-kanban context [--json]
   agent-kanban board list|show|add-lane|rename
+  agent-kanban repo link acme/team/be-app --board acme   # lets that board resolve be-app!12 (also: unlink, list)
   agent-kanban doctor [--json]
   agent-kanban gc [--dry-run] [--json]   # retention: archive old closed tasks, trim heartbeats
   agent-kanban worktree bind PATH --agent W97 --task 42   # enable hooks for that directory
@@ -27,7 +28,7 @@
 
 The database is PostgreSQL: set KANBAN_DATABASE_URL (or [storage] database_url in config.toml).
 Remote mode (KANBAN_URL + KANBAN_TOKEN, or `login`) talks to a hosted server over HTTPS instead: no database
-driver or credentials needed; operator commands (gc, migrate, doctor, service, serve, mr-sync) stay local.
+driver or credentials needed; operator commands (gc, migrate, doctor, service, serve, mr-sync, repo) stay local.
 Global flags work before or after the subcommand: --db URL, --board NAME, --json.
 Any of add/claim/update/done/block/pause accept --op-id <token>: a repeated
 op-id returns the original result without a second effect (safe retries).
@@ -291,6 +292,15 @@ def _parser():
     _globals(x, suppress=True)
     x = s.add_parser("mr-sync", help="refresh GitLab MR state/pipeline for every open task's linked MRs")
     _globals(x, suppress=True)
+    x = s.add_parser("repo", help="repositories linked to a board, so short MR refs (be-app!12) resolve")
+    _globals(x, suppress=True)
+    rs = x.add_subparsers(dest="repo_cmd", required=True)
+    for name in ("link", "unlink", "list"):
+        y = rs.add_parser(name)
+        _globals(y, suppress=True)
+        if name != "list":
+            y.add_argument("repo", help="repository URL or full path (group/project)")
+            y.add_argument("--provider", choices=["gitlab", "github"], help="for a path; default gitlab")
     x = s.add_parser("gc", help="archive old closed tasks, trim heartbeats, forget idle agents")
     _globals(x, suppress=True)
     x.add_argument("--dry-run", action="store_true")
@@ -811,6 +821,20 @@ def main(argv=None):
                 print(f"{where}: already at schema_version {after}")
             else:
                 print(f"migrated {where}: schema_version {before} -> {after}")
+        elif a.cmd == "repo":
+            from agent_kanban.core import repos
+
+            board = boards.resolve(board_arg)[0]
+            if a.repo_cmd == "link":
+                out = repos.link_repo(board, a.repo, a.provider)
+                text = f"ok: {out['host']}/{out['path']} -> board {board}; links completed on {out['tasks_updated']} task(s)"
+            elif a.repo_cmd == "unlink":
+                out = repos.unlink_repo(board, a.repo, a.provider)
+                text = "ok"
+            else:
+                out = repos.list_repos(board)
+                text = "\n".join(f"{r['provider']} {r['host']}/{r['path']}" for r in out) or "no linked repository"
+            print(k.dumps(out) if as_json else text)
         elif a.cmd == "mr-sync":
             from agent_kanban.integrations import mr_sync
 

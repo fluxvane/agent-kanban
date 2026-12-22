@@ -40,9 +40,9 @@ REMOTE_COMMANDS = (
     "list add claim update move done block pause hb show get agents context board mcp hook hooks worktree "
     "login logout whoami"
 ).split()
-LOCAL_ONLY_COMMANDS = ("gc", "migrate", "doctor", "service", "serve", "mr-sync")
+LOCAL_ONLY_COMMANDS = ("gc", "migrate", "doctor", "service", "serve", "mr-sync", "repo")
 CLIENT_MODULES = ("authz", "boards", "config", "core", "hooks", "mcp_server", "remote", "worktree")
-OPERATOR_MODULES = ("app", "db", "doctor", "gc", "mr_sync", "service")
+OPERATOR_MODULES = ("app", "db", "doctor", "gc", "mr_sync", "repos", "service")
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 

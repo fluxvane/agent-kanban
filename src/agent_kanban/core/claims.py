@@ -7,6 +7,7 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
+from agent_kanban.core import repos as _repos
 from agent_kanban.core._base import (
     BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
@@ -432,6 +433,8 @@ def update(
             # The hierarchy around the task: its parent's type and its children's types.
             stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
             stmts.append(("SELECT DISTINCT type FROM tasks WHERE parent_id=%s", (tid,)))
+        if mr or link:
+            stmts.append(_repos.for_task_stmt(tid))  # always last: read as curs[-1]
         curs = c.batch(*pre, *stmts)
         hit, result = _op_replay(curs, op_id, "update")
         if hit:
@@ -588,8 +591,10 @@ def update(
         if old_status == "paused" and new_status != "paused":
             sets.append("paused_until=NULL")
 
+        mr_writes = []
         if mr_clean or link_clean:
             cur_links = _links.merged(r)
+            n_old = len(cur_links)
             refs = {x.get("ref") for x in cur_links}
             if mr_clean:
                 # "a!1,a!2" is two refs.
@@ -599,6 +604,9 @@ def update(
                         cur_links.append(_links.parse(ref))
             if link_clean and link_clean not in refs:
                 cur_links.append(_links.parse(link_clean))
+            board_repos = curs[-1].fetchall()
+            for lk in cur_links[n_old:]:
+                mr_writes += _repos.attach_stmts(tid, lk, board_repos)
             sets.append("links=%s")
             a.append(json.dumps(cur_links, ensure_ascii=False))
         if report_clean is not None:
@@ -621,7 +629,7 @@ def update(
                 sets.append(f"{col}=%s")
                 a.append(val)
         a.append(tid)
-        writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a)]
+        writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a), *mr_writes]
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would

@@ -25,7 +25,7 @@ def run(board=None, fetch=None, tok=None, closed_days=30):
     fetch = fetch or gl.fetch_mr_state
     checked = changed = skipped = 0
     for row in k.mr_links_for_sync(board=board or "*", closed_days=closed_days):
-        parsed = gl.parse_mr_ref(row["ref"])
+        parsed = gl.parse_mr_ref(row["url"] or row["ref"])  # the url knows the full path of a short ref
         if not parsed:
             skipped += 1
             continue

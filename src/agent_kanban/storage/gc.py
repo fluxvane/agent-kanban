@@ -29,6 +29,7 @@ from agent_kanban.storage import db as _db
 OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
 OPS_TTL_SECS = 24 * 3600
 WEBHOOK_DELIVERY_TTL_SECS = 7 * 24 * 3600
+REPO_MR_TTL_SECS = 90 * 24 * 3600
 STAMP_KEY = "gc.last"
 
 
@@ -64,6 +65,7 @@ def _selectors(now, cfg):
             "FROM webhook_deliveries WHERE received_at < %s",
             [now - WEBHOOK_DELIVERY_TTL_SECS],
         ),
+        "old_repo_mrs": ("FROM repo_mrs WHERE updated_at < %s", [now - REPO_MR_TTL_SECS]),
     }
 
 
