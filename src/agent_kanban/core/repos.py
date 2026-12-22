@@ -301,3 +301,44 @@ def record_mr(url, state="", state_at=None, pipeline_status="", pipeline_id=None
             *_record_stmt(parsed[:3], parsed[3], state, state_at, pipeline_status, pipeline_id, head_sha), last=True
         ).fetchone()
     return dict(row) if row else None
+
+
+def mrs_with_head(repo_url, sha):
+    """URLs of the known MRs whose head is commit `sha`: a branch pipeline names a commit, not an MR. SYSTEM only."""
+    authz.require_system("mrs_with_head")
+    try:
+        repo = parse_repo(repo_url)
+    except ValueError:
+        return []
+    with _session(write=False) as c:
+        rows = c.execute(
+            "SELECT r.provider, r.host, r.path, m.number FROM repo_mrs m JOIN repos r ON r.id = m.repo_id "
+            "WHERE r.provider=%s AND r.host=%s AND lower(r.path)=lower(%s) AND m.head_sha=%s ORDER BY m.number",
+            (*repo, sha),
+            last=True,
+        )
+        return [mr_url(r, r["number"]) for r in rows]
+
+
+def import_mrs(board, spec, mrs):
+    """Record a list of {number, state, state_at, head_sha} read from the provider and show it on the board's
+    tasks. No task changes status: only what happens from now on closes tasks. SYSTEM only."""
+    authz.require_system("import_mrs")
+    repo = parse_repo(spec)
+    with _session(write=True) as c:
+        if mrs:
+            c.batch(*(_record_stmt(repo, m["number"], m["state"], m["state_at"], head_sha=m["head_sha"]) for m in mrs))
+        c.execute(
+            "INSERT INTO mr_state AS s (task_id, ref, state, pipeline_status, checked_at) "
+            "SELECT DISTINCT t.id, lk->>'ref', m.state, m.pipeline_status, %s::float8 "
+            "FROM tasks t CROSS JOIN LATERAL jsonb_array_elements(t.links::jsonb) lk "
+            "JOIN repos r ON r.provider=%s AND r.host=%s AND lower(r.path)=lower(%s) "
+            "JOIN repo_mrs m ON m.repo_id = r.id "
+            "AND lower(lk->>'url') = lower('https://' || r.host || '/' || r.path || '/-/merge_requests/' || m.number) "
+            "WHERE t.board=%s AND lk->>'kind'='mr' "
+            "ON CONFLICT (task_id, ref) DO UPDATE SET state = excluded.state, checked_at = excluded.checked_at, "
+            "pipeline_status = COALESCE(NULLIF(excluded.pipeline_status, ''), s.pipeline_status)",
+            (_k._now(), *repo, board),
+            last=True,
+        )
+    return len(mrs)
