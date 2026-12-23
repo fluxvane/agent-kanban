@@ -128,11 +128,11 @@ def _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree=""):
         if overlaps:
             who = "; ".join(f"#{o['id']} ({o['assignee'] or 'unassigned'})" for o in overlaps)
             extra.append(_event_stmt(tid, agent, "overlap_warning", f"repo={new_repo}: {who}"[:500]))
-        curs = c.batch(*extra, *_task_stmts(tid), last=not op_id)
-        out = _task_from(curs[len(extra) :])
+        curs = c.batch(*extra, *_task_stmts(tid, docs=True), last=not op_id)
+        out = _task_from(curs[len(extra) :], docs=True)
     else:
-        curs = c.batch(*stmts, *_task_stmts(tid), last=not op_id)
-        out = _task_from(curs[len(stmts) :])
+        curs = c.batch(*stmts, *_task_stmts(tid, docs=True), last=not op_id)
+        out = _task_from(curs[len(stmts) :], docs=True)
     if overlaps:
         out["overlap_warning"] = overlaps
     if op_id:

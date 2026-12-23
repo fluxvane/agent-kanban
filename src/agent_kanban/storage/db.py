@@ -431,6 +431,11 @@ CREATE TABLE doc_tasks (
 CREATE INDEX idx_doc_tasks_task ON doc_tasks(task_id);
 """
 
+# v29: the archived children of a task, for the progress of the docs linked to it (core/docs.py _work_stmt).
+_V29_ARCHIVE_PARENT = """
+CREATE INDEX idx_task_archive_parent ON task_archive ((payload::jsonb #>> '{task,parent_id}'));
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -451,6 +456,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (26, _V26_REPO_HOOKS),
     (27, _V27_REPO_CHECKS),
     (28, _V28_DOCS),
+    (29, _V29_ARCHIVE_PARENT),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

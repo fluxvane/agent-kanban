@@ -480,6 +480,10 @@ def _doc(a, k, board, as_json):
             return 0
         if d.get("notice"):
             print(f"> {d['notice']}\n")
+        if d.get("work"):  # stderr: the output stays the doc itself
+            left = "".join(f" #{t['id']}" for t in d["work"] if t["status"] not in ("done", "cancelled"))
+            done = f"{d['progress']['done']}/{d['progress']['total']} tasks done"
+            print(done + (f"; open:{left}" if left else ""), file=sys.stderr)
         if "body" in d:
             sys.stdout.write(d["body"])
         else:

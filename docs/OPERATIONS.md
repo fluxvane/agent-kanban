@@ -382,6 +382,9 @@ agent-kanban doc export ./docs-export                 # every doc as <slug>.md, 
   differs from the board unless `--force` is given.
 - A replaced doc gets status `superseded` with the slug of its replacement. It leaves the default list, and reading it
   says what to read instead. `archived` also leaves the default list.
+- Link a plan to its epic (`--task <epic id>`): an agent that claims or opens any task under that epic then gets the plan
+  in `docs`, unless the epic is hidden from it. Reading the plan shows its progress; closed tasks still count after `gc`
+  archived them.
 - Secrets are removed before storing, as in tasks; the writer is told which lines. A doc holds at most 256 KiB.
 - `gc` keeps the newest 50 revisions of each doc. Links to tasks survive the task archive. A board that has docs
   cannot be deleted.

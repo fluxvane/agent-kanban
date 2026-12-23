@@ -246,6 +246,67 @@ class TestLifecycle(TempDBTestCase):
         self.assertEqual(k.write_doc("d", "A", board="p", append="y")["rev"], 2)
 
 
+class TestTaskDocs(TempDBTestCase):
+    def slugs(self, task):
+        return [d["slug"] for d in task["docs"]]
+
+    def test_a_subtask_brings_the_docs_of_its_parents_plans_first(self):
+        epic = k.add_task("epic", type="epic")["id"]
+        story = k.add_task("story", parent_id=epic)["id"]
+        sub = k.add_task("sub", parent_id=story)["id"]
+        sibling = k.add_task("sibling", parent_id=epic)["id"]
+        k.write_doc("the-plan", "A", body="# Plan", kind="plan", tasks=[epic, story])
+        k.write_doc("own-note", "A", body="x", tasks=[sub])
+        k.write_doc("not-mine", "A", body="x", tasks=[sibling])
+        got = k.claim("W1", sub)
+        self.assertEqual(self.slugs(got), ["the-plan", "own-note"])
+        self.assertEqual(
+            got["docs"][0],
+            {"board": "default", "slug": "the-plan", "kind": "plan", "title": "Plan", "age_days": 0},
+        )
+        self.assertEqual(self.slugs(k.get_task(sub)), ["the-plan", "own-note"])
+        self.assertEqual(self.slugs(k.get_task(epic)), ["the-plan"])
+        self.assertEqual(self.slugs(k.claim("W2", repo="r", board="default")), ["the-plan"])  # the next task: story
+        self.assertEqual(k.compact(got)["docs"], got["docs"])
+        self.assertNotIn("docs", k.update(sub, "W1", "in_progress"))
+
+    def test_a_replaced_doc_leads_to_the_current_one(self):
+        tid = k.add_task("t")["id"]
+        k.write_doc("v1", "A", body="x", tasks=[tid])
+        k.write_doc("v2", "A", body="x")
+        k.write_doc("v3", "A", body="x")
+        k.write_doc("gone", "A", body="x", tasks=[tid], status="archived")
+        k.write_doc("v1", "A", superseded_by="v2")
+        self.assertEqual(self.slugs(k.get_task(tid)), ["v2"])
+        k.write_doc("v2", "A", superseded_by="v3")
+        self.assertEqual(self.slugs(k.get_task(tid)), ["v3"])
+        k.write_doc("v3", "A", status="archived")
+        self.assertEqual(self.slugs(k.get_task(tid)), [])
+        self.assertNotIn("docs", k.compact(k.get_task(tid)))
+
+    def test_progress_counts_children_and_archived_tasks(self):
+        clock = self.fake_clock()
+        epic = k.add_task("epic", type="epic")["id"]
+        done, dropped = (k.add_task(t, parent_id=epic)["id"] for t in ("done", "dropped"))
+        loose = k.add_task("loose")["id"]
+        k.write_doc("plan", "A", body="x", tasks=[epic, loose, done])
+        k.update(done, "OWNER", "done")
+        k.update(dropped, "OWNER", "cancelled")
+        clock.advance(20 * 86400)
+        self.assertEqual(gc.run(now=clock())["archived"], 2)
+        left = k.add_task("left", parent_id=epic)["id"]
+        d = k.get_doc("plan")
+        self.assertEqual(
+            [(t["id"], t["status"]) for t in d["work"]],
+            [(done, "done"), (dropped, "cancelled"), (loose, "todo"), (left, "todo")],
+        )
+        self.assertEqual(d["work"][0], {"id": done, "title": "done", "status": "done", "type": "task"})
+        self.assertEqual(d["progress"], {"done": 1, "total": 4})
+        self.assertNotIn("work", k.get_doc("plan", rev=1))
+        k.write_doc("free", "A", body="x")
+        self.assertNotIn("progress", k.get_doc("free"))
+
+
 class TestAccess(AuthzCase):
     def test_members_share_docs_and_outsiders_cannot_tell_they_exist(self):
         with authz.use(self.principals["viewer"]):
@@ -281,12 +342,45 @@ class TestAccess(AuthzCase):
             with self.assertRaisesRegex(ValueError, f"task {secret} not found"):
                 k.write_doc("plan", "W2", board="alpha", tasks=[secret])
 
+    def test_a_hidden_parent_brings_no_docs_and_hidden_work_is_not_counted(self):
+        with authz.use(self.principals["viewer"]):
+            epic = k.add_task("private epic", board="alpha", type="epic")["id"]
+            child = k.add_task("child", board="alpha", parent_id=epic)["id"]
+            shared = k.add_task("shared", board="alpha")["id"]
+            k.write_doc("plan", "W1", board="alpha", body="x", tasks=[epic])
+            k.write_doc("other", "W1", board="alpha", body="x", tasks=[shared])
+            self.assertEqual([d["slug"] for d in k.get_task(child)["docs"]], ["plan"])
+        with self.as_system(), k._session(write=True) as c:
+            c.execute(
+                "UPDATE tasks SET user_id=%s WHERE id = ANY(%s::bigint[])",
+                (self.principals["editor"].user_id, [child, shared]),
+            )
+        with authz.use(self.principals["editor"]):
+            self.assertEqual(k.get_task(child)["docs"], [])
+            self.assertEqual([d["slug"] for d in k.get_task(shared)["docs"]], ["other"])
+            self.assertNotIn("work", k.get_doc("plan", board="alpha"))
+        with authz.use(self.principals["viewer"]):
+            self.assertEqual([t["id"] for t in k.get_doc("plan", board="alpha")["work"]], [epic])
+
 
 class TestSurfaces(TempDBTestCase):
     def cli(self, *args, code=0):
         r = subprocess.run([sys.executable, "-m", "agent_kanban", *args], capture_output=True, text=True)
         self.assertEqual(r.returncode, code, r.stderr)
         return r
+
+    def test_an_agent_sees_the_plan_when_it_claims(self):
+        epic = k.add_task("epic", type="epic")["id"]
+        first, second = (k.add_task(t, parent_id=epic)["id"] for t in "ab")
+        k.write_doc("plan", "A", body="text", kind="plan", tasks=[epic])
+        k.update(first, "OWNER", "done")
+        with McpClient(self.dbpath) as mcp:
+            self.assertEqual(mcp.tool("kanban_claim", agent="W1", id=second)["docs"][0]["slug"], "plan")
+            d = mcp.tool("kanban_doc_get", slug="plan")
+        self.assertEqual(([t["id"] for t in d["work"]], d["progress"]), ([second], {"done": 1, "total": 2}))
+        r = self.cli("doc", "show", "plan")
+        self.assertEqual((r.stdout, r.stderr.strip()), ("text\n", f"1/2 tasks done; open: #{second}"))
+        self.assertEqual(json.loads(self.cli("show", str(second)).stdout)["docs"][0]["slug"], "plan")
 
     def test_mcp_tools(self):
         with McpClient(self.dbpath) as mcp:

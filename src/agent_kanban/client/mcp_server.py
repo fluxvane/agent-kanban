@@ -14,6 +14,7 @@ from agent_kanban import __version__
 from agent_kanban import core as k
 from agent_kanban.auth import authz
 from agent_kanban.core import boards, markdown
+from agent_kanban.core._base import CLOSED
 from agent_kanban.server import rpc
 from agent_kanban.storage import db as _db
 
@@ -223,6 +224,19 @@ def _doc_list(a):
         limit=DOC_PAGE if limit is None else limit,
         offset=_page_value(a.get("offset"), "offset") or 0,
     )
+
+
+def _doc_get(a):
+    d = k.get_doc(
+        a["slug"],
+        board=a.get("board") or BOARD,
+        section=a.get("section"),
+        full=_flag(a, "full"),
+        rev=a.get("rev"),
+    )
+    if "work" in d:  # `progress` already counts the closed ones
+        d["work"] = [t for t in d["work"] if t["status"] not in CLOSED]
+    return d
 
 
 def _doc_write(a):
@@ -453,15 +467,10 @@ TOOLS = {
         _doc_list,
     ),
     "kanban_doc_get": (
-        "One doc; a long one returns its outline: then ask for a section (number or title) or full=true.",
+        "One doc; a long one returns its outline: then ask for a section (number or title) or full=true. "
+        "work = its open tasks.",
         {**S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT), "required": ["slug"]},
-        lambda a: k.get_doc(
-            a["slug"],
-            board=a.get("board") or BOARD,
-            section=a.get("section"),
-            full=_flag(a, "full"),
-            rev=a.get("rev"),
-        ),
+        _doc_get,
     ),
     "kanban_doc_write": (
         "Create or change a doc (slug: a-z 0-9 dash). Text: body (replacing needs base_rev = the rev you read), "

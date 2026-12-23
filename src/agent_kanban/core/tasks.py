@@ -280,6 +280,34 @@ def _ancestor_stmt(ids, alias, parent_col, join=""):
 
 
 HYDRATE_STMTS = 7
+TASK_DOCS_MAX = 20
+
+
+def _docs_stmt(task_id):
+    """The active docs linked to a task, its parent or its grandparent, plans first. A superseded doc is followed to
+    the one that replaced it. An ancestor the caller may not see brings no docs, as it is not shown either."""
+    parent, parent_args = _ancestor_stmt([task_id], "p", "c.parent_id")
+    grand, grand_args = _ancestor_stmt([task_id], "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id")
+    readable, readable_args = authz.read_filter("d.board")
+    return (
+        "WITH RECURSIVE hit(doc_id) AS (SELECT dt.doc_id FROM doc_tasks dt WHERE dt.task_id IN "
+        f"(SELECT %s::bigint UNION ALL SELECT v.id FROM ({parent}) v UNION ALL SELECT w.id FROM ({grand}) w) "
+        "UNION SELECT d.superseded_by FROM docs d JOIN hit ON hit.doc_id = d.id WHERE d.superseded_by IS NOT NULL) "
+        "SELECT d.board, d.slug, d.kind, d.title, d.updated_at FROM docs d JOIN hit ON hit.doc_id = d.id "
+        f"WHERE d.status = 'active'{readable} ORDER BY (d.kind = 'plan') DESC, d.updated_at DESC, d.id DESC LIMIT %s",
+        (int(task_id), *parent_args, *grand_args, *readable_args, TASK_DOCS_MAX),
+    )
+
+
+def _docs_from(cur):
+    now = _k._now()
+    return [
+        {
+            **{key: r[key] for key in ("board", "slug", "kind", "title")},
+            "age_days": max(0, int((now - r["updated_at"]) // 86400)),
+        }
+        for r in cur
+    ]
 
 
 class _Hydration:
@@ -329,10 +357,11 @@ class _Hydration:
         return d
 
 
-def _task_stmts(task_id, events_limit=30, *, guard=False):
+def _task_stmts(task_id, events_limit=30, *, guard=False, docs=False):
     """The statements behind get_task (task row, hydration, recent events): all keyed by the
     id, so one round trip. Parse the cursors with _task_from. guard=True restricts the row to
-    boards the caller can read (the write paths already passed their own gate)."""
+    boards the caller can read (the write paths already passed their own gate). docs=True adds the linked
+    docs: for the answers an agent starts work from (get, claim), not for every write."""
     tid = int(task_id)
     # clamp so a bad value can't dump every event
     limit = max(1, min(int(events_limit), 1000))
@@ -347,24 +376,27 @@ def _task_stmts(task_id, events_limit=30, *, guard=False):
         (f"SELECT * FROM tasks WHERE id=%s{row_filter}", (tid, *row_args)),
         *_hydrate_stmts([tid]),
         ("SELECT agent,kind,message,ts FROM events WHERE task_id=%s ORDER BY id DESC LIMIT %s", (tid, limit)),
+        *([_docs_stmt(tid)] if docs else []),
     ]
 
 
-TASK_STMTS = 2 + HYDRATE_STMTS
+TASK_STMTS = 2 + HYDRATE_STMTS  # without docs
 
 
-def _task_from(curs):
+def _task_from(curs, *, docs=False):
     row = curs[0].fetchone()
     if not row:
         return None
     t = dict(row)
     _Hydration(curs[1 : 1 + HYDRATE_STMTS], [t["id"]]).apply(t, children=True)
     t["events"] = [dict(e) for e in curs[1 + HYDRATE_STMTS]]
+    if docs:
+        t["docs"] = _docs_from(curs[TASK_STMTS])
     return t
 
 
 def _get_task(c, task_id, events_limit=30, *, last=False):
-    return _task_from(c.batch(*_task_stmts(task_id, events_limit, guard=True), last=last))
+    return _task_from(c.batch(*_task_stmts(task_id, events_limit, guard=True, docs=True), last=last), docs=True)
 
 
 def _progress(children):
@@ -413,7 +445,7 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "worktree", "blocker_kind"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs"):
         if task.get(f):
             out[f] = task[f]
     # A leased task shows until when it is held, so a second agent can see a live holder (and how

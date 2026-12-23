@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `agent-kanban doc list|show|push|export`. Two agents cannot overwrite each other: replacing a doc needs the
   revision it was based on, while find/replace edits and appends apply to the latest text. Not in the web UI yet.
   See "Docs" in `docs/OPERATIONS.md`. Migration v28.
+- **Agents see the plan of the task they claim.** `kanban_claim`, `kanban_get` and `agent-kanban show` list the docs
+  linked to the task, its parent or its epic. Reading a doc shows the progress of its tasks, archived ones included.
+  Migration v29.
 - **Connect GitHub from the board page.** "Add from GitHub" lists the repositories your GitHub App is installed on and
   links the ones you pick; the App's single webhook then reports them all. Pull requests now show their state and a
   CI status, the worst of all workflows and checks of the head commit. They are shown only: an open or failing pull

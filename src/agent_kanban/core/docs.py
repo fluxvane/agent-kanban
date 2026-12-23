@@ -17,6 +17,7 @@ from agent_kanban.core._base import _like_esc, _norm_task_ids
 from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_stmts
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
+from agent_kanban.core.tasks import _progress
 
 DOC_KINDS = ("plan", "decision", "note")
 DOC_STATUSES = ("active", "superseded", "archived")
@@ -148,6 +149,36 @@ def _linked(where, args):
     )
 
 
+def _work_stmt(board, slug):
+    """The doc's linked tasks and their children the caller may see, live and archived."""
+    ids = "ARRAY(SELECT dt.task_id{} FROM doc_tasks dt JOIN docs d ON d.id = dt.doc_id WHERE d.board=%s AND d.slug=%s)"
+    readable, readable_args = authz.read_filter("board")
+    scope, scope_args = authz.task_scope()
+    old_scope, old_args = authz.archive_scope()
+    old_parent = "(payload::jsonb #>> '{task,parent_id}')"  # as in idx_task_archive_parent
+    return (
+        f"SELECT id, title, status, type, parent_id FROM tasks WHERE (id = ANY({ids.format('')}) "
+        f"OR parent_id = ANY({ids.format('')})){readable}{scope} "
+        "UNION ALL SELECT task_id, payload::jsonb #>> '{task,title}', payload::jsonb #>> '{task,status}', "
+        f"COALESCE(payload::jsonb #>> '{{task,type}}', 'task'), {old_parent}::bigint FROM task_archive "
+        f"WHERE (task_id = ANY({ids.format('')}) OR {old_parent} = ANY({ids.format('::text')})){readable}{old_scope} "
+        "ORDER BY id",
+        [*(board, slug) * 2, *readable_args, *scope_args, *(board, slug) * 2, *readable_args, *old_args],
+    )
+
+
+def _work(rows, linked):
+    """What the doc is about, as [{id, title, status, type}]: the children of each linked task, or the task itself
+    when it has none. So a plan linked to an epic counts what the epic counts."""
+    rows = list(rows)
+    parents = {r["parent_id"] for r in rows} & set(linked)
+    return [
+        {key: r[key] for key in ("id", "title", "status", "type")}
+        for r in rows
+        if r["parent_id"] in parents or (r["id"] in linked and r["id"] not in parents)
+    ]
+
+
 def _shape(row, tasks):
     out = {key: row[key] for key in row if key not in ("id", "body", "total")}
     out["age_days"] = max(0, int((_k._now() - row["updated_at"]) // 86400))
@@ -213,13 +244,14 @@ def list_docs(board=None, kind=None, status=None, task_id=None, q=None, limit=No
 
 def get_doc(slug, board=None, section=None, full=False, rev=None):
     """One doc with its text. Over OUTLINE_OVER_CHARS the text is replaced by an `outline`, unless `section` (number
-    or title) or `full` is given. `rev` reads an older revision."""
+    or title) or `full` is given. `rev` reads an older revision. Without `section` and `rev` a doc with linked tasks also
+    has `work` (see _work) and its `progress` {done, total}."""
     board, slug = _board(board), _slug(slug)
     authz.require(board, "read")
     if rev is not None and (isinstance(rev, bool) or not isinstance(rev, int) or rev < 1):
         raise ValueError("rev must be a positive integer")
     with _session(write=False) as c:
-        doc_cur, link_cur, old_cur = c.batch(
+        doc_cur, link_cur, old_cur, *work_cur = c.batch(
             (f"SELECT {_META}, d.body {_FROM} WHERE d.board=%s AND d.slug=%s", (board, slug)),
             _linked("dt.doc_id = (SELECT id FROM docs WHERE board=%s AND slug=%s)", [board, slug]),
             (
@@ -227,10 +259,12 @@ def get_doc(slug, board=None, section=None, full=False, rev=None):
                 "JOIN docs d ON d.id = r.doc_id WHERE d.board=%s AND d.slug=%s AND r.rev=%s",
                 (board, slug, rev),
             ),
+            *([_work_stmt(board, slug)] if section is None and rev is None else []),
             last=True,
         )
         row, old = doc_cur.fetchone(), old_cur.fetchone()
         tasks = [r["task_id"] for r in link_cur]
+        work = _work(work_cur[0], tasks) if work_cur else []
     if row is None:
         raise _missing(slug, board)
     body, out = row["body"], {}
@@ -252,6 +286,8 @@ def get_doc(slug, board=None, section=None, full=False, rev=None):
             updated_by=old["agent"],
             updated_at=old["created_at"],
         )
+    if work:
+        out["progress"], out["work"] = _progress(work), work
     if section is not None:
         out["body"] = _section(body, section)
     elif len(body) > OUTLINE_OVER_CHARS and not full:

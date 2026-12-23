@@ -43,12 +43,12 @@ No heartbeat for 15 min = stale = dead. An expired lease returns the task to `to
 their schemas. `board:"*"` lists every board. `until` = `HH:MM`, ISO datetime or `+30m`.
 
 **Monitoring (orchestrator).** Don't re-list the board. Take `event_cursor` from `kanban_context`, then poll
-`kanban_list since=<cursor> include_closed=true`: `{cursor,tasks}` with only what changed (closures too).
-Reuse the returned `cursor`. Long lists: `format="table"`. One task: `kanban_get`. Items carry `blocked_by`
-and `progress` ([done,total], epics) only when set.
+`kanban_list since=<cursor> include_closed=true`: `{cursor,tasks}` with only what changed.
+Reuse its `cursor`. Long lists: `format="table"`. One task: `kanban_get`. Items carry `blocked_by`
+and `progress` ([done,total]) only when set.
 
-**Docs** (shared plans, decisions, notes): `kanban_doc_list`, `_doc_get`; change with `_doc_write`
-`edits` or `append`.
+**Docs** (plans, decisions, notes): a claimed task lists its `docs`; read the plan first (`kanban_doc_get`).
+Search: `_doc_list`. Write: `_doc_write`.
 
 ## Common errors
 

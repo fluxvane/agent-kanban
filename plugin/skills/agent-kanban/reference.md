@@ -135,13 +135,16 @@ real note at each phase change is still expected.
 | `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
 | `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
 | `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
-| `kanban_doc_get {slug, section?, full?, rev?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title) |
+| `kanban_doc_get {slug, section?, full?, rev?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title). With linked tasks: `progress` {done, total} and `work`, the open ones |
 | `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
 no children. Without `type`, a new task follows its parent: none or an epic gives `task`, anything else
 `subtask`. `kanban_get` shows `type`, `children` and `ancestors` (root first).
+
+`kanban_get` and `kanban_claim` list `docs`: the active docs linked to the task, its parent or its epic, plans first
+(at most 20). A superseded doc is replaced by its successor. Link a plan to the epic once and every child shows it.
 
 The MCP tools only appear in sessions where the `kanban` MCP server is registered (by the plugin, or
 `claude mcp add`) and that started after registration. If you don't see them, use the CLI; it's identical.

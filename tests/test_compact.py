@@ -29,6 +29,7 @@ COMPACT_KEYS = {
     "mrs",
     "worktree",
     "blocker_kind",
+    "docs",
     "lease_expires_at",
     "last_event",
 }
