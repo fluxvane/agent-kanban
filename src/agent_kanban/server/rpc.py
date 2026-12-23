@@ -40,6 +40,9 @@ CORE = (
     "board_view",
     "last_event_id",
     "worktree_bindings",
+    "list_docs",
+    "get_doc",
+    "write_doc",
 )
 # boards functions (wire name "boards.<fn>")
 BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
@@ -62,6 +65,8 @@ READ_ONLY = frozenset(
         "board_view",
         "last_event_id",
         "worktree_bindings",
+        "list_docs",
+        "get_doc",
         "boards.list_boards",
         "boards.list_wip",
     }
@@ -69,7 +74,7 @@ READ_ONLY = frozenset(
 
 # Where each whitelisted function's op_id sits in its positional args (the client reads it back out of
 # an RPC envelope to report it on a failure). Pinned against core's signatures by the surface test.
-OP_ID_ARG = {"add_task": 8, "claim": 4, "update": 10, "pause": 4}
+OP_ID_ARG = {"add_task": 8, "claim": 4, "update": 10, "pause": 4, "write_doc": 3}
 
 # pure helpers (formatting, constants) the clients run locally on the values they got back
 LOCAL_PURE = {
@@ -86,6 +91,8 @@ LOCAL_PURE = {
             "STATUSES",
             "TYPES",
             "BLOCKER_KINDS",
+            "DOC_KINDS",
+            "DOC_STATUSES",
             "LIST_PAGE_DEFAULT",
         }
     ),
@@ -93,7 +100,9 @@ LOCAL_PURE = {
 }
 # Calls whose result depends on the caller's DEFAULT board when no `board` is passed: the client sends
 # the board it resolved (heartbeat: only for presence-only calls, see core.heartbeat).
-NEEDS_DEFAULT_BOARD = frozenset({"add_task", "claim", "list_tasks", "count_tasks", "agents", "context", "heartbeat"})
+NEEDS_DEFAULT_BOARD = frozenset(
+    "add_task claim list_tasks count_tasks agents context heartbeat list_docs get_doc write_doc".split()
+)
 
 MISSING_BOARD = "no board given: pass `board` (the client resolves it from .agent-kanban.toml, git or KANBAN_BOARD)"
 

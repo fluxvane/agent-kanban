@@ -14,6 +14,8 @@
   agent-kanban show 12 | get 12 | agents   # show/get are aliases; --full for events
   agent-kanban context [--json]
   agent-kanban board list|show|add-lane|rename
+  agent-kanban doc list [--kind plan] | doc show SLUG [--section "Steps"]   # the board's shared docs
+  agent-kanban doc push plan.md --kind plan --task 12 | doc export ./docs-export
   agent-kanban repo link acme/team/be-app --board acme   # lets that board resolve be-app!12 (also: unlink, list)
   agent-kanban doctor [--json]
   agent-kanban gc [--dry-run] [--json]   # retention: archive old closed tasks, trim heartbeats
@@ -273,6 +275,33 @@ def _parser():
     y.add_argument("name")
     y.add_argument("text", nargs="?")
     y.add_argument("--clear", action="store_true", help="clear the description")
+    x = s.add_parser("doc", help="the board's shared docs: plans, decisions, notes")
+    _globals(x, suppress=True)
+    ds = x.add_subparsers(dest="doc_cmd", required=True)
+    y = ds.add_parser("list")
+    _globals(y, suppress=True)
+    y.add_argument("--kind", help="plan, decision or note")
+    y.add_argument("--status", help="active (default), superseded, archived or all")
+    y.add_argument("--task", type=int, help="only docs linked to this task")
+    y.add_argument("--query", help="text the slug, title or body must contain")
+    y = ds.add_parser("show", help="print a doc (a long one: its outline)")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y.add_argument("--section", help="one section, by its number in the outline or its title")
+    y.add_argument("--full", action="store_true", help="the whole text, however long")
+    y.add_argument("--rev", type=int, help="an older revision")
+    y = ds.add_parser("push", help="create or replace docs from Markdown files")
+    _globals(y, suppress=True)
+    y.add_argument("files", nargs="+")
+    y.add_argument("--agent", help="who writes (default: the worktree binding, else MAIN)")
+    y.add_argument("--kind", help="plan, decision or note (default for a new doc: note)")
+    y.add_argument("--task", type=int, action="append", help="link this task (repeatable)")
+    y.add_argument("--base-rev", type=int, help="the revision your text replaces (default: `rev` in the file's header)")
+    y.add_argument("--summary", help="what changed, for the history")
+    y = ds.add_parser("export", help="write every doc of the board into a folder, as <slug>.md")
+    _globals(y, suppress=True)
+    y.add_argument("folder")
+    y.add_argument("--force", action="store_true", help="overwrite files that differ")
     x = s.add_parser("mcp")
     _globals(x, suppress=True)
     x = s.add_parser("serve")
@@ -426,6 +455,75 @@ def _normalize(a):
             if cur is not None and cur != n:
                 _bad_args(f"two different task ids: {cur} and {n}")
             setattr(a, attr, n)
+
+
+def _doc(a, k, board, as_json):
+    """`agent-kanban doc ...`. Returns the exit status."""
+    from agent_kanban.client import docfiles
+
+    if a.doc_cmd == "list":
+        out = k.list_docs(board=board, kind=a.kind, status=a.status, task_id=a.task, q=a.query or None)
+        if as_json:
+            print(k.dumps(out))
+            return 0
+        for d in out["docs"]:
+            state = "" if d["status"] == "active" else f" [{d['status']}]"
+            tasks = "".join(f" #{t}" for t in d["tasks"])
+            print(f"{d['kind']:<8} {d['slug']}  {d['title']}{state}  (rev {d['rev']}, {d['age_days']}d ago){tasks}")
+            for m in d.get("matches", []):
+                print(f"    {m['line']}: {m['text']}")
+        print(f"{out['total']} doc(s)")
+    elif a.doc_cmd == "show":
+        d = k.get_doc(a.slug, board=board, section=a.section, full=a.full, rev=a.rev)
+        if as_json:
+            print(k.dumps(d))
+            return 0
+        if d.get("notice"):
+            print(f"> {d['notice']}\n")
+        if "body" in d:
+            sys.stdout.write(d["body"])
+        else:
+            print(f"{d['title']} (rev {d['rev']})")
+            for s in d["outline"]:
+                indent = "  " * max(0, s["level"] - 1)
+                print(f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)")
+            print("long doc: use --section N|TITLE or --full")
+    elif a.doc_cmd == "push":
+        if a.base_rev is not None and len(a.files) > 1:
+            raise ValueError("--base-rev goes with one file")
+        agent = a.agent
+        if not agent:
+            from agent_kanban.client import worktree
+
+            agent = (worktree.find_binding(os.getcwd()) or {}).get("agent") or "MAIN"
+        results, failed = [], 0
+        for path in a.files:
+            try:
+                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task)
+            except ValueError as e:  # the other files are independent of this one
+                failed += 1
+                print(f"error: {path}: {e}", file=sys.stderr)
+                continue
+            results.append({"file": path, **out})
+            if not as_json:
+                what = "created" if out["created"] else "updated" if out["changed"] else "unchanged"
+                print(f"{what} {out['slug']} (rev {out['rev']})")
+            if out.get("redacted_lines"):
+                lines = ", ".join(map(str, out["redacted_lines"]))
+                print(f"warning: {path}: a secret was removed from the stored doc, line {lines}", file=sys.stderr)
+        if as_json:
+            print(k.dumps(results))
+        return 2 if failed else 0
+    elif a.doc_cmd == "export":
+        written, unchanged, skipped = docfiles.export(k, a.folder, board, a.force)
+        for path in skipped:
+            print(f"skipped {path}: it differs from the board (push it first, or --force)", file=sys.stderr)
+        if as_json:
+            print(k.dumps({"written": written, "unchanged": unchanged, "skipped": skipped}))
+        else:
+            print(f"{len(written)} written, {len(unchanged)} unchanged, {len(skipped)} skipped")
+        return 2 if skipped else 0
+    return 0
 
 
 def _hook(event):
@@ -720,6 +818,10 @@ def main(argv=None):
                     raise ValueError("give the description text, or --clear to remove it")
                 boards.update_board(a.name, description="" if a.clear else a.text)
                 print("ok")
+        elif a.cmd == "doc":
+            code = _doc(a, k, board_arg, as_json)
+            if code:
+                sys.exit(code)
         elif a.cmd == "gc":
             from agent_kanban.storage import gc
 

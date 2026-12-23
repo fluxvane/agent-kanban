@@ -209,6 +209,36 @@ def _list(a):
     return env
 
 
+DOC_PAGE = 100
+
+
+def _doc_list(a):
+    limit = _page_value(a.get("limit"), "limit")
+    return k.list_docs(
+        board=a.get("board") or BOARD,
+        kind=a.get("kind"),
+        status=a.get("status"),
+        task_id=a.get("task_id"),
+        q=a.get("query") or None,
+        limit=DOC_PAGE if limit is None else limit,
+        offset=_page_value(a.get("offset"), "offset") or 0,
+    )
+
+
+def _doc_write(a):
+    return k.write_doc(
+        a["slug"],
+        a["agent"],
+        board=a.get("board") or BOARD,
+        op_id=a.get("op_id"),
+        **{key: a[key] for key in _DOC_FIELDS if a.get(key) is not None},
+    )
+
+
+_DOC_FIELDS = (
+    "title kind body edits append base_rev summary status superseded_by tasks remove_tasks".split()  # write_doc's own
+)
+
 TOOLS = {
     "kanban_list": (
         "List tasks (active unless include_closed; status=backlog: the backlog; board '*' = all). "
@@ -408,6 +438,56 @@ TOOLS = {
         {**S(text=STR), "required": ["text"]},
         _render,
     ),
+    "kanban_doc_list": (
+        "The board's shared docs (plans, decisions, notes) without text: {docs,total}. Active unless status. "
+        "query searches the text too and adds matching lines.",
+        S(
+            board=STR,
+            kind={"type": "string", "enum": list(k.DOC_KINDS)},
+            status={"type": "string", "enum": [*k.DOC_STATUSES, "all"]},
+            task_id=INT,
+            query=STR,
+            limit=INT,
+            offset=INT,
+        ),
+        _doc_list,
+    ),
+    "kanban_doc_get": (
+        "One doc; a long one returns its outline: then ask for a section (number or title) or full=true.",
+        {**S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT), "required": ["slug"]},
+        lambda a: k.get_doc(
+            a["slug"],
+            board=a.get("board") or BOARD,
+            section=a.get("section"),
+            full=_flag(a, "full"),
+            rev=a.get("rev"),
+        ),
+    ),
+    "kanban_doc_write": (
+        "Create or change a doc (slug: a-z 0-9 dash). Text: body (replacing needs base_rev = the rev you read), "
+        "edits (each old occurs exactly once) or append. superseded_by = the replacement's slug.",
+        {
+            **S(
+                slug=STR,
+                agent=STR,
+                board=STR,
+                title=STR,
+                kind={"type": "string", "enum": list(k.DOC_KINDS)},
+                body=STR,
+                edits={"type": "array", "items": {**S(old=STR, new=STR), "required": ["old", "new"]}},
+                append=STR,
+                base_rev=INT,
+                summary=STR,
+                status={"type": "string", "enum": list(k.DOC_STATUSES)},
+                superseded_by=STR,
+                tasks={"type": "array", "items": INT},
+                remove_tasks={"type": "array", "items": INT},
+                op_id=STR,
+            ),
+            "required": ["slug", "agent"],
+        },
+        _doc_write,
+    ),
 }
 
 
@@ -427,6 +507,9 @@ TOOL_AUTH = {
     "kanban_context": "any",
     "kanban_attach": "write",
     "kanban_render": "any",
+    "kanban_doc_list": "read",
+    "kanban_doc_get": "read",
+    "kanban_doc_write": "write",
 }
 
 

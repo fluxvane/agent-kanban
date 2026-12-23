@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
+  and links to tasks, through `kanban_doc_list`, `kanban_doc_get` and `kanban_doc_write` or
+  `agent-kanban doc list|show|push|export`. Two agents cannot overwrite each other: replacing a doc needs the
+  revision it was based on, while find/replace edits and appends apply to the latest text. Not in the web UI yet.
+  See "Docs" in `docs/OPERATIONS.md`. Migration v28.
 - **Connect GitHub from the board page.** "Add from GitHub" lists the repositories your GitHub App is installed on and
   links the ones you pick; the App's single webhook then reports them all. Pull requests now show their state and a
   CI status, the worst of all workflows and checks of the head commit. They are shown only: an open or failing pull
@@ -39,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
 
 ### Fixed
+- **Secret redaction no longer stalls on repetitive text.** A note or description with thousands of consecutive word
+  characters (such as `____`) or unfinished key headers took time quadratic in its length and could block the server.
 - **GitLab webhooks update closed tasks.** A merge or pipeline event now refreshes the MR state of tasks that
   were already closed; out-of-order deliveries no longer overwrite newer states of linked repositories.
 - **MR state for closed tasks.** `mr-sync` now refreshes the MR links of tasks closed in the last 30 days

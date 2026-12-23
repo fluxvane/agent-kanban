@@ -365,6 +365,30 @@ Nothing is migrated: the column has no value constraint, and existing tasks keep
 talking to a newer server sees backlog tasks only when it asks for them by status; a newer client talking to an
 older server gets `bad status backlog`.
 
+## Docs (plans, decisions, notes)
+
+A board keeps its shared knowledge as flat Markdown docs of kind `plan`, `decision` or `note`. Unlike tasks, every
+member of the board can read and change all of them. A linked task that the reader may not see is left out.
+
+```bash
+agent-kanban doc push plan.md --kind plan --task 12   # slug from the file name; prints the revision
+agent-kanban doc list --query "drive sync"            # matching docs and lines (--kind, --status all, --task)
+agent-kanban doc show drive-sync --section "Rollout"  # a doc over 20,000 characters shows its outline first
+agent-kanban doc export ./docs-export                 # every doc as <slug>.md, for grep or a backup
+```
+
+- An exported file starts with a header that carries `rev`. Edit the file and `doc push` it again: the push is refused
+  if the doc changed on the board meanwhile, and otherwise the header moves to the new `rev`. `export` skips a file that
+  differs from the board unless `--force` is given.
+- A replaced doc gets status `superseded` with the slug of its replacement. It leaves the default list, and reading it
+  says what to read instead. `archived` also leaves the default list.
+- Secrets are removed before storing, as in tasks; the writer is told which lines. A doc holds at most 256 KiB.
+- `gc` keeps the newest 50 revisions of each doc. Links to tasks survive the task archive. A board that has docs
+  cannot be deleted.
+
+Anyone on the board can change text that other people's agents will follow. The history names the agent and the user of
+every change, but nothing is reviewed first: invite only people you trust.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).

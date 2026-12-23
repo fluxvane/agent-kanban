@@ -37,11 +37,11 @@ OAUTH_KEYS = ("refresh_token", "token_expires_at", "oauth_client_id")
 # the database directly and is refused in remote mode. tests/test_remote_surface.py makes a new command (or a
 # new module imported by cli.py) pick a side.
 REMOTE_COMMANDS = (
-    "list add claim update move done block pause hb show get agents context board mcp hook hooks worktree "
+    "list add claim update move done block pause hb show get agents context board doc mcp hook hooks worktree "
     "login logout whoami"
 ).split()
 LOCAL_ONLY_COMMANDS = ("gc", "migrate", "doctor", "service", "serve", "mr-sync", "repo")
-CLIENT_MODULES = ("authz", "boards", "config", "core", "hooks", "mcp_server", "remote", "worktree")
+CLIENT_MODULES = ("authz", "boards", "config", "core", "docfiles", "hooks", "mcp_server", "remote", "worktree")
 OPERATOR_MODULES = ("app", "db", "doctor", "gc", "mr_sync", "repos", "service")
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 

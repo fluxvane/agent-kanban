@@ -12,7 +12,8 @@ false`) does, in one transaction:
 3. forget agents (presence rows) not seen for `agent_days` (default 7) that
    hold no open task;
 4. expire idempotency `ops` rows older than 24h;
-5. forget webhook delivery ids (replay protection) older than 7 days.
+5. forget webhook delivery ids (replay protection) older than 7 days;
+6. drop the revisions of a doc beyond its newest 50.
 
 There is no file backup or VACUUM here: backups are the database operator's job
 (pg_dump) and Postgres reclaims space itself (autovacuum).
@@ -24,6 +25,7 @@ import json
 import time
 
 from agent_kanban import config
+from agent_kanban.core.docs import KEEP_REVISIONS
 from agent_kanban.storage import db as _db
 
 OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
@@ -67,6 +69,10 @@ def _selectors(now, cfg):
         ),
         "old_repo_mrs": ("FROM repo_mrs WHERE updated_at < %s", [now - REPO_MR_TTL_SECS]),
         "old_repo_checks": ("FROM repo_checks WHERE updated_at < %s", [now - REPO_MR_TTL_SECS]),
+        "old_doc_revisions": (
+            "FROM doc_revisions WHERE rev <= (SELECT d.rev - %s FROM docs d WHERE d.id = doc_id)",
+            [KEEP_REVISIONS],
+        ),
     }
 
 

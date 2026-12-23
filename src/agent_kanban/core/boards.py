@@ -370,7 +370,12 @@ def list_boards(include_archived=False):
 # --- board management: create / details / edit / archive / delete (admin; a hidden board is a missing one) ---
 
 DESCRIPTION_MAX = 2000
-_TABLE_LABEL = {"tasks": "task(s)", "task_archive": "archived task(s)", "presence": "agent presence row(s)"}
+_TABLE_LABEL = {
+    "tasks": "task(s)",
+    "task_archive": "archived task(s)",
+    "presence": "agent presence row(s)",
+    "docs": "doc(s)",
+}
 _OWNED_TABLES = ("boards", "board_members", "board_repos")  # rows that go away with the board itself
 FORGET_UNLINKED_REPOS = "DELETE FROM repos r WHERE NOT EXISTS (SELECT 1 FROM board_repos br WHERE br.repo_id = r.id)"
 
