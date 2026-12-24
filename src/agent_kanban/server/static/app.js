@@ -148,8 +148,7 @@ function helpModal() {
   const rows = [
     ["Search tasks", ["/"]],
     ["New task", ["n"]],
-    ["Inbox · Board · Backlog · Agents", ["1", "2", "3", "4"]],
-    ["Docs", ["8"]],
+    [TABS.map(([, text]) => text).join(" · "), TABS.map((_, i) => i + 1)],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
     ["Save description / note", ["⌘", "↵"]],
@@ -196,8 +195,8 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();
-  } else if (["1", "2", "3", "4", "8"].includes(e.key)) {
-    switchTab(TABS[+e.key - 1][0]);
+  } else if (/^[1-9]$/.test(e.key) && TABS[e.key - 1]) {
+    switchTab(TABS[e.key - 1][0]); // the number of its place in the tab bar
   }
 });
 
