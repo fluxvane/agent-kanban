@@ -285,6 +285,16 @@ lists the installed repositories the user can write to.
   missed one would leave the task stuck. Redeliver from the App's "Recent deliveries" page.
 - When the App is removed from a repository the board shows "No webhook"; install it and add the repository again.
 
+#### Renamed or transferred repositories
+
+A repository connected from the board page is recognized by its id on GitLab or GitHub. After a rename or transfer
+its next event updates the path on the board and the links of its tasks; the log says `linked repository moved`.
+Short refs then use the new name. To update it at once, or when the log says `webhook event does not match the
+linked repository`, add the repository again on the board page. A repository linked with `agent-kanban repo link`
+has no id: unlink the old path and link the new one. A GitHub repository that was deleted and created again is a new
+one: add it again. When a new project under the old name is connected first, the old one shows as `projects/<id>`
+(GitLab) or `repositories/<id>` (GitHub) until its next event.
+
 #### Short refs, and linking without connecting
 
 A short ref such as `be-app!12` names a project only by the end of its path, so neither `mr-sync` nor a webhook
@@ -325,7 +335,7 @@ expired lease, and a stale agent that still holds a task. It is off by default.
   `[notify] macos = false` leaves only Slack.
 
 The server checks every 30 seconds and repeats the same kind of notice for a task at most once per 30 minutes. Delivery
-errors go to `<KANBAN_HOME>/web.log`.
+errors go to the server log and, without `LOG_FORMAT=json`, also to `<KANBAN_HOME>/web.log`.
 
 ## doctor
 

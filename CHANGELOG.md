@@ -29,6 +29,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A stale `base_rev` is refused when only the title changed**, so two people renaming a doc no longer overwrite each other.
 - `doc push` says which task links it changed instead of `unchanged`, and `doc export` onto an existing file is an error
   instead of a traceback.
+- **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
+  its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states
+  froze and merged MRs stopped closing tasks while the board still showed a recent "Last event". An event that does not
+  match the linked repository no longer counts as one and is logged as a warning. Adding a renamed repository again
+  updates it instead of linking it twice.
+- **Errors of notifications and the merge poller are in the server log** (JSON with `LOG_FORMAT=json`), not only in
+  `<KANBAN_HOME>/web.log`. They never contain the Slack webhook URL.
 - **Documentation:** an expired lease does not return a task to `todo`: the task turns stale and another agent takes it with
   a forced claim. Settings for notifications, the merge poller, MR sync and identity providers are now documented.
 
