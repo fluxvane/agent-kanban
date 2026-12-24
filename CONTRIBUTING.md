@@ -24,7 +24,7 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 
 - **Client code is Python stdlib only** (CLI, hooks, MCP stdio proxy, plugin). The server's third-party packages
   live in the `[server]` extra and are imported lazily. New dependencies need a maintainer's OK.
-- **Compatibility is contractual.** The 8 `kanban_*` MCP tools and the CLI commands and flags do not change
+- **Compatibility is contractual.** The 8 original `kanban_*` MCP tools and the CLI commands and flags do not change
   incompatibly; `tests/test_compat_*.py` enforce it and must not be edited to make a test pass.
 - **Schema changes are migrations.** `schema.sql` is frozen; add an ordered entry to `MIGRATIONS` in
   `src/agent_kanban/storage/db.py`, additive where you can.

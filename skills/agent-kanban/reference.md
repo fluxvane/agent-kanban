@@ -5,11 +5,12 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 ## Tool details (moved out of the tool descriptions)
 
 - **Result shape.** `kanban_add`/`claim`/`update` return a compact summary
-  `{id,status,lane,title,stale,last_event}` plus `assignee`/`mrs` when set (plus `overlap_warning` when a
-  claim overlaps); `full=true` returns every task field. `kanban_get` is full by default (`compact=true`
+  `{id,status,lane,title,stale,last_event}` plus, when set, `assignee`/`mrs`/`worktree`/`blocker_kind`/`docs`/
+  `lease_expires_at` (plus `overlap_warning` when a claim overlaps); `full=true` returns every task field.
+  `kanban_get` is full by default (`compact=true`
   for the summary). `kanban_list` items are `{id,status,priority,lane,title,updated_at}` plus, only when
-  non-empty, `assignee`/`mrs`/`repo`, `blocked_by` (ids of unfinished dependencies) and `progress`
-  (`[done,total]`, for a task with child tasks); `full=true` returns every field but pages (see below) and
+  non-empty, `assignee`/`mrs`/`repo`, `worktree`, `blocker_kind`, `lease_expires_at`,
+  `blocked_by` (ids of unfinished dependencies) and `progress` (`[done,total]`, for a task with child tasks); `full=true` returns every field but pages (see below) and
   swaps `description` for `description_preview` unless `with_description=true`. `kanban_agents` rows are
   `{name,role,last_seen,stale}` plus `open_task_ids` when the agent holds any; agents idle more than 24 h
   with no open task are hidden unless `all=true`. Empty fields are always dropped — read with `.get()`.
@@ -40,14 +41,17 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   `status="backlog"` (that clears the assignee). Workers can do neither.
 - **Claim.** `id` works across boards; with no `id`, takes the next `todo` in `lane` on `board`. A
   `claimed`/`in_progress`/`waiting_ci` task whose lease lapsed keeps its assignee: claiming it by id errors
-  unless `force=true`, which steals it and records a `stolen` event. `repo` + `paths` (glob list) declare what
+  unless `force=true` with a `note`, which steals it and records a `stolen` event.
+  `repo` + `paths` (glob list) declare what
   the claim touches; if another active task in the same repo overlaps, the claim still succeeds but returns
   an `overlap_warning` (and records an `overlap_warning` event).
 - **Update.** `lane` moves a task to another lane (orchestrator/owner only, recorded as a `lane` event).
   `mr` takes `repo!123` or a full GitHub/GitLab URL; `link` takes any URL. Moving to `done` is blocked while a
   linked GitLab MR (see mr-sync) is open or its head pipeline failed: pass `force=true` with a note giving
-  the reason (recorded as a `done_forced` event). `repo`/`paths` are for the claim-time overlap warning only.
-- **Pause.** Only `claimed`/`in_progress` tasks, workers only their own. `until` must be in the future and
+  the reason (recorded as a `done_forced` event). Moving to `blocked` needs `blocker_kind` (`decision`,
+  `credential`, `external`, `upstream` or `infra`) unless `force=true`; leaving `blocked` clears it.
+  `repo`/`paths` are for the claim-time overlap warning only.
+- **Pause.** Only `claimed`/`in_progress`/`waiting_ci` tasks, workers only their own. `until` must be in the future and
   within 7 days. The reaper returns the task to `todo` then, keeping you as `resume_hint` so MAIN can hand it
   back to you.
 - **op_id.** Accepted by add, claim, update, pause: a retry with the same token returns the original result.
@@ -61,10 +65,10 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 
 | Piece | Where |
 | --- | --- |
-| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human), **Board** (drag & drop), **Agents** (alive/stale) |
+| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human), **Board** (drag & drop), **Backlog**, **Agents** (alive/stale), **Metrics**, **History**, **Boards**, **Docs** |
 | MCP server | `agent-kanban mcp` (stdio), registered as `kanban` |
 | CLI (always works) | `agent-kanban …` |
-| Data | PostgreSQL, named by `KANBAN_DATABASE_URL` (or `[storage] database_url = "…"` in `~/.agent-kanban/config.toml`). CLI, MCP and web connect to it directly (transitional, until the HTTP client mode lands) |
+| Data | PostgreSQL, named by `KANBAN_DATABASE_URL` (or `[storage] database_url = "…"` in `~/.agent-kanban/config.toml`). A local CLI, MCP server and web board connect to it directly; after `agent-kanban login --url …` (or with `KANBAN_URL` + `KANBAN_TOKEN`) the CLI, MCP and hooks reach a hosted server over HTTPS and need no database |
 | Service | `agent-kanban service install` → launchd `io.github.fluxvane.agent-kanban` (systemd user unit on Linux) |
 
 ## Concepts
@@ -75,20 +79,23 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 - **Lanes:** kinds of work on a board. Default: `worker` (code tasks) and `owner` (decisions only a
   human can take). Add more with `agent-kanban board add-lane <board> <lane>` (e.g. `standin` for a
   second agent's heavy QA/e2e work).
-- **Statuses:** `todo → claimed → in_progress → review → done`. Also `blocked`, `paused`,
-  `cancelled`. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
+- **Statuses:** `todo → claimed → in_progress → review → done`. Also `waiting_ci`,
+  `blocked`, `paused`, `cancelled`. `waiting_ci` is for a slow pipeline or deploy: still yours, with a 2 h
+  lease. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
   quota/429 backoff with a known resume time. `backlog` sits before `todo`: planned work that is not
   ready to start (see Backlog above).
 - **Agent name:** use exactly the name you were given (`W97`, `MAIN`, …). The same name must be used
   for claim, updates and heartbeats.
 - **Role:** `orchestrator` and `owner` are privileged (any transition, any task); everyone else is a
   `worker`. Names come from `roles.orchestrator` / `roles.owner` in `~/.agent-kanban/config.toml`
-  (defaults `["MAIN"]` / `["OWNER"]`; a configured list **replaces** the default).
+  (defaults `["MAIN"]` / `["OWNER"]`; a configured list **replaces** the default). On a server with sign-in every
+  signed-in user and token is privileged; the agent name then only decides whether the task has a lease.
 - **Stale:** no heartbeat for 15 min (`defaults.stale_secs`). Treat a stale agent as dead.
-- **Lease:** every `claimed`/`in_progress` task held by a worker has a lease (default 20 min,
+- **Lease:** every `claimed`/`in_progress`/`waiting_ci` task held by a worker has a lease (default 20 min,
   `defaults.lease_secs` / `KANBAN_LEASE_SECS`, or `lease_secs`/`--lease` per claim). Every heartbeat
-  or update by the assignee extends it. On expiry the reaper returns the task to `todo`, clears the
-  assignee, and logs `lease_expired` with the last note. Privileged assignees hold no lease.
+  or update by the assignee extends it. On expiry the task keeps its status and
+  assignee, shows `stale`, and gets a `lease_expired` event with the last note. A note or update by the assignee
+  revives it; anyone else takes it with a forced claim by id. Privileged assignees hold no lease.
 - **op_id:** idempotency token on add/claim/update/pause — a retry with the same token returns the
   original result without a second effect. It is scoped to the operation: reusing one token for a
   different operation is an error, so make it unique per logical step (`"<agent>-<task>-<phase>"`).
@@ -100,8 +107,9 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 | --- | --- | --- |
 | `backlog` | — | planned for later; only privileged roles move it to `todo` (or park a task here) |
 | `todo` | — (claim it first) | `claim` only works on `todo`; claim-by-id works across boards |
-| `claimed` | `in_progress`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
-| `in_progress` | `review`, `blocked`, `done`, `todo` | |
+| `claimed` | `in_progress`, `waiting_ci`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
+| `in_progress` | `waiting_ci`, `review`, `blocked`, `done`, `todo` | |
+| `waiting_ci` | `in_progress`, `review`, `blocked`, `done`, `todo` | polling CI or a deploy; lease 2 h |
 | `review` | `in_progress`, `done`, `blocked` | safe to sit here; never reaped |
 | `blocked` | `in_progress`, `todo` | |
 | `paused` | — | only `pause()` enters; reaper exits at `paused_until` |
@@ -124,15 +132,15 @@ real note at each phase change is still expected.
 
 | Tool | Use |
 | --- | --- |
-| `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
+| `kanban_context {board?}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
 | `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; pages at 100, with a total when `full`/`limit`/`offset` is given or more match |
-| `kanban_get {id, events_limit?}` | one task + its events (default 30) |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
-| `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
+| `kanban_get {id, events_limit?, compact?}` | one task + its events (default 30) |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, depends_on?, parent_id?, type?, full?}` | new task (priority 1 = high); lane must exist on the board; `depends_on` = task ids that must be done first; `status:"backlog"` parks it; `type` below |
+| `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?, force?, note?, repo?, paths?, worktree?, full?}` | atomic claim; null if nothing available; id ignores board |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, lane?, blocker_kind?, force?, repo?, paths?, worktree?, op_id?, type?, full?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
-| `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
+| `kanban_agents {board?, all?, full?}` | who's alive or stale; `board:"*"` = all boards |
 | `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
 | `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
 | `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
@@ -170,13 +178,18 @@ agent-kanban update 8 W97 --link https://docs.example.com/spec
 agent-kanban update 8 W97 --status review
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
-agent-kanban block 8 W97 --note "needs owner decision: X"
+agent-kanban block 8 W97 --blocker-kind decision --note "needs owner decision: X"
+agent-kanban claim W98 --id 8 --force --note "W97 is gone"   # take over a task whose lease expired
 agent-kanban add "e2e smoke of /support" --lane worker --desc "steps…" --by W97
 agent-kanban show 8                              # task + events
 agent-kanban agents                              # heartbeat ages, STALE flags
 agent-kanban context --json                      # resolved board, lanes, roles, db path, event_cursor
 agent-kanban board list | board show default | board add-lane default qa | board rename old new
-agent-kanban doctor                              # D01-D08 health checks (no D07) (read-only)
+agent-kanban doc list --query "drive sync"        # the board's docs (--kind, --status all, --task ID); matching lines
+agent-kanban doc show drive-sync --section "Rollout"   # a long doc prints its outline first (--full, --rev N)
+agent-kanban doc push plan.md --kind plan --task 12   # create or replace from files (--agent, --base-rev, --summary)
+agent-kanban doc export ./docs-export            # every doc as <slug>.md (--force overwrites files that differ)
+agent-kanban doctor                              # D01-D09 health checks (no D07) (read-only)
 agent-kanban migrate                             # apply pending schema migrations
 agent-kanban gc --dry-run                        # what retention would archive/trim
 agent-kanban worktree bind ../wt --agent W97 --task 42   # enable hooks for a worker's worktree
@@ -193,6 +206,9 @@ agent-kanban worktree bind ../wt --agent W97 --task 42   # enable hooks for a wo
 | `only MAIN or OWNER can reassign a task` | workers can't reassign; ask the orchestrator |
 | `transition {old} -> {new} not allowed for role worker` | use an allowed transition (see state machine) |
 | `can only pause a claimed/in_progress task` | the task isn't yours/in flight |
+| `blocking needs blocker_kind …` | pass `blocker_kind` / `--blocker-kind` (or `force` when urgent) |
+| `… but its lease expired …; pass force=true` | only when the holder is really gone: claim by id with `force` and a note |
+| `done blocked by MR(s) …` | merge the MR or fix its pipeline first; `force` needs a note with the reason |
 | `until must be in the future` / `within 7 days` | fix the `--until` value |
 | `lane {lane} is not a lane of board {b} …` | `agent-kanban board add-lane {b} {lane}` first |
 | `invalid board name …` | board names match `^[a-z0-9][a-z0-9._-]{0,63}$` |
@@ -200,7 +216,7 @@ agent-kanban worktree bind ../wt --agent W97 --task 42   # enable hooks for a wo
 | `op_id … was already used by a different operation` | use a fresh op_id per logical step |
 | `priority must be an integer` | pass 1, 2 or 3 |
 | `no database configured` / `cannot connect to the database` | set `KANBAN_DATABASE_URL` (or `[storage] database_url`) to a reachable PostgreSQL; `agent-kanban doctor` D02 shows what fails |
-| `forbidden host` / `cross-site request` / `forbidden origin` / `content-type must be application/json` | web API is localhost-only, JSON POSTs, same-origin |
+| `forbidden host` / `cross-site request` / `forbidden origin` / `content-type must be application/json` | the web API takes JSON POSTs, same-origin, on an allowed host only (loopback, `--allow-host`, `KANBAN_PUBLIC_URL`) |
 | `port <port> is in use` | pick another port or `--force` |
 
 ## Security
@@ -218,9 +234,9 @@ purpose.
 - **Monitor:** `kanban_agents` for liveness, and poll `kanban_list since=<cursor> include_closed=true` (first
   cursor: `event_cursor` from `kanban_context`; then the `cursor` each reply returns), `format="table"` when a
   full list is needed, `kanban_get` for one task. A STALE agent on an open task
-  has probably died — resume it or spawn a continuation pointed at the same task id. A task back in
-  `todo` with a `lease_expired`/`resumed_from_pause` event was reclaimed by the reaper; read the last
-  note/`resume_hint` before resuming.
+  has probably died — resume it or spawn a continuation pointed at the same task id. A `lease_expired`
+  event marks a task whose lease lapsed: it stays with its assignee until a forced claim takes it over. A
+  `resumed_from_pause` event means it is back in `todo`; read the last note/`resume_hint` before resuming.
 - **Boards:** one board per repo is automatic (git common dir). Rename with
   `agent-kanban board rename <old> <new>` (privileged only; task ids never change).
 - **Close the loop:** when a worker's MR merges, set the task `done`. Owner-lane tasks are closed by
