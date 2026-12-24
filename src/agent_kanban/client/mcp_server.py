@@ -132,6 +132,26 @@ def _shaped(a, t):
     return t if _flag(a, "full") else k.compact(t)
 
 
+def _add(a):
+    status = a.get("status") or "todo"
+    k.check_new_status(status)  # the schema's enum: a client need not enforce it
+    return k.add_task(
+        a["title"],
+        a.get("description", ""),
+        a.get("lane", "worker"),
+        a.get("repo", ""),
+        a.get("priority", 2),
+        a.get("created_by", "MAIN"),
+        a.get("assignee", ""),
+        status,
+        op_id=a.get("op_id"),
+        board=a.get("board") or BOARD,
+        depends_on=a.get("depends_on"),
+        parent_id=a.get("parent_id"),
+        type=a.get("type"),
+    )
+
+
 FORMATS = ["json", "table"]
 
 
@@ -317,24 +337,7 @@ TOOLS = {
             ),
             "required": ["title"],
         },
-        lambda a: _shaped(
-            a,
-            k.add_task(
-                a["title"],
-                a.get("description", ""),
-                a.get("lane", "worker"),
-                a.get("repo", ""),
-                a.get("priority", 2),
-                a.get("created_by", "MAIN"),
-                a.get("assignee", ""),
-                a.get("status") or "todo",
-                op_id=a.get("op_id"),
-                board=a.get("board") or BOARD,
-                depends_on=a.get("depends_on"),
-                parent_id=a.get("parent_id"),
-                type=a.get("type"),
-            ),
-        ),
+        lambda a: _shaped(a, _add(a)),
     ),
     "kanban_claim": (
         "Claim task id (any board) or the next todo in lane; null if none. lease_secs overrides the "

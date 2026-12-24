@@ -124,7 +124,8 @@ def _parser():
     x.add_argument(
         "--status",
         default="todo",
-        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo; "
+        "with --assignee also claimed or in_progress",
     )
     x.add_argument("--op-id")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
@@ -655,6 +656,7 @@ def main(argv=None):
                 else:
                     print(f"{len(rows)} task(s)")
         elif a.cmd == "add":
+            k.check_new_status(a.status, handing_out=True)
             t = k.add_task(
                 a.title,
                 a.desc,

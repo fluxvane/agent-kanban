@@ -116,6 +116,7 @@ from agent_kanban.core.tasks import (  # noqa: F401
     _task_from,
     _task_stmts,
     add_task,
+    check_new_status,
     compact,
     compact_list_item,
     count_tasks,

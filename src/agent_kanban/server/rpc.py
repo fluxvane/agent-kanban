@@ -87,6 +87,7 @@ LOCAL_PURE = {
             "project_fields",
             "compact_list_item",
             "list_table",
+            "check_new_status",
             "agent_is_idle",
             "compact_agent",
             "dumps",
@@ -205,9 +206,13 @@ def invoke(fn, args, kwargs, board, source=None):
         raise ValueError("board must be a string")
     target = _target(fn)
     try:
-        inspect.signature(target).bind(*args, **kwargs)
+        given = inspect.signature(target).bind(*args, **kwargs)
     except TypeError as e:
         raise ValueError(f"bad arguments for {fn}: {e}") from None
+    if fn == "add_task":
+        from agent_kanban import core
+
+        core.check_new_status(given.arguments.get("status", "todo"), handing_out=True)
     if not isinstance(source, str) or not source or len(source) > 40:
         source = "client"  # where the client found its board (env, toml, git...): informational only
     with boards.request_board(board or None, source, MISSING_BOARD):
