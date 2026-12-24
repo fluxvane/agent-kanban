@@ -459,6 +459,20 @@ CREATE TRIGGER doc_tasks_notify AFTER INSERT OR DELETE ON doc_tasks
   FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc_task();
 """
 
+# v31: a deleted doc reaches the open pages too (core/docs.py delete_doc removes the task links first: their trigger
+# reads the board from the docs row).
+_V31_DOC_DELETE_NOTIFY = """
+CREATE FUNCTION kanban_notify_doc_deleted() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_notify('kanban_events', json_build_object(
+    's', current_schema(), 'seq', 0, 'board', OLD.board, 'kind', 'doc')::text);
+  RETURN NULL;
+END
+$fn$;
+CREATE TRIGGER docs_deleted_notify AFTER DELETE ON docs
+  FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc_deleted();
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -481,6 +495,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (28, _V28_DOCS),
     (29, _V29_ARCHIVE_PARENT),
     (30, _V30_DOC_NOTIFY),
+    (31, _V31_DOC_DELETE_NOTIFY),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

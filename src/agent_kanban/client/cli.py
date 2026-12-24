@@ -278,7 +278,7 @@ def _parser():
     x = s.add_parser("doc", help="the board's shared docs: plans, decisions, notes")
     _globals(x, suppress=True)
     ds = x.add_subparsers(dest="doc_cmd", required=True)
-    y = ds.add_parser("list")
+    y = ds.add_parser("list", help="the board's docs, newest change first")
     _globals(y, suppress=True)
     y.add_argument("--kind", help="plan, decision or note")
     y.add_argument("--status", help="active (default), superseded, archived or all")
@@ -296,12 +296,20 @@ def _parser():
     y.add_argument("--agent", help="who writes (default: the worktree binding, else MAIN)")
     y.add_argument("--kind", help="plan, decision or note (default for a new doc: note)")
     y.add_argument("--task", type=int, action="append", help="link this task (repeatable)")
+    y.add_argument("--remove-task", type=int, action="append", help="unlink this task (repeatable)")
     y.add_argument("--base-rev", type=int, help="the revision your text replaces (default: `rev` in the file's header)")
     y.add_argument("--summary", help="what changed, for the history")
     y = ds.add_parser("export", help="write every doc of the board into a folder, as <slug>.md")
     _globals(y, suppress=True)
     y.add_argument("folder")
     y.add_argument("--force", action="store_true", help="overwrite files that differ")
+    y = ds.add_parser("history", help="the revisions of a doc, newest first (read one: doc show SLUG --rev N)")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y = ds.add_parser("delete", help="remove a doc with its whole history, for good")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y.add_argument("--yes", action="store_true", help="really delete it")
     x = s.add_parser("mcp")
     _globals(x, suppress=True)
     x = s.add_parser("serve")
@@ -484,13 +492,20 @@ def _doc(a, k, board, as_json):
             left = "".join(f" #{t['id']}" for t in d["work"] if t["status"] not in ("done", "cancelled"))
             done = f"{d['progress']['done']}/{d['progress']['total']} tasks done"
             print(done + (f"; open:{left}" if left else ""), file=sys.stderr)
+        cut = "body" in d and "outline" in d  # a long section: its start, and what is in it on stderr
         if "body" in d:
             sys.stdout.write(d["body"])
         else:
             print(f"{d['title']} (rev {d['rev']})")
-            for s in d["outline"]:
-                indent = "  " * max(0, s["level"] - 1)
-                print(f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)")
+        for s in d.get("outline", []):
+            indent = "  " * max(0, s["level"] - 1)
+            print(
+                f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)",
+                file=sys.stderr if cut else sys.stdout,
+            )
+        if cut:
+            print("long section, only its start is shown: use --section N|TITLE or --full", file=sys.stderr)
+        elif "outline" in d:
             print("long doc: use --section N|TITLE or --full")
     elif a.doc_cmd == "push":
         if a.base_rev is not None and len(a.files) > 1:
@@ -503,7 +518,7 @@ def _doc(a, k, board, as_json):
         results, failed = [], 0
         for path in a.files:
             try:
-                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task)
+                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task, a.remove_task)
             except ValueError as e:  # the other files are independent of this one
                 failed += 1
                 print(f"error: {path}: {e}", file=sys.stderr)
@@ -511,7 +526,10 @@ def _doc(a, k, board, as_json):
             results.append({"file": path, **out})
             if not as_json:
                 what = "created" if out["created"] else "updated" if out["changed"] else "unchanged"
-                print(f"{what} {out['slug']} (rev {out['rev']})")
+                links = "".join(
+                    f", {key} " + " ".join(f"#{t}" for t in out[key]) for key in ("linked", "unlinked") if out.get(key)
+                )
+                print(f"{what} {out['slug']} (rev {out['rev']}){links}")
             if out.get("redacted_lines"):
                 lines = ", ".join(map(str, out["redacted_lines"]))
                 print(f"warning: {path}: a secret was removed from the stored doc, line {lines}", file=sys.stderr)
@@ -527,6 +545,23 @@ def _doc(a, k, board, as_json):
         else:
             print(f"{len(written)} written, {len(unchanged)} unchanged, {len(skipped)} skipped")
         return 2 if skipped else 0
+    elif a.doc_cmd == "history":
+        out = k.list_revisions(a.slug, board=board)
+        if as_json:
+            print(k.dumps(out))
+            return 0
+        import time
+
+        for r in out["revisions"]:
+            day = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"]))
+            who = r["agent"] + (f" ({r['user']})" if r["user"] else "")
+            why = f": {r['summary']}" if r["summary"] else ""
+            print(f"{r['rev']:>4}  {day}  {who}  {r['size']} B  {r['title']}{why}")
+    elif a.doc_cmd == "delete":
+        if not a.yes:
+            raise ValueError(f"this removes {a.slug!r} and its whole history for good: repeat it with --yes")
+        out = k.delete_doc(a.slug, board=board)
+        print(k.dumps(out) if as_json else f"deleted {out['slug']} from board {out['board']}")
     return 0
 
 

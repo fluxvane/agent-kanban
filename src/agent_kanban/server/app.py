@@ -106,6 +106,7 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/connect"): "admin",
     ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/docs/*"): "write",
+    ("DELETE", "/api/docs/*"): "admin",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",

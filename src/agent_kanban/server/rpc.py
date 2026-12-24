@@ -43,6 +43,8 @@ CORE = (
     "list_docs",
     "get_doc",
     "write_doc",
+    "list_revisions",
+    "delete_doc",
 )
 # boards functions (wire name "boards.<fn>")
 BOARDS = ("list_boards", "add_lane", "set_wip", "list_wip", "rename_board", "update_board")
@@ -67,6 +69,7 @@ READ_ONLY = frozenset(
         "worktree_bindings",
         "list_docs",
         "get_doc",
+        "list_revisions",
         "boards.list_boards",
         "boards.list_wip",
     }
@@ -101,7 +104,10 @@ LOCAL_PURE = {
 # Calls whose result depends on the caller's DEFAULT board when no `board` is passed: the client sends
 # the board it resolved (heartbeat: only for presence-only calls, see core.heartbeat).
 NEEDS_DEFAULT_BOARD = frozenset(
-    "add_task claim list_tasks count_tasks agents context heartbeat list_docs get_doc write_doc".split()
+    (
+        "add_task claim list_tasks count_tasks agents context heartbeat "
+        "list_docs get_doc write_doc list_revisions delete_doc"
+    ).split()
 )
 
 MISSING_BOARD = "no board given: pass `board` (the client resolves it from .agent-kanban.toml, git or KANBAN_BOARD)"

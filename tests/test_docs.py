@@ -49,6 +49,26 @@ class TestWrite(TempDBTestCase):
         with self.assertRaisesRegex(ValueError, "no revision 9"):
             k.get_doc("d", rev=9)
 
+    def test_a_stale_base_does_not_overwrite_a_title(self):
+        k.write_doc("d", "A", body="same")
+        k.write_doc("d", "B", title="By B")
+        with self.assertRaisesRegex(ValueError, "at rev 2, not 1"):
+            k.write_doc("d", "A", title="By A", body="same", base_rev=1)
+        self.assertEqual(k.get_doc("d")["title"], "By B")
+        self.assertFalse(k.write_doc("d", "A", title="By B", body="same", base_rev=1)["changed"], "nothing to lose")
+        self.assertEqual(k.write_doc("d", "A", title="By A", body="same", base_rev=2)["rev"], 3)
+
+    def test_a_link_is_a_change_but_not_a_revision(self):
+        one, two = (k.add_task(t)["id"] for t in "ab")
+        k.write_doc("d", "A", body="x", tasks=[one])
+        out = k.write_doc("d", "A", tasks=[one, two])
+        self.assertEqual((out["changed"], out["rev"], out["linked"]), (True, 1, [two]))
+        out = k.write_doc("d", "A", remove_tasks=[one, 999])
+        self.assertEqual((out["changed"], out["unlinked"]), (True, [one]))
+        out = k.write_doc("d", "A", tasks=[two])
+        self.assertFalse(out["changed"])
+        self.assertNotIn("linked", out)
+
     def test_same_text_is_not_a_revision(self):
         k.write_doc("d", "A", body="same")
         out = k.write_doc("d", "B", body="same\n\n")
@@ -184,6 +204,20 @@ class TestRead(TempDBTestCase):
             k.get_doc("big", section="nope")
         self.assertEqual(k.get_doc("big", full=True)["body"], body)
 
+    def test_a_long_section_answers_with_its_start_and_its_own_outline(self):
+        big = "x" * core_docs.OUTLINE_OVER_CHARS
+        k.write_doc("big", "A", body=f"# T\nintro\n## A\n{big}\n## B\nshort\n### C\nc\n")
+        d = k.get_doc("big", section=1)
+        self.assertEqual(d["body"], "# T\nintro\n")
+        self.assertEqual([(s["n"], s["title"]) for s in d["outline"]], [(2, "A"), (3, "B"), (4, "C")])
+        self.assertIn("full=true", d["hint"])
+        d = k.get_doc("big", section="A")
+        self.assertEqual(d["body"], ("## A\n" + big)[: core_docs.OUTLINE_OVER_CHARS])
+        self.assertEqual(d["outline"], [])
+        self.assertIn("full=true", d["hint"])
+        self.assertTrue(k.get_doc("big", section="T", full=True)["body"].endswith("### C\nc\n"))
+        self.assertNotIn("hint", k.get_doc("big", section="B"))
+
     def test_search_is_literal_and_shows_lines(self):
         k.write_doc("a", "A", body="first\nset KANBAN_AUTH_mode here")
         k.write_doc("b", "A", body="KANBANxAUTH")
@@ -236,6 +270,30 @@ class TestLifecycle(TempDBTestCase):
         gc.run()
         left = [r["rev"] for r in rows("SELECT rev FROM doc_revisions ORDER BY rev")]
         self.assertEqual((left[0], len(left)), (4, core_docs.KEEP_REVISIONS))
+
+    def test_delete_removes_text_history_and_links_so_the_board_can_go(self):
+        tid = k.add_task("t")["id"]
+        boards.create_board("p")
+        k.write_doc("d", "A", board="p", body="one")
+        k.write_doc("d", "A", board="p", append="two")
+        k.write_doc("keep", "A", body="x", tasks=[tid])
+        self.assertEqual(k.delete_doc("d", board="p"), {"ok": True, "board": "p", "slug": "d"})
+        self.assertEqual([r["slug"] for r in rows("SELECT slug FROM docs")], ["keep"])
+        self.assertEqual(rows("SELECT COUNT(*) AS n FROM doc_revisions")[0]["n"], 1)
+        with self.assertRaisesRegex(ValueError, "doc 'd' not found"):
+            k.delete_doc("d", board="p")
+        self.assertEqual(boards.delete_board("p"), {"ok": True})
+        k.delete_doc("keep")
+        self.assertEqual(rows("SELECT COUNT(*) AS n FROM doc_tasks")[0]["n"], 0)
+
+    def test_a_doc_that_replaces_another_is_not_deleted(self):
+        k.write_doc("new", "A", body="x")
+        k.write_doc("old", "A", body="x")
+        k.write_doc("old", "A", superseded_by="new")
+        with self.assertRaisesRegex(ValueError, "replaces 'old'"):
+            k.delete_doc("new")
+        k.delete_doc("old")
+        k.delete_doc("new")
 
     def test_an_archived_board_takes_no_new_doc(self):
         boards.create_board("p")
@@ -330,6 +388,19 @@ class TestAccess(AuthzCase):
         with self.assertRaises(authz.AuthRequired):
             k.list_docs(board="alpha")
 
+    def test_a_member_deletes_a_doc_and_an_outsider_cannot(self):
+        with authz.use(self.principals["editor"]):
+            k.write_doc("plan", "W1", board="alpha", body="x")
+        with authz.use(self.principals["outsider"]):
+            for call in (k.delete_doc, k.list_revisions):
+                with (
+                    self.subTest(call=call.__name__),
+                    self.assertRaisesRegex(authz.PermissionDenied, "'alpha' not found"),
+                ):
+                    call("plan", board="alpha")
+        with authz.use(self.principals["editor"]):
+            self.assertTrue(k.delete_doc("plan", board="alpha")["ok"])
+
     def test_a_task_the_reader_may_not_see_is_left_out(self):
         with authz.use(self.principals["viewer"]):
             secret = k.add_task("private", board="alpha")["id"]
@@ -402,6 +473,17 @@ class TestWeb(TempDBTestCase):
             self.assertEqual(get("/api/docs/nope?board=proj")[0], 400)
             self.assertEqual(get("/api/docs/nope/revisions?board=proj")[0], 400)
 
+    def test_delete(self):
+        k.write_doc("d", "A", board="proj", body="x")
+        with WebServer() as web:
+            self.assertEqual(
+                web.request("DELETE", "/api/docs/d", {"board": "proj"})[::2],
+                (200, {"ok": True, "board": "proj", "slug": "d"}),
+            )
+            status, _, out = web.request("DELETE", "/api/docs/d", {"board": "proj"})
+            self.assertEqual(status, 400)
+            self.assertIn("not found", out["error"])
+
     def test_a_long_doc_is_sent_whole(self):
         body = "# A\n" + "x" * (core_docs.OUTLINE_OVER_CHARS + 1) + "\n"
         k.write_doc("long", "A", body=body)
@@ -421,6 +503,23 @@ class TestWeb(TempDBTestCase):
                 k.write_doc("d", "A", **change)
                 got = [json.loads(n.payload) for n in c.notifies(timeout=HANG_GUARD_SECS, stop_after=1)]
                 self.assertEqual([(n["board"], n["kind"]) for n in got], [("default", "doc")])
+        k.write_doc("d", "A", tasks=[tid])
+        list(c.notifies(timeout=HANG_GUARD_SECS, stop_after=1))
+        k.delete_doc("d")
+        # the link goes first, then the doc: neither may lose its board
+        got = [json.loads(n.payload) for n in c.notifies(timeout=HANG_GUARD_SECS, stop_after=1)]
+        self.assertEqual({(n["board"], n["kind"]) for n in got}, {("default", "doc")})
+
+    def test_open_pages_hear_about_a_deleted_doc_without_links(self):
+        import psycopg
+
+        k.write_doc("d", "A", body="x")
+        c = psycopg.connect(self.dbpath, autocommit=True)
+        self.addCleanup(c.close)
+        c.execute("LISTEN kanban_events")
+        k.delete_doc("d")
+        got = [json.loads(n.payload) for n in c.notifies(timeout=HANG_GUARD_SECS, stop_after=1)]
+        self.assertEqual([(n["board"], n["kind"]) for n in got], [("default", "doc")])
 
 
 class TestSurfaces(TempDBTestCase):
@@ -483,6 +582,119 @@ class TestSurfaces(TempDBTestCase):
         self.cli("doc", "export", str(out), "--force")
         self.assertIn("from W9", f.read_text(encoding="utf-8"))
 
+    def exported(self, slug, **fields):
+        """The file of a new doc, exported."""
+        k.write_doc(slug, "A", body="text", **fields)
+        out = Path(self._tmpdir) / "out"
+        docfiles.export(k, str(out), force=True)
+        return out / f"{slug}.md"
+
+    def test_push_leaves_what_the_file_did_not_change(self):
+        tid = k.add_task("t")["id"]
+        k.write_doc("new", "A", body="x")
+        f = self.exported("old", kind="plan", tasks=[tid])
+        k.write_doc("old", "B", superseded_by="new", kind="decision", remove_tasks=[tid])
+        f.write_text(f.read_text(encoding="utf-8").replace("\ntext", "\nmine"), encoding="utf-8")
+        docfiles.push(k, str(f), "A")
+        d = k.get_doc("old")
+        self.assertEqual((d["body"], d["rev"]), ("mine\n", 2))
+        self.assertEqual(
+            (d["status"], d["superseded_by"], d["kind"], d["tasks"]), ("superseded", "new", "decision", [])
+        )
+
+    def test_push_sends_what_the_file_changed(self):
+        one, two, three = (k.add_task(t)["id"] for t in "abc")
+        f = self.exported("d", tasks=[one, two])
+        k.write_doc("d", "B", tasks=[three])
+        raw = f.read_text(encoding="utf-8")
+        f.write_text(
+            raw.replace("kind: note", "kind: plan")
+            .replace("status: active", "status: archived")
+            .replace(f"tasks: [{one}, {two}]", f"tasks: [{two}]"),
+            encoding="utf-8",
+        )
+        docfiles.push(k, str(f), "A")
+        d = k.get_doc("d")
+        self.assertEqual((d["kind"], d["status"], d["tasks"]), ("plan", "archived", [two, three]))
+        # what was pushed is the new base: pushing again does not undo a later change on the board
+        k.write_doc("d", "B", kind="note", status="active")
+        docfiles.push(k, str(f), "A")
+        d = k.get_doc("d")
+        self.assertEqual((d["kind"], d["status"]), ("note", "active"))
+
+    def test_an_emptied_task_list_unlinks_and_a_missing_one_does_not(self):
+        tid = k.add_task("t")["id"]
+        f = self.exported("d", tasks=[tid])
+        raw = f.read_text(encoding="utf-8")
+        f.write_text(raw.replace(f"tasks: [{tid}]\n", "", 1), encoding="utf-8")
+        docfiles.push(k, str(f), "A")
+        self.assertEqual(k.get_doc("d")["tasks"], [tid])
+        f.write_text(raw.replace(f"tasks: [{tid}]", "tasks: []", 1), encoding="utf-8")
+        docfiles.push(k, str(f), "A")
+        self.assertEqual(k.get_doc("d")["tasks"], [])
+        self.assertEqual(docfiles.export(k, str(f.parent))[2], [], "the file matches the board again")
+
+    def test_a_file_without_a_base_still_sets_its_header(self):
+        """Written by hand, or exported by 0.8.0."""
+        f = Path(self._tmpdir) / "d.md"
+        f.write_text("---\nslug: d\nkind: plan\nstatus: archived\n---\nx\n", encoding="utf-8")
+        docfiles.push(k, str(f), "A")
+        self.assertEqual((k.get_doc("d")["kind"], k.get_doc("d")["status"]), ("plan", "archived"))
+        f = self.exported("old")
+        raw = f.read_text(encoding="utf-8")
+        f.write_text("".join(ln for ln in raw.splitlines(True) if not ln.startswith("base:")), encoding="utf-8")
+        self.assertEqual(docfiles.export(k, str(f.parent))[2], [], "only the base is missing: it is added")
+        self.assertEqual(f.read_text(encoding="utf-8"), raw)
+
+    def test_bad_header_values_are_errors(self):
+        for line in ("tasks: 5", 'tasks: ["a"]', "base: 5", "base: {"):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "bad header"):
+                docfiles.parse(f"---\nslug: d\n{line}\n---\nx")
+
+    def test_export_onto_a_file_is_an_error_not_a_traceback(self):
+        f = Path(self._tmpdir) / "file.md"
+        f.write_text("x", encoding="utf-8")
+        r = self.cli("doc", "export", str(f), code=2)
+        self.assertTrue(r.stderr.startswith("error:"), r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_cli_links_history_and_delete(self):
+        one, two = (k.add_task(t)["id"] for t in "ab")
+        f = Path(self._tmpdir) / "d.md"
+        f.write_text("x\n", encoding="utf-8")
+        self.cli("doc", "push", str(f), "--task", str(one), "--summary", "first")
+        r = self.cli("doc", "push", str(f), "--task", str(two), "--remove-task", str(one))
+        self.assertIn(f"updated d (rev 1), linked #{two}, unlinked #{one}", r.stdout)
+        k.write_doc("d", "W2", append="y", summary="more")
+        r = self.cli("doc", "history", "d")
+        self.assertEqual([ln.split()[0] for ln in r.stdout.splitlines()], ["2", "1"])
+        self.assertIn("W2", r.stdout)
+        self.assertIn("more", r.stdout)
+        self.assertEqual(
+            json.loads(self.cli("doc", "history", "d", "--json").stdout)["revisions"][1]["summary"], "first"
+        )
+        self.assertIn("--yes", self.cli("doc", "delete", "d", code=2).stderr)
+        self.assertEqual(k.get_doc("d")["rev"], 2)
+        self.assertIn("deleted d", self.cli("doc", "delete", "d", "--yes").stdout)
+        self.assertEqual(k.list_docs(status="all")["total"], 0)
+
+    def test_cli_says_when_a_section_is_cut(self):
+        body = "# T\nintro\n## A\n" + "x" * core_docs.OUTLINE_OVER_CHARS + "\n"
+        k.write_doc("big", "A", body=body)
+        r = self.cli("doc", "show", "big", "--section", "T")
+        self.assertEqual(r.stdout, "# T\nintro\n")
+        self.assertIn("A", r.stderr)
+        self.assertIn("--full", r.stderr)
+        self.assertEqual(self.cli("doc", "show", "big", "--section", "T", "--full").stdout, body)
+
+    def test_mcp_history(self):
+        k.write_doc("d", "W1", body="x", summary="first")
+        k.write_doc("d", "W2", append="y")
+        with McpClient(self.dbpath) as mcp:
+            out = mcp.tool("kanban_doc_get", slug="d", history=True)
+        self.assertEqual([(r["rev"], r["agent"]) for r in out["revisions"]], [(2, "W2"), (1, "W1")])
+        self.assertNotIn("body", out)
+
     def test_remote_mode_uses_the_board_the_client_resolved(self):
         f = Path(self._tmpdir) / "plan.md"
         f.write_text("# Plan\none\n", encoding="utf-8")
@@ -494,7 +706,10 @@ class TestSurfaces(TempDBTestCase):
             with self.assertRaisesRegex(ValueError, "already exists at rev 1"):
                 rc.write_doc("plan", "W1", body="z")
             written, _, _ = docfiles.export(rc, os.path.join(self._tmpdir, "out"))
-        self.assertTrue(Path(written[0]).read_text(encoding="utf-8").endswith("\n---\n# Plan\none\n"))
+            self.assertEqual(rc.list_revisions("plan")["revisions"][0]["rev"], 1)
+            text = Path(written[0]).read_text(encoding="utf-8")
+            self.assertEqual(rc.delete_doc("plan"), {"ok": True, "board": "mine", "slug": "plan"})
+        self.assertTrue(text.endswith("\n---\n# Plan\none\n"))
 
     def test_one_bad_file_does_not_stop_the_others(self):
         good = os.path.join(self._tmpdir, "good.md")

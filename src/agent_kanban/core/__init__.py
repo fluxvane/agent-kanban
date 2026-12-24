@@ -67,7 +67,15 @@ from agent_kanban.core.claims import (  # noqa: F401
     pause,
     update,
 )
-from agent_kanban.core.docs import DOC_KINDS, DOC_STATUSES, get_doc, list_docs, write_doc  # noqa: F401
+from agent_kanban.core.docs import (  # noqa: F401
+    DOC_KINDS,
+    DOC_STATUSES,
+    delete_doc,
+    get_doc,
+    list_docs,
+    list_revisions,
+    write_doc,
+)
 from agent_kanban.core.hierarchy import TYPES  # noqa: F401  (re-export)
 from agent_kanban.core.ops import (  # noqa: F401
     _op_replay,

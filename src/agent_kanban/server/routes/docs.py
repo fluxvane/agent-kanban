@@ -4,6 +4,7 @@ GET  /api/docs?board=&kind=&status=&q=        the docs of a board, without their
 GET  /api/docs/<slug>?board=&rev=             one doc with its full text
 GET  /api/docs/<slug>/revisions?board=        its history, newest first
 POST /api/docs/<slug>  {board, ...}           create or change it (as OWNER, like every write of the page)
+DELETE /api/docs/<slug>  {board}              remove it with its history
 """
 
 import re
@@ -39,10 +40,13 @@ def handle_get(h, path, q):
 def dispatch_write(h, method, path, a):
     """True when the request was one of these (and has been answered)."""
     m = _ROUTE.match(path)
-    if method != "POST" or not m or m.group(2):
+    if method not in ("POST", "DELETE") or not m or m.group(2):
         return False
     if not isinstance(a, dict):
         raise ValueError("JSON object body required")
+    if method == "DELETE":
+        h._send(200, k.dumps(docs.delete_doc(m.group(1), board=a.get("board"))))
+        return True
     fields = {key: a[key] for key in _FIELDS if a.get(key) is not None}
     h._send(200, k.dumps(docs.write_doc(m.group(1), "OWNER", board=a.get("board"), op_id=a.get("op_id"), **fields)))
     return True

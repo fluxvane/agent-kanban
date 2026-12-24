@@ -232,6 +232,8 @@ def _doc_list(a):
 
 
 def _doc_get(a):
+    if _flag(a, "history"):
+        return k.list_revisions(a["slug"], board=a.get("board") or BOARD)
     d = k.get_doc(
         a["slug"],
         board=a.get("board") or BOARD,
@@ -473,8 +475,11 @@ TOOLS = {
     ),
     "kanban_doc_get": (
         "One doc; a long one returns its outline: then ask for a section (number or title) or full=true. "
-        "work = its open tasks.",
-        {**S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT), "required": ["slug"]},
+        "work = its open tasks. history=true: its revisions instead (read one with rev).",
+        {
+            **S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT, history={"type": "boolean"}),
+            "required": ["slug"],
+        },
         _doc_get,
     ),
     "kanban_doc_write": (
