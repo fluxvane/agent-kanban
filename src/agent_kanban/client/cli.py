@@ -549,7 +549,36 @@ def _hook(event):
     os._exit(0)
 
 
+BROKEN_PIPE_EXIT = 141  # 128 + SIGPIPE: what a shell reports for any tool whose reader went away
+
+
+def _drop_stdout():
+    """Point stdout at /dev/null, so the interpreter's own flush at exit has nothing left to complain about."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def main(argv=None):
+    """_main, ending quietly when the reader of our output went away (`agent-kanban list | head`). Short output is
+    still buffered when _main returns, so it is flushed here, where that can be caught. A connection to the
+    server or the database that breaks never gets here as BrokenPipeError: its client wraps it."""
+    try:
+        out = _main(argv)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+        return out
+    except BrokenPipeError:
+        _drop_stdout()
+        sys.exit(BROKEN_PIPE_EXIT)
+    except SystemExit:  # an exit code of its own (an error, --help) stays what it is
+        try:
+            if sys.stdout is not None:
+                sys.stdout.flush()
+        except BrokenPipeError:
+            _drop_stdout()
+        raise
+
+
+def _main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # The installed hook command carries a marker flag (hooks.MARKER_FLAG) so the entry stays
     # recognisable in settings.json whatever the program is called. It is not an argument of the
@@ -980,6 +1009,8 @@ def main(argv=None):
                 else config.setting("server", "host", "127.0.0.1", env="KANBAN_HOST", cast=str),
                 a.allow_host,
             )
+    except BrokenPipeError:  # a ConnectionError, but of our own stdout: see main()
+        raise
     except Exception as e:
         # Bad input and database trouble (driver missing, server down, pool timeout) are
         # user-facing errors; anything else is a bug and keeps its traceback.
