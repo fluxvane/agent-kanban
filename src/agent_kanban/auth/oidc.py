@@ -235,8 +235,8 @@ def pick(name):
     return next(iter(found.values())) if len(found) == 1 else None
 
 
-def redirect_uri():
-    """`{KANBAN_PUBLIC_URL}/auth/callback`. Raises ValueError (clear, operator-facing) when PUBLIC_URL is
+def redirect_uri(path="/auth/callback"):
+    """`{KANBAN_PUBLIC_URL}/auth/callback` (or another callback `path`). Raises ValueError (clear, operator-facing) when PUBLIC_URL is
     unset or unusable for a login (http is accepted for loopback only)."""
     pub = config.public_url()
     if not pub:
@@ -246,7 +246,7 @@ def redirect_uri():
         raise ValueError("KANBAN_PUBLIC_URL must look like https://host[:port] (no path)")
     if p.scheme == "http" and not is_loopback_url(pub):
         raise ValueError("KANBAN_PUBLIC_URL must be https (http is accepted only for 127.0.0.1/localhost)")
-    return pub + "/auth/callback"
+    return pub.rstrip("/") + path
 
 
 # --- PKCE + randomness -----------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""`agent-kanban doctor` — health checks D01-D08.
+"""`agent-kanban doctor` — health checks D01-D09.
 
 Every check is a separate function returning {id, status, message} with
 injected dependencies (runner, http, home_dir) so tests never touch the real
@@ -216,6 +216,37 @@ def check_stuck():
     return _result("D06", "ok", "no stuck tasks")
 
 
+def check_mr_sync():
+    """D09: is MR state actually being synced? Without a GitLab token every linked MR stays blank."""
+    from agent_kanban.integrations import gitlab
+
+    tok = gitlab.token()
+    try:
+        c = _connect()
+        row = c.execute(
+            "SELECT COUNT(*) AS links, COUNT(*) FILTER (WHERE ms.checked_at IS NOT NULL) AS synced"
+            " FROM tasks CROSS JOIN LATERAL jsonb_array_elements(tasks.links::jsonb) lk"
+            " LEFT JOIN mr_state ms ON ms.task_id=tasks.id AND ms.ref=lk->>'ref'"
+            " WHERE lk->>'kind'='mr'"
+        ).fetchone()
+    except Exception as e:
+        return _result("D09", "warn", f"MR sync check failed: {e}")
+    finally:
+        c.close()
+    links, synced = row["links"], row["synced"]
+    if not tok:
+        return _result(
+            "D09",
+            "warn",
+            f"GitLab token: missing (set KANBAN_GITLAB_TOKEN on the server; mr-sync cannot run); {synced}/{links} MR links synced",
+        )
+    if links and not synced:
+        return _result(
+            "D09", "warn", f"GitLab token: found; 0/{links} MR links synced yet (run `agent-kanban mr-sync`)"
+        )
+    return _result("D09", "ok", f"GitLab token: found; {synced}/{links} MR links synced")
+
+
 def check_retention():
     """D08: what `gc` would remove, and how big the app's tables are."""
     from agent_kanban.storage import gc
@@ -252,6 +283,7 @@ def main(json_out=False, runner=None, http=None, home_dir=None, extra_dirs=None)
         check_mcp_registration(home_dir=home_dir, extra_dirs=extra_dirs),
         check_stuck() if ready else skipped("D06"),
         check_retention() if ready else skipped("D08"),
+        check_mr_sync() if ready else skipped("D09"),
     ]
     if json_out:
         print(json.dumps(results, indent=2))

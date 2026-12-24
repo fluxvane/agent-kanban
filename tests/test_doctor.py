@@ -224,6 +224,31 @@ class TestDoctor(TempDBTestCase):
         r = doctor.check_stuck()
         self.assertEqual(r["status"], "ok")
 
+    def test_d09_missing_token_warns(self):
+        k.list_tasks()
+        with unittest.mock.patch.dict(os.environ, {"KANBAN_GITLAB_TOKEN": ""}):
+            r = doctor.check_mr_sync()
+        self.assertEqual(r["id"], "D09")
+        self.assertEqual(r["status"], "warn")
+        self.assertIn("missing", r["message"])
+
+    def test_d09_token_but_never_synced_warns(self):
+        t = k.add_task("a")
+        k.update(t["id"], "MAIN", mr="be-app!1")
+        with unittest.mock.patch.dict(os.environ, {"KANBAN_GITLAB_TOKEN": "tok"}):
+            r = doctor.check_mr_sync()
+        self.assertEqual(r["status"], "warn")
+        self.assertIn("0/1", r["message"])
+
+    def test_d09_token_and_synced_state_ok(self):
+        t = k.add_task("a")
+        k.update(t["id"], "MAIN", mr="be-app!1")
+        k.sync_mr_state(t["id"], "be-app!1", "opened", "running")
+        with unittest.mock.patch.dict(os.environ, {"KANBAN_GITLAB_TOKEN": "tok"}):
+            r = doctor.check_mr_sync()
+        self.assertEqual(r["status"], "ok", r["message"])
+        self.assertIn("1/1", r["message"])
+
     def _empty_schema(self):
         """Point KANBAN_DATABASE_URL at a brand-new schema with no tables (nothing has opened a pool on it)."""
         name, url = create_schema()
@@ -285,7 +310,7 @@ class TestDoctor(TempDBTestCase):
             )
         out = json.loads(buf.getvalue())
         self.assertIsInstance(out, list)
-        self.assertEqual({r["id"] for r in out}, {"D01", "D02", "D03", "D04", "D05", "D06", "D08"})
+        self.assertEqual({r["id"] for r in out}, {"D01", "D02", "D03", "D04", "D05", "D06", "D08", "D09"})
         self.assertEqual(rc, 0)
 
 

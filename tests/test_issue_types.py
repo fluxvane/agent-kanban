@@ -200,7 +200,7 @@ class TestTypeCliMcp(TempDBTestCase):
         sid = int(re.search(r"#(\d+)", r.stdout).group(1))
         r = self._run("update", str(sid), "MAIN", "--type", "bug")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(self._run("show", str(sid)).stdout)["type"], "bug")
+        self.assertEqual(json.loads(self._run("show", str(sid), "--full").stdout)["type"], "bug")
 
     def test_mcp_schema_optional_enum(self):
         for tool in ("kanban_add", "kanban_update"):

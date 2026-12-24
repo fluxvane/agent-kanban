@@ -7,6 +7,7 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
+from agent_kanban.core import repos as _repos
 from agent_kanban.core._base import (
     BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
@@ -23,7 +24,7 @@ from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_st
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.tasks import _task_from, _task_stmts
-from agent_kanban.core.transitions import LEASED, WORKER, check_update
+from agent_kanban.core.transitions import LEASED, UNHELD, WORKER, check_update
 
 
 def _blocker_kind(value):
@@ -127,11 +128,11 @@ def _claim_finish(c, r, agent, stmts, repo, paths, op_id, worktree=""):
         if overlaps:
             who = "; ".join(f"#{o['id']} ({o['assignee'] or 'unassigned'})" for o in overlaps)
             extra.append(_event_stmt(tid, agent, "overlap_warning", f"repo={new_repo}: {who}"[:500]))
-        curs = c.batch(*extra, *_task_stmts(tid), last=not op_id)
-        out = _task_from(curs[len(extra) :])
+        curs = c.batch(*extra, *_task_stmts(tid, docs=True), last=not op_id)
+        out = _task_from(curs[len(extra) :], docs=True)
     else:
-        curs = c.batch(*stmts, *_task_stmts(tid), last=not op_id)
-        out = _task_from(curs[len(stmts) :])
+        curs = c.batch(*stmts, *_task_stmts(tid, docs=True), last=not op_id)
+        out = _task_from(curs[len(stmts) :], docs=True)
     if overlaps:
         out["overlap_warning"] = overlaps
     if op_id:
@@ -307,6 +308,11 @@ def claim(
                 ]
                 if note_hit:
                     stmts.append(_event_stmt(tid, agent, "redacted", "fields=note"))
+            elif r["status"] == "backlog":
+                raise ValueError(
+                    f"task {task_id} is in the backlog (planned for later); only todo tasks can be claimed: "
+                    "the orchestrator or owner moves it to todo first"
+                )
             else:
                 raise ValueError(
                     f"task {task_id} is {r['status']}"
@@ -427,6 +433,8 @@ def update(
             # The hierarchy around the task: its parent's type and its children's types.
             stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
             stmts.append(("SELECT DISTINCT type FROM tasks WHERE parent_id=%s", (tid,)))
+        if mr or link:
+            stmts.append(_repos.for_task_stmt(tid))  # always last: read as curs[-1]
         curs = c.batch(*pre, *stmts)
         hit, result = _op_replay(curs, op_id, "update")
         if hit:
@@ -438,6 +446,11 @@ def update(
         resulting_status = status if status is not None else r["status"]
         if blocker_kind and resulting_status != "blocked":
             raise ValueError("blocker_kind describes a blocked task; set it with status=blocked (or clear it)")
+        if status == "blocked" and r["status"] != "blocked" and not blocker_kind and not force:
+            raise ValueError(
+                f"task {task_id}: blocking needs blocker_kind ({', '.join(BLOCKER_KINDS)}); "
+                "pass force=true (MCP) / --force (CLI) when urgent"
+            )
         if blocker_kind is None and resulting_status != "blocked" and r["status"] == "blocked":
             blocker_kind = ""  # leaving blocked clears the reason
         nxt = n + 1
@@ -514,8 +527,8 @@ def update(
         old_status = r["status"]
         new_status = status or old_status
         new_assignee = assignee if assignee is not None else r["assignee"]
-        if new_status == "todo" and old_status != "todo":
-            new_assignee = ""  # releasing a task frees it for anyone
+        if new_status in UNHELD and old_status != new_status:
+            new_assignee = ""  # releasing or parking a task frees it for anyone
         if new_status in LEASED and new_assignee == "":
             new_assignee = agent  # privileged hand-off: assign to self
 
@@ -578,8 +591,10 @@ def update(
         if old_status == "paused" and new_status != "paused":
             sets.append("paused_until=NULL")
 
+        mr_writes = []
         if mr_clean or link_clean:
             cur_links = _links.merged(r)
+            n_old = len(cur_links)
             refs = {x.get("ref") for x in cur_links}
             if mr_clean:
                 # "a!1,a!2" is two refs.
@@ -589,6 +604,9 @@ def update(
                         cur_links.append(_links.parse(ref))
             if link_clean and link_clean not in refs:
                 cur_links.append(_links.parse(link_clean))
+            board_repos = curs[-1].fetchall()
+            for lk in cur_links[n_old:]:
+                mr_writes += _repos.attach_stmts(tid, lk, board_repos)
             sets.append("links=%s")
             a.append(json.dumps(cur_links, ensure_ascii=False))
         if report_clean is not None:
@@ -611,7 +629,7 @@ def update(
                 sets.append(f"{col}=%s")
                 a.append(val)
         a.append(tid)
-        writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a)]
+        writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a), *mr_writes]
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would

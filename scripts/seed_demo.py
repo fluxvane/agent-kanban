@@ -44,6 +44,28 @@ def _public(info):
     return make_conninfo("", **{k: v for k, v in info.items() if k != "password"})
 
 
+def demo_docs(k):
+    epic = k.add_task("Album sharing", type="epic", board="acme-demo")["id"]
+    k.add_task("Share links with an expiry date", parent_id=epic, board="acme-demo", status="done")
+    k.add_task("Revoke a share link", parent_id=epic, board="acme-demo")
+    k.write_doc(
+        "album-sharing",
+        "MAIN",
+        board="acme-demo",
+        kind="plan",
+        tasks=[epic],
+        body="# Album sharing\n\nLet people share an album **without an account**.\n\n## Steps\n\n"
+        "1. Share links with an expiry date\n2. Revoke a link\n\n## Limits\n\n| Plan | Links |\n| --- | --- |\n"
+        "| Free | 3 |\n| Pro | 100 |\n",
+    )
+    k.write_doc(
+        "deploy-notes",
+        "W1",
+        board="acme-demo",
+        body="# Deploy notes\n\nRun `make migrate` before the rollout.\n",
+    )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--schema", help="create this schema and seed it (must not exist)")
@@ -110,6 +132,13 @@ Notes: <b>html</b> must render as text, not markup."""
     k.add_task("Approve new pricing tier", lane="owner", board="acme-demo")
     k.add_task("Pick cover photo for landing", lane="owner", priority=3, board="acme-demo")
 
+    # backlog: planned for later, off the board and never handed out by claim
+    k.add_task("Support HEIC uploads", lane="worker", repo="acme-photos", status="backlog", board="acme-demo")
+    k.add_task("Dark mode for the album viewer", lane="worker", priority=3, status="backlog", board="acme-demo")
+    k.add_task("Evaluate a CDN for thumbnails", lane="standin", priority=1, status="backlog", board="acme-demo")
+    epic = k.add_task("Shared albums v3", type="epic", status="backlog", board="acme-demo")
+    k.add_task("Invite links with expiry", parent_id=epic["id"], status="backlog", board="acme-demo")
+
     t = k.add_task("Migrate album shares to v2 API", lane="worker", repo="acme-photos", board="acme-demo")
     k.claim("W1", task_id=t["id"])
     k.update(t["id"], "W1", status="in_progress", note="schema mapped, starting backfill")
@@ -124,12 +153,14 @@ Notes: <b>html</b> must render as text, not markup."""
     t = k.add_task("Fix 429 on batch import", lane="worker", repo="acme-photos", board="acme-demo")
     k.claim("W2", task_id=t["id"])
     k.update(t["id"], "W2", status="in_progress")
-    k.update(t["id"], "W2", status="blocked", note="rate-limited by upstream; need API quota bump")
+    k.update(
+        t["id"], "W2", status="blocked", note="rate-limited by upstream; need API quota bump", blocker_kind="upstream"
+    )
 
     t = k.add_task("Backfill missing EXIF dates", lane="worker", board="acme-demo")
     k.claim("W_STALE1", task_id=t["id"])
     k.update(t["id"], "W_STALE1", status="in_progress")
-    k.update(t["id"], "W_STALE1", status="blocked", note="db lock contention with nightly job")
+    k.update(t["id"], "W_STALE1", status="blocked", note="db lock contention with nightly job", blocker_kind="infra")
 
     t = k.add_task("Quota backoff demo task", lane="worker", board="acme-demo")
     k.claim("W2", task_id=t["id"])
@@ -165,6 +196,7 @@ Notes: <b>html</b> must render as text, not markup."""
     k.add_task("Generate 3 logo variants for Acme", lane="worker", board="acme-web")
     k.add_task("Tune vectorizer thresholds", lane="worker", priority=1, board="acme-web")
     k.add_task("Empty-state illustration", lane="worker", board="acme-web")
+    k.add_task("Animated logo export", lane="worker", status="backlog", board="acme-web")
     t = k.add_task("Export SVG with fonts embedded", lane="worker", board="acme-web")
     k.claim("W1", task_id=t["id"])
     k.update(t["id"], "W1", status="in_progress")
@@ -183,6 +215,7 @@ Notes: <b>html</b> must render as text, not markup."""
     with k._session(write=False) as c:
         counts = c.execute("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status ORDER BY status").fetchall()
     where = _db.describe(url)
+    demo_docs(k)
     print(f"seeded {where}" + (f" (schema {a.schema})" if a.schema else ""))
     for r in counts:
         print(f"  {r['status']}: {r['n']}")

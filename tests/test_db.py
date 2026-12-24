@@ -59,6 +59,9 @@ class TestSchema(TempDBTestCase):
             {
                 "schema_version",
                 "boards",
+                "docs",
+                "doc_revisions",
+                "doc_tasks",
                 "tasks",
                 "events",
                 "presence",
@@ -79,6 +82,11 @@ class TestSchema(TempDBTestCase):
                 "oauth_grants",
                 "oauth_refresh_used",
                 "runtime_state",
+                "repos",
+                "board_repos",
+                "repo_mrs",
+                "repo_checks",
+                "connect_grants",
             },
         )
         cols = {

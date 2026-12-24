@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+- **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
+  and links to tasks, through `kanban_doc_list`, `kanban_doc_get` and `kanban_doc_write` or
+  `agent-kanban doc list|show|push|export`. Two agents cannot overwrite each other: replacing a doc needs the
+  revision it was based on, while find/replace edits and appends apply to the latest text.
+  See "Docs" in `docs/OPERATIONS.md`. Migration v28.
+- **Agents see the plan of the task they claim.** `kanban_claim`, `kanban_get` and `agent-kanban show` list the docs
+  linked to the task, its parent or its epic. Reading a doc shows the progress of its tasks, archived ones included.
+  Migration v29.
+- **Docs tab in the web UI** (key `8`): read, write, search and link docs, see the progress of their tasks, and restore
+  an old revision. Pages update live, and text you are writing is kept when somebody else saves the same doc. The task
+  drawer lists the docs of a task. Migration v30.
+- **Connect GitHub from the board page.** "Add from GitHub" lists the repositories your GitHub App is installed on and
+  links the ones you pick; the App's single webhook then reports them all. Pull requests now show their state and a
+  CI status, the worst of all workflows and checks of the head commit. They are shown only: an open or failing pull
+  request does not block `done`. The App is read-only and needs no private key. Set `KANBAN_GITHUB_APP_SLUG`,
+  `KANBAN_GITHUB_CLIENT_ID`, `KANBAN_GITHUB_CLIENT_SECRET` and `KANBAN_WEBHOOK_GITHUB_SECRET`. Migration v27.
+- **Connect GitLab from the board page.** A new Repositories section signs in to GitLab, lists your projects and
+  sets up a webhook for the ones you add, each with its own token and limited to its own repository. Recent merge
+  request states are imported, "Close on merge" is a switch per repository, and branch pipelines are matched to
+  their MR by commit. The GitLab token is revoked when you finish, never stored. Needs a GitLab OAuth application
+  (`KANBAN_GITLAB_CLIENT_ID`, `KANBAN_GITLAB_CLIENT_SECRET`); see "Linked repositories" in `docs/OPERATIONS.md`.
+  Migration v26.
+- **Repositories linked to a board** (`agent-kanban repo link|unlink|list`, operator command). Short MR refs such
+  as `be-app!12` never got a merge or pipeline state, because the project's full path was unknown; on a board that
+  links the repository they now resolve, existing ones included. The GitLab webhook remembers the MR states of
+  linked repositories, so an MR attached after it merged shows its state at once. Migration v25 adds `repos`,
+  `board_repos` and `repo_mrs`. See "Linked repositories" in `docs/OPERATIONS.md`.
+- **A backlog for planned work.** `backlog` is a new status before `todo`: open, but parked. Create a task
+  there (`add --status backlog`, `kanban_add status="backlog"`, or "Add to: Backlog" in the web dialog) and
+  it is never handed out by `claim`: claim-next only draws from `todo`, and claim-by-id answers
+  `… is in the backlog …`. The orchestrator/owner (any signed-in user on a hosted server) promotes it with
+  `update --status todo` and parks a task with `--status backlog`, which clears its assignee; workers can do
+  neither. The web board has a **Backlog** tab (shortcut `3`) that lists these tasks with a "Move to To do"
+  action; the Board tab keeps showing only the active work. See "Backlog" in `docs/OPERATIONS.md`.
+
+### Changed
+- **The default list is the active work, not everything open.** `list` / `kanban_list` / `count_tasks`
+  without a status leave backlog tasks out; ask with `--status backlog`, or `--all` / `include_closed=true`
+  for every status. The owner inbox and an agent's held-task count ignore the backlog too. Boards with no
+  backlog tasks see no difference.
+- **Number keys follow the tab order:** `3` now opens Backlog and `4` Agents (was `3`).
+
+### Fixed
+- **Secret redaction no longer stalls on repetitive text.** A note or description with thousands of consecutive word
+  characters (such as `____`) or unfinished key headers took time quadratic in its length and could block the server.
+- **GitLab webhooks update closed tasks.** A merge or pipeline event now refreshes the MR state of tasks that
+  were already closed; out-of-order deliveries no longer overwrite newer states of linked repositories.
+- **MR state for closed tasks.** `mr-sync` now refreshes the MR links of tasks closed in the last 30 days
+  until the MR is merged or closed, instead of only ever scanning open tasks: a ticket closed before its
+  MR finished no longer keeps a blank merge/pipeline state. `doctor` D09 reports whether a GitLab token is
+  configured and how many MR links actually have a synced state, and the server logs one warning when the
+  periodic sync is skipped for lack of a token.
+- **Blocking needs a reason.** A task can no longer move to `blocked` without a `blocker_kind`: `core.update`
+  refuses it for CLI `block` / `update --status blocked`, MCP `kanban_update` and the web API alike, with
+  `--force` (CLI) / `force=true` (MCP) as the urgent bypass. The web drawer and drag-and-drop ask for the kind
+  before blocking, and `/api/update` accepts `blocker_kind`.
+- **The CLI takes either argument order.** `update`, `move`, `done`, `block` and `pause` accept `ID AGENT` or
+  `AGENT ID`; `claim` and `hb` accept the id first too (`claim 12 W97`, `hb 12 W97`). `get` is an alias of
+  `show`, which now prints the compact summary by default (`--full` for the whole task with events;
+  `--compact` is still accepted). A bare `hb` inside a worktree bound by `worktree bind` heartbeats that
+  agent and task.
+
+### Upgrade notes
+- Migrations 25-30 add the tables `repos`, `board_repos`, `repo_mrs`, `connect_grants`, `repo_checks`, `docs`,
+  `doc_revisions` and `doc_tasks`, an index on `task_archive` and notify triggers for docs. No existing data is
+  changed. A production release with these migrations is not rolled back automatically if its deploy fails.
+- Scripts and agents that block tasks must now pass a `blocker_kind` (or force), and scripts that parse
+  `agent-kanban show` need `--full` for the whole task with its events.
+
 ## [0.7.1] - 2026-12-18
 
 ### Changed

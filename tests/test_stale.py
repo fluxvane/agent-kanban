@@ -245,7 +245,7 @@ class TestStaleReviewFixes(TempDBTestCase):
         t = k.add_task("x")
         k.claim("W1", t["id"], lease_secs=5)
         k.update(t["id"], "W1", status="waiting_ci")
-        k.update(t["id"], "W1", status="blocked")
+        k.update(t["id"], "W1", status="blocked", blocker_kind="decision")
         # re-entering LEASED later must reuse the normal default, not 2h
         u = k.update(t["id"], "W1", status="in_progress")
         self.assertLess(u["lease_expires_at"], time.time() + 3600)

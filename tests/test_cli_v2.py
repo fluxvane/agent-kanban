@@ -100,7 +100,7 @@ class TestCliV2(TempDBTestCase):
         self._run("add", "t")
         r = self._run("update", "1", "MAIN", "--link", "https://docs.example.com/x")
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = self._run("show", "1")
+        r = self._run("show", "1", "--full")
         self.assertIn("docs.example.com", r.stdout)
 
     def test_board_rename(self):

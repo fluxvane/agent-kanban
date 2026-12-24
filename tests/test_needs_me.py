@@ -15,7 +15,7 @@ class TestNeedsMe(TempDBTestCase):
         k.add_task("owner done", lane="owner", status="done", board="b1")
         # blocked with a reason note
         tb = k.add_task("blocked task", board="b1")
-        k.update(tb["id"], "OWNER", status="blocked", note="waiting on API key")
+        k.update(tb["id"], "OWNER", status="blocked", note="waiting on API key", blocker_kind="decision")
         # reaped: simulate a fresh lease expiry (status/assignee kept, as designed
         # "lease expiry keeps the assignee" — reaped_at set, lease in the past)
         tr = k.add_task("reaped task", board="b1")

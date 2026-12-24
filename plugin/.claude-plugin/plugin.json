@@ -1,7 +1,7 @@
 {
   "name": "agent-kanban",
   "displayName": "agent-kanban",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Shared local task board for multi-agent work: MCP tools, the agent-kanban skill, and a SessionStart hook that injects board context.",
   "author": {
     "name": "Fluxvane"

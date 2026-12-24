@@ -18,6 +18,7 @@ const state = {
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
+  doc: null, // slug of the open doc (tab "docs")
   agentFilter: "all",
   showIdle: false,
   history: defaultHistoryFilters(),
@@ -44,9 +45,10 @@ function readURL() {
   state.group = p.get("group") === "epic" ? "epic" : "";
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
-  state.tab = ["needs", "board", "agents", "metrics", "history", "boards"].includes(p.get("tab")) ? p.get("tab") : "board";
+  state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
+  state.doc = state.tab === "docs" ? p.get("doc") : null;
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
   if (p.get("hlane")) state.history.lane = p.get("hlane");
@@ -76,6 +78,7 @@ function writeURL() {
     p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
     p.set("panel", "details");
   }
+  if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
   if (state.tab === "history") {
     const h = state.history;
     if (h.assignee) p.set("hassignee", h.assignee);
@@ -271,6 +274,7 @@ async function refresh() {
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
       refreshBoardsUI();
+      if (state.tab === "docs") loadDocs();
       if (afterFirstRefresh) {
         const fn = afterFirstRefresh;
         afterFirstRefresh = null;
@@ -375,15 +379,26 @@ function renderFilters() {
   $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic);
 
   const ts = filteredTasks();
-  const open = ts.filter((t) => !CLOSED.has(t.status)).length;
+  const planned = ts.filter((t) => t.status === BACKLOG).length;
+  const sum = $("#summary");
+  if (state.tab === "backlog") {
+    sum.replaceChildren(el("span", {}, el("b", { text: planned }), " planned"));
+    return;
+  }
+  // the backlog is open work nobody is asked to do yet: it is counted apart, never as "open"
+  const open = ts.filter((t) => !CLOSED.has(t.status) && t.status !== BACKLOG).length;
   const active = ts.filter((t) => LEASED.has(t.status)).length;
   const live = [...presence.values()].filter((a) => a.level === "ok").length;
-  const sum = $("#summary");
   sum.replaceChildren(
     el("span", {}, el("b", { text: open }), " open"),
     el("span", {}, el("b", { text: active }), " in flight"),
     el("span", {}, el("b", { text: live }), live === 1 ? " agent live" : " agents live")
   );
+  if (planned) {
+    const more = el("button", { class: "btn btn-ghost btn-sm", id: "backlog-link", type: "button", title: "Planned for later: open the backlog" }, el("b", { text: planned }), " in backlog");
+    more.addEventListener("click", () => switchTab("backlog"));
+    sum.append(more);
+  }
   if (state.closed && data.closed_truncated) {
     // /api/board bounds closed tasks (recent + capped); the rest lives in History
     const shown = data.tasks.filter((t) => CLOSED.has(t.status)).length;
@@ -397,16 +412,19 @@ function renderFilters() {
 const TABS = [
   ["needs", "Inbox", "inbox"],
   ["board", "Board", "board"],
+  ["backlog", "Backlog", "calendar"],
   ["agents", "Agents", "users"],
   ["metrics", "Metrics", "chart"],
   ["history", "History", "rotate"],
   ["boards", "Boards", "layers"],
+  ["docs", "Docs", "file"],
 ];
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
 function renderTabs() {
   const n = needs ? needs.total : 0;
   const changed = tabsNeeds !== null && n !== tabsNeeds;
   if (needs) tabsNeeds = n;
+  const planned = data ? data.tasks.filter((t) => t.status === BACKLOG).length : 0;
   // the same tab list feeds the sidebar (desktop) and the bottom bar (phones); CSS shows one of them
   for (const nav of $$("nav.tabs")) {
     nav.replaceChildren(
@@ -418,6 +436,7 @@ function renderTabs() {
           if (changed) flash(badge, "bump", 500);
         }
         if (key === "agents" && presence.size) b.append(el("span", { class: "count", text: presence.size }));
+        if (key === "backlog" && planned) b.append(el("span", { class: "count", text: planned > 99 ? "99+" : planned }));
         b.addEventListener("click", () => switchTab(key));
         return b;
       })
@@ -428,6 +447,7 @@ function renderTabs() {
 function switchTab(tab) {
   if (state.tab === tab) {
     if (tab === "boards" && state.panel) closeBoardPanel(); // the Boards tab from a details page goes back to the list
+    if (tab === "docs") showDocsList();
     return;
   }
   if (state.panel) closeBoardPanel(false);
@@ -437,6 +457,7 @@ function switchTab(tab) {
   if (tab === "metrics") loadMetrics().then(render).catch(fail); // fresh on every open; not on SSE changes
   if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
   if (tab === "boards") openBoardsManager();
+  if (tab === "docs") loadDocs();
   closeSide();
   render();
 }
@@ -457,16 +478,18 @@ function openHistoryForAgent(name) {
 
 function render() {
   renderTabs();
-  $("#subbar").hidden = state.tab !== "board";
-  for (const v of ["needs", "board", "agents", "metrics", "history", "boards"]) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
+  // the board and the backlog share the filter bar; the backlog hides the board-only controls (CSS)
+  const taskView = state.tab === "board" || state.tab === "backlog";
+  $("#subbar").hidden = !taskView;
+  $("#subbar").dataset.view = state.tab;
+  for (const [v] of TABS) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
   $("#view-board-details").hidden = state.tab !== "boards" || !state.panel;
   $("#board-info-btn").hidden = state.board === "*";
-  if (state.tab === "board") {
-    renderFilters();
-    renderBoard();
-  } else if (state.tab === "needs") renderNeeds();
+  if (taskView) renderTaskView();
+  else if (state.tab === "needs") renderNeeds();
   else if (state.tab === "agents") renderAgents();
   else if (state.tab === "metrics") renderMetrics();
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
+  else if (state.tab === "docs") renderDocs();
   else renderHistory();
 }

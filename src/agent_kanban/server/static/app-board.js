@@ -66,7 +66,7 @@ function validTargets(status) {
 }
 function isStaleHolder(t) {
   const p = t.assignee && presence.get(t.assignee);
-  return !!(p && p.level === "bad" && !CLOSED.has(t.status) && t.status !== "todo");
+  return !!(p && p.level === "bad" && !CLOSED.has(t.status) && t.status !== "todo" && t.status !== BACKLOG);
 }
 
 function leaseEl(t) {
@@ -216,7 +216,7 @@ function renderBoard() {
   if (!data) {
     setBusy($("#board"), true);
     // column-shaped placeholders until the first /api/board lands
-    const sk = (meta ? meta.statuses : Object.keys(STATUS_LABEL)).filter((s) => !CLOSED.has(s));
+    const sk = (meta ? meta.statuses : Object.keys(STATUS_LABEL)).filter((s) => !CLOSED.has(s) && s !== BACKLOG);
     syncChildren(
       $("#board"),
       sk.map((s) =>
@@ -239,7 +239,8 @@ function renderBoard() {
   if (live) for (const [id, c] of cardCache) if (c.node.isConnected) before.set(id, { rect: c.node.getBoundingClientRect(), node: c.node, u: c.u, s: c.s });
   const bumped = [];
   const showBoard = state.board === "*";
-  const statuses = data.statuses.filter((s) => state.closed || !CLOSED.has(s));
+  // the backlog has its own tab: the board is the work in flight and ready to start
+  const statuses = data.statuses.filter((s) => s !== BACKLOG && (state.closed || !CLOSED.has(s)));
   const seen = new Set();
   const cardNode = (t) => {
     seen.add(t.id);
@@ -271,7 +272,7 @@ function renderBoard() {
       return col;
     });
   };
-  const tasks = filteredTasks();
+  const tasks = filteredTasks().filter((t) => t.status !== BACKLOG);
   if (!grouped) syncChildren($("#board"), columns(tasks, ""));
   else {
     // a header row of status names, then one swimlane per epic
@@ -339,12 +340,17 @@ boardEl.addEventListener("drop", async (e) => {
   const to = col.dataset.status;
   col.classList.remove("over");
   if (!validTargets(from).includes(to)) return;
+  let kind = null;
+  if (to === "blocked") {
+    kind = await blockerKindDialog();
+    if (!kind) return;
+  }
   const wrap = $(".cards", col);
   const empty = $(".col-empty", wrap);
   if (empty) empty.remove();
   wrap.prepend(card); // optimistic
   try {
-    await post("/api/update", { id, status: to });
+    await post("/api/update", kind ? { id, status: to, blocker_kind: kind } : { id, status: to });
     toast(`Moved #${id} to ${label(to)}`);
   } catch (err) {
     fail(err);
@@ -373,6 +379,13 @@ boardEl.addEventListener("keydown", (e) => {
   }
 });
 
+// the board and the backlog share the filter bar: repaint whichever is open
+function renderTaskView() {
+  renderFilters();
+  if (state.tab === "backlog") renderBacklog();
+  else renderBoard();
+}
+
 // filter wiring
 for (const [id, key] of [
   ["f-lane", "lane"],
@@ -385,8 +398,7 @@ for (const [id, key] of [
   $("#" + id).addEventListener("change", (e) => {
     state[key] = e.target.value;
     writeURL();
-    renderFilters();
-    renderBoard();
+    renderTaskView();
   });
 }
 $("#f-closed").addEventListener("change", (e) => {
@@ -403,6 +415,7 @@ $("#f-board").addEventListener("change", (e) => {
 });
 function selectBoard(name) {
   state.board = name;
+  leaveDoc(); // a doc belongs to one board
   agentsData = null;
   metricsData = null;
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
@@ -417,16 +430,10 @@ $("#f-q").addEventListener("input", (e) => {
     state.q = e.target.value.trim();
     qMatch = null;
     writeURL();
-    if (state.tab !== "board") switchTab("board");
-    renderFilters();
-    renderBoard();
+    if (state.tab !== "board" && state.tab !== "backlog") switchTab("board");
+    renderTaskView();
     // descriptions are not in the board payload: ask the server which tasks match
-    loadQMatch()
-      .then(() => {
-        renderFilters();
-        renderBoard();
-      })
-      .catch(() => {});
+    loadQMatch().then(renderTaskView).catch(() => {});
   }, 250);
 });
 $("#clear-filters").addEventListener("click", () => {
@@ -434,6 +441,5 @@ $("#clear-filters").addEventListener("click", () => {
   $("#f-q").value = "";
   syncSearchOpen();
   writeURL();
-  renderFilters();
-  renderBoard();
+  renderTaskView();
 });

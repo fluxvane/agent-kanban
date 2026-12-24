@@ -5,7 +5,9 @@ from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
+    ACTIVE,
     BLOCKER_KINDS,
+    CLOSED,
     DESCRIPTION_PREVIEW_CHARS,
     LEASE_SECS_DEFAULT,
     LIST_PAGE_MAX,
@@ -149,9 +151,10 @@ def add_task(
 
 def _apply_mr_state(links, state_map):
     """Enrich `mr`-kind links in place with a {ref: {state, pipeline_status, pipeline_detail}}
-    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet)."""
+    map (all '' when a ref isn't in it, e.g. mr-sync hasn't run yet). A `pr` link gets the fields only
+    when its state is known (a GitHub repository linked to the board)."""
     for link in links:
-        if link.get("kind") == "mr":
+        if link.get("kind") == "mr" or (link.get("kind") == "pr" and link["ref"] in (state_map or {})):
             found = (state_map or {}).get(link["ref"], {})
             link["state"] = found.get("state", "")
             link["pipeline_status"] = found.get("pipeline_status", "")
@@ -183,6 +186,29 @@ def set_mr_state(c, task_id, ref, state, pipeline_status, detail=""):
         or row["pipeline_status"] != pipeline_status
         or (bool(detail) and row["pipeline_detail"] != detail)
     )
+
+
+def mr_links_for_sync(board=None, closed_days=30):
+    """MR links whose cached state can still change, without hydrating tasks: a merged/closed
+    MR whose pipeline is no longer running is skipped (nothing left to learn), every other MR
+    link of an open task is kept, and a closed task's is kept only within `closed_days` (its MR
+    may merge later, and its state was never refreshed after the close).
+    Returns [{"task_id", "ref", "url"}]. One query; board scope applies like any read."""
+    with _session(write=False) as c:
+        b = boards.resolve(board)[0]
+        fsql, fa = _task_filter(b, None, None, None)
+        cutoff = _k._now() - max(0, int(closed_days)) * 86400
+        rows = c.execute(
+            "SELECT tasks.id AS task_id, lk->>'ref' AS ref, lk->>'url' AS url"
+            " FROM tasks CROSS JOIN LATERAL jsonb_array_elements(tasks.links::jsonb) lk"
+            " LEFT JOIN mr_state ms ON ms.task_id=tasks.id AND ms.ref=lk->>'ref'"
+            " WHERE lk->>'kind'='mr'"
+            "   AND NOT (COALESCE(ms.state,'') IN ('merged','closed')"
+            "     AND COALESCE(ms.pipeline_status,'') NOT IN ('running','pending'))"
+            "   AND (tasks.status != ALL(%s::text[]) OR tasks.updated_at >= %s)" + fsql + " ORDER BY tasks.id",
+            (list(CLOSED), cutoff, *fa),
+        )
+        return [dict(r) for r in rows]
 
 
 def sync_mr_state(task_id, ref, state, pipeline_status, detail=""):
@@ -254,6 +280,34 @@ def _ancestor_stmt(ids, alias, parent_col, join=""):
 
 
 HYDRATE_STMTS = 7
+TASK_DOCS_MAX = 20
+
+
+def _docs_stmt(task_id):
+    """The active docs linked to a task, its parent or its grandparent, plans first. A superseded doc is followed to
+    the one that replaced it. An ancestor the caller may not see brings no docs, as it is not shown either."""
+    parent, parent_args = _ancestor_stmt([task_id], "p", "c.parent_id")
+    grand, grand_args = _ancestor_stmt([task_id], "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id")
+    readable, readable_args = authz.read_filter("d.board")
+    return (
+        "WITH RECURSIVE hit(doc_id) AS (SELECT dt.doc_id FROM doc_tasks dt WHERE dt.task_id IN "
+        f"(SELECT %s::bigint UNION ALL SELECT v.id FROM ({parent}) v UNION ALL SELECT w.id FROM ({grand}) w) "
+        "UNION SELECT d.superseded_by FROM docs d JOIN hit ON hit.doc_id = d.id WHERE d.superseded_by IS NOT NULL) "
+        "SELECT d.board, d.slug, d.kind, d.title, d.updated_at FROM docs d JOIN hit ON hit.doc_id = d.id "
+        f"WHERE d.status = 'active'{readable} ORDER BY (d.kind = 'plan') DESC, d.updated_at DESC, d.id DESC LIMIT %s",
+        (int(task_id), *parent_args, *grand_args, *readable_args, TASK_DOCS_MAX),
+    )
+
+
+def _docs_from(cur):
+    now = _k._now()
+    return [
+        {
+            **{key: r[key] for key in ("board", "slug", "kind", "title")},
+            "age_days": max(0, int((now - r["updated_at"]) // 86400)),
+        }
+        for r in cur
+    ]
 
 
 class _Hydration:
@@ -303,10 +357,11 @@ class _Hydration:
         return d
 
 
-def _task_stmts(task_id, events_limit=30, *, guard=False):
+def _task_stmts(task_id, events_limit=30, *, guard=False, docs=False):
     """The statements behind get_task (task row, hydration, recent events): all keyed by the
     id, so one round trip. Parse the cursors with _task_from. guard=True restricts the row to
-    boards the caller can read (the write paths already passed their own gate)."""
+    boards the caller can read (the write paths already passed their own gate). docs=True adds the linked
+    docs: for the answers an agent starts work from (get, claim), not for every write."""
     tid = int(task_id)
     # clamp so a bad value can't dump every event
     limit = max(1, min(int(events_limit), 1000))
@@ -321,24 +376,27 @@ def _task_stmts(task_id, events_limit=30, *, guard=False):
         (f"SELECT * FROM tasks WHERE id=%s{row_filter}", (tid, *row_args)),
         *_hydrate_stmts([tid]),
         ("SELECT agent,kind,message,ts FROM events WHERE task_id=%s ORDER BY id DESC LIMIT %s", (tid, limit)),
+        *([_docs_stmt(tid)] if docs else []),
     ]
 
 
-TASK_STMTS = 2 + HYDRATE_STMTS
+TASK_STMTS = 2 + HYDRATE_STMTS  # without docs
 
 
-def _task_from(curs):
+def _task_from(curs, *, docs=False):
     row = curs[0].fetchone()
     if not row:
         return None
     t = dict(row)
     _Hydration(curs[1 : 1 + HYDRATE_STMTS], [t["id"]]).apply(t, children=True)
     t["events"] = [dict(e) for e in curs[1 + HYDRATE_STMTS]]
+    if docs:
+        t["docs"] = _docs_from(curs[TASK_STMTS])
     return t
 
 
 def _get_task(c, task_id, events_limit=30, *, last=False):
-    return _task_from(c.batch(*_task_stmts(task_id, events_limit, guard=True), last=last))
+    return _task_from(c.batch(*_task_stmts(task_id, events_limit, guard=True, docs=True), last=last), docs=True)
 
 
 def _progress(children):
@@ -387,7 +445,7 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "worktree", "blocker_kind"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs"):
         if task.get(f):
             out[f] = task[f]
     # A leased task shows until when it is held, so a second agent can see a live holder (and how
@@ -630,8 +688,11 @@ def list_tasks(
     blocker_kind=None,
     limit=None,
     offset=0,
+    include_backlog=False,
 ):
-    """since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
+    """With no `status`, the active tasks (open, minus the backlog); include_backlog adds the backlog,
+    include_closed lifts the status filter altogether. status="backlog" lists the backlog alone.
+    since: an events.id cursor; keeps only tasks with an event newer than it. Read the cursor
     (last_event_id) *before* calling, so a change landing in between is seen again, never lost.
     limit/offset page the (priority, id)-ordered result; limit=None means no cap."""
     limit, offset = _page(limit, offset)
@@ -643,7 +704,7 @@ def list_tasks(
             a.append(status)
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
-            a.append(list(OPEN))
+            a.append(list(OPEN if include_backlog else ACTIVE))
         if blocker_kind and blocker_kind not in BLOCKER_KINDS:
             raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
@@ -676,6 +737,6 @@ def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, 
             a.append(status)
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
-            a.append(list(OPEN))
+            a.append(list(ACTIVE))
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
         return c.execute(sql + fsql, a + fa).fetchone()["n"]

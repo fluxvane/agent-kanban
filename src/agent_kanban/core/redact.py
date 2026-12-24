@@ -29,25 +29,31 @@ _SECRET_PATTERNS = [
     ("gitlab_token", re.compile(r"gl(?:ptt|dt|rt|cbt|oas)-[A-Za-z0-9_-]{10,}")),
     ("aws_key", re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}")),
     ("stripe_key", re.compile(r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}")),
-    ("jwt", re.compile(r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")),
+    # Group 1 missing = not a JWT: matching the first part anyway keeps the scan from retrying inside it.
+    ("jwt", re.compile(r"eyJ[A-Za-z0-9_-]++(\.eyJ[A-Za-z0-9_-]++\.[A-Za-z0-9_-]+)?")),
     # Key names may carry a prefix/suffix (DB_PASSWORD, PGPASSWORD, AWS_SECRET_ACCESS_KEY)
     # and may be quoted JSON keys ("password": "..."), so no \b before the keyword.
+    # A key name is tried once, from its first character, and never backtracked into ((?>...), *+): otherwise a long
+    # run of word characters costs quadratic time.
     (
         "password_field",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:[A-Za-z0-9_]*pass(?:word|wd)[A-Za-z0-9_]*|pwd)"
+            r"(?i)(?:(?<![A-Za-z0-9_])(?>[A-Za-z0-9_]*pass(?:word|wd))[A-Za-z0-9_]*+|(?<![A-Za-z0-9])pwd)"
             r"[\"']?\s*[=:]\s*[\"']?[^;\s\"',}]+"
         ),
     ),
     (
         "secret_assignment",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])[A-Za-z0-9_]*"
-            r"(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?key|access[_-]?token|auth[_-]?token|secret|token)"
-            r"[A-Za-z0-9_]*[\"']?\s*[=:]\s*['\"]?[A-Za-z0-9_\-./+=]{16,}"
+            r"(?i)(?<![A-Za-z0-9_])(?>[A-Za-z0-9_]*"
+            r"(?:api[_-]?key|secret[_-]?key|client[_-]?secret|access[_-]?key|access[_-]?token|auth[_-]?token|secret|token))"
+            r"[A-Za-z0-9_]*+[\"']?\s*[=:]\s*['\"]?[A-Za-z0-9_\-./+=]{16,}"
         ),
     ),
 ]
+
+
+_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
 
 
 def redact(text):
@@ -60,8 +66,14 @@ def redact(text):
 
         def _sub(m, kind=kind):
             nonlocal found
+            if kind == "jwt" and not m.group(1):
+                return m.group()
             found = True
             return f"[REDACTED:{kind}]"
 
-        out = pat.sub(_sub, out)
+        if kind == "private_key":  # a BEGIN after the last END cannot match, and each would scan to the end of the text
+            end = max((m.end() for m in _KEY_END.finditer(out)), default=0)
+            out = pat.sub(_sub, out[:end]) + out[end:]
+        else:
+            out = pat.sub(_sub, out)
     return out, found

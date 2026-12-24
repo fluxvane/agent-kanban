@@ -114,6 +114,14 @@ function childrenSection(t) {
   );
 }
 
+// The plans and notes linked to this task, its parent or its epic: what an agent is shown when it claims the task.
+function docsSection(t) {
+  if (!(t.docs || []).length) return null;
+  const row = (d) =>
+    el("li", {}, el("button", { class: "child-row", type: "button", title: `Open ${d.slug}`, onclick: () => openDoc(d.board, d.slug) }, icon("file", "sm"), el("span", { class: "child-title", text: d.title }), docKindTag(d.kind)));
+  return el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Docs" })), el("ul", { class: "child-list" }, t.docs.map(row)));
+}
+
 async function save(id, fields, okMsg) {
   try {
     await post("/api/update", { id, ...fields });
@@ -212,7 +220,14 @@ async function renderDrawer(id, quiet) {
   const moves = el("div", { class: "d-status" }, statusPill(t.status), el("span", { class: "lbl", text: "Move to" }));
   for (const s of validTargets(t.status)) {
     const b = el("button", { class: "move-btn", type: "button", "data-status": s, text: label(s) });
-    b.addEventListener("click", () => save(id, { status: s }, `Moved #${id} to ${label(s)}`));
+    b.addEventListener("click", async () => {
+      let kind = null;
+      if (s === "blocked") {
+        kind = await blockerKindDialog();
+        if (!kind) return;
+      }
+      save(id, kind ? { status: s, blocker_kind: kind } : { status: s }, `Moved #${id} to ${label(s)}`);
+    });
     moves.append(b);
   }
 
@@ -222,6 +237,11 @@ async function renderDrawer(id, quiet) {
     const rel = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "Release to To do" });
     rel.addEventListener("click", () => save(id, { status: "todo" }, `#${id} released`));
     alerts.push(el("div", { class: "d-alert bad" }, icon("userx"), el("div", {}, el("div", { text: `${t.assignee} hasn't sent a heartbeat since ${ago(p.last_seen)}.` }), el("div", { text: "If it crashed, release the task so another agent can pick it up." })), rel));
+  }
+  if (t.status === BACKLOG) {
+    const go = el("button", { class: "btn btn-sm", type: "button", text: "Move to To do" });
+    go.addEventListener("click", () => save(id, { status: "todo" }, `Moved #${id} to To do`));
+    alerts.push(el("div", { class: "d-alert planned" }, icon("calendar"), el("div", {}, el("div", { text: "In the backlog: planned for later." }), el("div", { text: "Agents will not pick it up until it moves to To do." })), go));
   }
   if (t.status === "paused" && t.paused_until)
     alerts.push(el("div", { class: "d-alert warn" }, icon("pause"), el("div", {}, el("span", { class: "until", "data-until": t.paused_until, text: "Resumes in " + dur(t.paused_until - now()) }), ` (${absTime(t.paused_until)})` + (t.resume_hint ? ` · will be handed back to ${t.resume_hint}` : ""))));
@@ -340,8 +360,8 @@ async function renderDrawer(id, quiet) {
         { class: "link-item" },
         el("span", { class: "k", title: l.kind }, icon(linkIcon(l.kind), "sm")),
         l.url ? el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label, title: l.url }) : el("span", { class: "t", text: l.label }),
-        l.kind === "mr" && l.state ? el("span", { class: "tag mr-state mr-state-" + l.state, text: l.state }) : null,
-        l.kind === "mr" && l.pipeline_status ? el("span", { class: "tag mr-pipeline mr-pipeline-" + l.pipeline_status, text: l.pipeline_status }) : null
+        l.state ? el("span", { class: "tag mr-state mr-state-" + l.state, text: l.state }) : null,
+        l.pipeline_status ? el("span", { class: "tag mr-pipeline mr-pipeline-" + l.pipeline_status, text: l.pipeline_status }) : null
       )
     )
   );
@@ -397,6 +417,7 @@ async function renderDrawer(id, quiet) {
     props,
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Description" }), el("span", { class: "save-hint" }, descEdit, " Saves when you click away · ⌘↵")), descView, descField.root),
     gallerySection(id),
+    docsSection(t),
     childrenSection(t),
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Links" })), linkList, el("div", { class: "link-add" }, linkIn, linkBtn)),
     t.report ? el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Report" })), md(t.report, "report")) : null,

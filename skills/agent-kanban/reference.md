@@ -32,6 +32,11 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 - **`event_cursor`.** `kanban_context` / `agent-kanban context --json` include `event_cursor`: the highest event
   id right now (0 on an empty board). Use it as the first `since` instead of `since=0` (which returns every task
   that ever had an event). The Claude Code plugin's SessionStart line carries it as `cursor=N`.
+- **Backlog.** `status="backlog"` on `kanban_add` (`add --status backlog`) parks planned work. A backlog task is
+  open but not active: `kanban_claim` never returns it (by id it errors `… is in the backlog …`), and
+  `kanban_list` leaves it out unless you ask with `status="backlog"` (or `include_closed=true`, which lifts the
+  status filter). The orchestrator/owner promotes it with `kanban_update status="todo"` and parks a task with
+  `status="backlog"` (that clears the assignee). Workers can do neither.
 - **Claim.** `id` works across boards; with no `id`, takes the next `todo` in `lane` on `board`. A
   `claimed`/`in_progress`/`waiting_ci` task whose lease lapsed keeps its assignee: claiming it by id errors
   unless `force=true`, which steals it and records a `stolen` event. `repo` + `paths` (glob list) declare what
@@ -71,7 +76,8 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   second agent's heavy QA/e2e work).
 - **Statuses:** `todo → claimed → in_progress → review → done`. Also `blocked`, `paused`,
   `cancelled`. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
-  quota/429 backoff with a known resume time.
+  quota/429 backoff with a known resume time. `backlog` sits before `todo`: planned work that is not
+  ready to start (see Backlog above).
 - **Agent name:** use exactly the name you were given (`W97`, `MAIN`, …). The same name must be used
   for claim, updates and heartbeats.
 - **Role:** `orchestrator` and `owner` are privileged (any transition, any task); everyone else is a
@@ -91,6 +97,7 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 
 | From | Worker may go to | Notes |
 | --- | --- | --- |
+| `backlog` | — | planned for later; only privileged roles move it to `todo` (or park a task here) |
 | `todo` | — (claim it first) | `claim` only works on `todo`; claim-by-id works across boards |
 | `claimed` | `in_progress`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
 | `in_progress` | `review`, `blocked`, `done`, `todo` | |
@@ -101,7 +108,7 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 
 Privileged roles (`orchestrator`, `owner`) may do any transition on any task. Workers may only touch
 tasks they are assigned to — but a **note-only update is allowed on any task**. Moving a task back to
-`todo` clears its assignee.
+`todo` (or into `backlog`) clears its assignee.
 
 ## Hooks (automatic heartbeats and MR links)
 
@@ -117,9 +124,9 @@ real note at each phase change is still expected.
 | Tool | Use |
 | --- | --- |
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
-| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | open tasks; `board:"*"` = all boards; `full`/`limit` page with a total |
+| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `type` below |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
 | `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
@@ -127,11 +134,17 @@ real note at each phase change is still expected.
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
 | `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
 | `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
+| `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
+| `kanban_doc_get {slug, section?, full?, rev?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title). With linked tasks: `progress` {done, total} and `work`, the open ones |
+| `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
 no children. Without `type`, a new task follows its parent: none or an epic gives `task`, anything else
 `subtask`. `kanban_get` shows `type`, `children` and `ancestors` (root first).
+
+`kanban_get` and `kanban_claim` list `docs`: the active docs linked to the task, its parent or its epic, plans first
+(at most 20). A superseded doc is replaced by its successor. Link a plan to the epic once and every child shows it.
 
 The MCP tools only appear in sessions where the `kanban` MCP server is registered (by the plugin, or
 `claude mcp add`) and that started after registration. If you don't see them, use the CLI; it's identical.
@@ -139,7 +152,9 @@ The MCP tools only appear in sessions where the `kanban` MCP server is registere
 ## CLI examples
 
 ```bash
-agent-kanban list --board myrepo                 # open tasks on a board (add --all for closed)
+agent-kanban list --board myrepo                 # active tasks on a board (add --all for closed and backlog)
+agent-kanban list --status backlog               # the backlog: planned work nobody claims yet
+agent-kanban add "Support HEIC" --status backlog # park it; later: agent-kanban update <id> MAIN --status todo
 agent-kanban list --json --format table         # {columns,rows} like kanban_list format=table (add --full for every field)
 agent-kanban list --all --full --json           # paged at 100: {tasks,total,limit,offset}; descriptions are previews (--with-description for full text)
 agent-kanban list --limit 20 --offset 40 --fields id,title,status --json   # page + field projection (--json only)

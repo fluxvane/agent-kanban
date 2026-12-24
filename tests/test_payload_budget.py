@@ -27,8 +27,10 @@ N_TASKS = 30
 # tool descriptions shrink: tools/list 4012, list item 148, agents row 75.
 BUDGET = {
     # tools_list: 4300 -> 4700 (#8038) -> 5150 (#65 attach/render) -> 5550 (#8041 blocker_kind props;
-    # 5207 B measured on the merged tree).
-    "tools_list": 5550,
+    # 5207 B measured on the merged tree) -> 5750 (backlog: the status in two enums, kanban_add status,
+    # one clause each in the list and add descriptions) -> 7750 (the three docs tools, 1.75 KB, nearly all of it
+    # argument schemas; 7510 B measured).
+    "tools_list": 7750,
     # 148 -> 173 B (raised 170 -> 185): a leased row now carries lease_expires_at, so a second
     # orchestrator sees the holder AND until when before claiming (ticket #8039).
     "list_item": 185,  # one compact kanban_list item as it appears on the wire

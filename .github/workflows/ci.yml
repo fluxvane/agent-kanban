@@ -58,6 +58,13 @@ jobs:
       - name: Install Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
+      # tests/js/ runs the web UI scripts under node; the runner's system node is too old for their syntax
+      # (`??`) and browser globals (`Event`), so pin a current LTS instead of using whatever is on PATH.
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: Sync dependencies
         run: uv sync --extra server --python ${{ matrix.python-version }}
 

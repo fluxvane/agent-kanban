@@ -4,7 +4,7 @@ from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards
-from agent_kanban.core._base import LEASE_SECS_DEFAULT, OPEN, STALE_SECS, _agent_role, _event_stmt
+from agent_kanban.core._base import ACTIVE, LEASE_SECS_DEFAULT, STALE_SECS, _agent_role, _event_stmt
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import LEASED, WORKER
@@ -199,7 +199,7 @@ def agents(board=None):
             (
                 f"SELECT id, board, assignee FROM tasks WHERE assignee != '' AND status = ANY(%s::text[]){rfT}"
                 " ORDER BY id",
-                (list(OPEN), *raT),
+                (list(ACTIVE), *raT),
             ),
             last=True,
         )

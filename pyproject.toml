@@ -1,6 +1,6 @@
 [project]
 name = "agent-kanban"
-version = "0.7.1"
+version = "0.8.0"
 description = "Local task board for multi-agent AI work: atomic claims, leases, heartbeats, MCP + CLI + web."
 readme = "README.md"
 license = "MIT"

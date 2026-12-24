@@ -2,6 +2,7 @@
 """Kanban CLI (same functions as the MCP server). Examples:
   agent-kanban list [--lane worker|standin|owner] [--all] [--board NAME|*] [--json [--full] [--format table]]
   agent-kanban add "title" --desc "..." --lane worker --repo be-app --prio 1
+  agent-kanban add "later" --status backlog   # planned work: never claimed until `update N MAIN --status todo`
   agent-kanban claim W97 [--id 12] [--lane worker] [--lease 1800]
   agent-kanban update 12 W97 --status in_progress --note "building"
   agent-kanban update 12 W97 --mr be-app!1492
@@ -9,10 +10,13 @@
   agent-kanban done 12 W97 --report "MR !1492 green"
   agent-kanban block 12 W97 --note "needs owner decision X"
   agent-kanban pause 12 W97 --until "+30m" --note "429 resets 03:30"
-  agent-kanban hb W97 --task 12 --note "running tests"
-  agent-kanban show 12 | agents
+  agent-kanban hb W97 --task 12 --note "running tests"   # or: hb 12 W97
+  agent-kanban show 12 | get 12 | agents   # show/get are aliases; --full for events
   agent-kanban context [--json]
   agent-kanban board list|show|add-lane|rename
+  agent-kanban doc list [--kind plan] | doc show SLUG [--section "Steps"]   # the board's shared docs
+  agent-kanban doc push plan.md --kind plan --task 12 | doc export ./docs-export
+  agent-kanban repo link acme/team/be-app --board acme   # lets that board resolve be-app!12 (also: unlink, list)
   agent-kanban doctor [--json]
   agent-kanban gc [--dry-run] [--json]   # retention: archive old closed tasks, trim heartbeats
   agent-kanban worktree bind PATH --agent W97 --task 42   # enable hooks for that directory
@@ -26,7 +30,7 @@
 
 The database is PostgreSQL: set KANBAN_DATABASE_URL (or [storage] database_url in config.toml).
 Remote mode (KANBAN_URL + KANBAN_TOKEN, or `login`) talks to a hosted server over HTTPS instead: no database
-driver or credentials needed; operator commands (gc, migrate, doctor, service, serve, mr-sync) stay local.
+driver or credentials needed; operator commands (gc, migrate, doctor, service, serve, mr-sync, repo) stay local.
 Global flags work before or after the subcommand: --db URL, --board NAME, --json.
 Any of add/claim/update/done/block/pause accept --op-id <token>: a repeated
 op-id returns the original result without a second effect (safe retries).
@@ -87,7 +91,7 @@ def _parser():
     x = s.add_parser("list")
     _globals(x, suppress=True)
     x.add_argument("--lane")
-    x.add_argument("--status")
+    x.add_argument("--status", help="only this status; default: active tasks (use `--status backlog` for the backlog)")
     x.add_argument("--assignee")
     x.add_argument("--query", help="only tasks whose title or description contains this text (case-insensitive)")
     x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="only blocked tasks with this blocker kind")
@@ -117,7 +121,11 @@ def _parser():
     x.add_argument("--prio", type=int, default=2)
     x.add_argument("--by", default="MAIN")
     x.add_argument("--assignee", default="")
-    x.add_argument("--status", default="todo")
+    x.add_argument(
+        "--status",
+        default="todo",
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
+    )
     x.add_argument("--op-id")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
     x.add_argument("--parent", type=int, help="parent task id (epic > story/task/bug > subtask)")
@@ -128,6 +136,8 @@ def _parser():
     x = s.add_parser("claim")
     _globals(x, suppress=True)
     x.add_argument("agent")
+    # second positional so both `claim W97 12` and `claim 12 W97` work (folded into --id)
+    x.add_argument("id_or_agent", nargs="?", help=argparse.SUPPRESS)
     x.add_argument("--id", type=int)
     x.add_argument("--lane")
     x.add_argument("--lease", type=int, help="lease seconds override (default KANBAN_LEASE_SECS or 1200)")
@@ -146,7 +156,7 @@ def _parser():
     x.add_argument("--note", help="required with --force: why this expired-lease task is being stolen")
     x = s.add_parser("update")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--status")
     x.add_argument("--note")
@@ -168,11 +178,12 @@ def _parser():
     x.add_argument(
         "--force",
         action="store_true",
-        help="override a `done` block from an open/failed-pipeline MR (requires --note as the reason)",
+        help="override a `done` block from an open/failed-pipeline MR (requires --note as the reason) "
+        "or the required --blocker-kind",
     )
     x = s.add_parser("move", help="move a task to another lane (orchestrator/owner only)")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--lane", required=True)
     x.add_argument("--op-id")
@@ -184,7 +195,7 @@ def _parser():
     for name in ("done", "block"):
         x = s.add_parser(name)
         _globals(x, suppress=True)
-        x.add_argument("id", type=int)
+        x.add_argument("id")
         x.add_argument("agent")
         x.add_argument("--note")
         x.add_argument("--report")
@@ -201,25 +212,30 @@ def _parser():
             x.add_argument(
                 "--blocker-kind",
                 choices=list(_BLOCKER_KINDS),
-                help="why it is blocked: decision, credential, external, upstream or infra",
+                help="why it is blocked: decision, credential, external, upstream or infra (required unless --force)",
             )
+            x.add_argument("--force", action="store_true", help="block without --blocker-kind when urgent")
     x = s.add_parser("pause")
     _globals(x, suppress=True)
-    x.add_argument("id", type=int)
+    x.add_argument("id")
     x.add_argument("agent")
     x.add_argument("--until", required=True, help='"HH:MM", ISO datetime, or "+30m"')
     x.add_argument("--note")
     x.add_argument("--op-id")
     x = s.add_parser("hb")
     _globals(x, suppress=True)
-    x.add_argument("agent")
+    x.add_argument("agent", nargs="?", help="agent name; inside a bound worktree it defaults to the binding")
+    # second positional so both `hb W97 --task 12` and `hb 12 W97` work (folded into --task)
+    x.add_argument("id_or_agent", nargs="?", help=argparse.SUPPRESS)
     x.add_argument("--task", type=int)
     x.add_argument("--note")
-    x = s.add_parser("show")
-    _globals(x, suppress=True)
-    x.add_argument("id", type=int)
-    x.add_argument("--compact", action="store_true", help="print a compact summary instead of the full task")
-    x.add_argument("--events-limit", type=int, default=30, dest="events_limit")
+    for name, text in (("show", None), ("get", "alias of show: one task plus its recent events")):
+        x = s.add_parser(name, help=text)
+        _globals(x, suppress=True)
+        x.add_argument("id", type=int)
+        x.add_argument("--compact", action="store_true", help="compact summary (the default; kept for compatibility)")
+        x.add_argument("--full", action="store_true", help="print the full task with its events instead of the summary")
+        x.add_argument("--events-limit", type=int, default=30, dest="events_limit")
     x = s.add_parser("agents")
     _globals(x, suppress=True)
     x.add_argument("--all", action="store_true", help="also show agents idle >24h with no open task")
@@ -259,6 +275,33 @@ def _parser():
     y.add_argument("name")
     y.add_argument("text", nargs="?")
     y.add_argument("--clear", action="store_true", help="clear the description")
+    x = s.add_parser("doc", help="the board's shared docs: plans, decisions, notes")
+    _globals(x, suppress=True)
+    ds = x.add_subparsers(dest="doc_cmd", required=True)
+    y = ds.add_parser("list")
+    _globals(y, suppress=True)
+    y.add_argument("--kind", help="plan, decision or note")
+    y.add_argument("--status", help="active (default), superseded, archived or all")
+    y.add_argument("--task", type=int, help="only docs linked to this task")
+    y.add_argument("--query", help="text the slug, title or body must contain")
+    y = ds.add_parser("show", help="print a doc (a long one: its outline)")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y.add_argument("--section", help="one section, by its number in the outline or its title")
+    y.add_argument("--full", action="store_true", help="the whole text, however long")
+    y.add_argument("--rev", type=int, help="an older revision")
+    y = ds.add_parser("push", help="create or replace docs from Markdown files")
+    _globals(y, suppress=True)
+    y.add_argument("files", nargs="+")
+    y.add_argument("--agent", help="who writes (default: the worktree binding, else MAIN)")
+    y.add_argument("--kind", help="plan, decision or note (default for a new doc: note)")
+    y.add_argument("--task", type=int, action="append", help="link this task (repeatable)")
+    y.add_argument("--base-rev", type=int, help="the revision your text replaces (default: `rev` in the file's header)")
+    y.add_argument("--summary", help="what changed, for the history")
+    y = ds.add_parser("export", help="write every doc of the board into a folder, as <slug>.md")
+    _globals(y, suppress=True)
+    y.add_argument("folder")
+    y.add_argument("--force", action="store_true", help="overwrite files that differ")
     x = s.add_parser("mcp")
     _globals(x, suppress=True)
     x = s.add_parser("serve")
@@ -278,6 +321,15 @@ def _parser():
     _globals(x, suppress=True)
     x = s.add_parser("mr-sync", help="refresh GitLab MR state/pipeline for every open task's linked MRs")
     _globals(x, suppress=True)
+    x = s.add_parser("repo", help="repositories linked to a board, so short MR refs (be-app!12) resolve")
+    _globals(x, suppress=True)
+    rs = x.add_subparsers(dest="repo_cmd", required=True)
+    for name in ("link", "unlink", "list"):
+        y = rs.add_parser(name)
+        _globals(y, suppress=True)
+        if name != "list":
+            y.add_argument("repo", help="repository URL or full path (group/project)")
+            y.add_argument("--provider", choices=["gitlab", "github"], help="for a path; default gitlab")
     x = s.add_parser("gc", help="archive old closed tasks, trim heartbeats, forget idle agents")
     _globals(x, suppress=True)
     x.add_argument("--dry-run", action="store_true")
@@ -354,6 +406,130 @@ _HOOK_EVENTS = ("post-tool-use", "session-end")
 _BLOCKER_KINDS = ("decision", "credential", "external", "upstream", "infra")
 
 
+def _task_id(value):
+    """The positive int in `value`, or None when it is not one (an agent name, empty, garbage)."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _bad_args(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _normalize(a):
+    """Accept both `ID AGENT` and `AGENT ID` everywhere a task id and an agent are given together.
+
+    The documented order is ID AGENT (update/move/done/block/pause); claim and hb take the id as
+    --id/--task, so for them a second positional is folded into that option. Agents typed the
+    wrong order often enough that rejecting it costs more than accepting both."""
+    if a.cmd in ("update", "move", "done", "block", "pause"):
+        first, second = a.id, a.agent
+        n1, n2 = _task_id(first), _task_id(second)
+        if n1 is not None and n2 is not None:
+            _bad_args(f"expected TASK_ID AGENT (either order), got two task ids: {first!r} {second!r}")
+        if n1 is not None:
+            a.id, a.agent = n1, second
+        elif n2 is not None:
+            a.id, a.agent = n2, first
+        else:
+            _bad_args(f"expected TASK_ID AGENT (either order), got {first!r} {second!r}")
+        return
+    if a.cmd in ("claim", "hb"):
+        first, second = a.agent, getattr(a, "id_or_agent", None)
+        attr = "id" if a.cmd == "claim" else "task"
+        n = None
+        if _task_id(first) is not None and _task_id(second) is not None:
+            _bad_args(f"expected TASK_ID AGENT (either order), got two task ids: {first!r} {second!r}")
+        if _task_id(first) is not None:
+            if not second:
+                _bad_args(f"expected TASK_ID AGENT (either order), got {first!r} alone")
+            n, a.agent = int(first), second
+        elif _task_id(second) is not None:
+            n = int(second)
+        if n is not None:
+            cur = getattr(a, attr, None)
+            if cur is not None and cur != n:
+                _bad_args(f"two different task ids: {cur} and {n}")
+            setattr(a, attr, n)
+
+
+def _doc(a, k, board, as_json):
+    """`agent-kanban doc ...`. Returns the exit status."""
+    from agent_kanban.client import docfiles
+
+    if a.doc_cmd == "list":
+        out = k.list_docs(board=board, kind=a.kind, status=a.status, task_id=a.task, q=a.query or None)
+        if as_json:
+            print(k.dumps(out))
+            return 0
+        for d in out["docs"]:
+            state = "" if d["status"] == "active" else f" [{d['status']}]"
+            tasks = "".join(f" #{t}" for t in d["tasks"])
+            print(f"{d['kind']:<8} {d['slug']}  {d['title']}{state}  (rev {d['rev']}, {d['age_days']}d ago){tasks}")
+            for m in d.get("matches", []):
+                print(f"    {m['line']}: {m['text']}")
+        print(f"{out['total']} doc(s)")
+    elif a.doc_cmd == "show":
+        d = k.get_doc(a.slug, board=board, section=a.section, full=a.full, rev=a.rev)
+        if as_json:
+            print(k.dumps(d))
+            return 0
+        if d.get("notice"):
+            print(f"> {d['notice']}\n")
+        if d.get("work"):  # stderr: the output stays the doc itself
+            left = "".join(f" #{t['id']}" for t in d["work"] if t["status"] not in ("done", "cancelled"))
+            done = f"{d['progress']['done']}/{d['progress']['total']} tasks done"
+            print(done + (f"; open:{left}" if left else ""), file=sys.stderr)
+        if "body" in d:
+            sys.stdout.write(d["body"])
+        else:
+            print(f"{d['title']} (rev {d['rev']})")
+            for s in d["outline"]:
+                indent = "  " * max(0, s["level"] - 1)
+                print(f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)")
+            print("long doc: use --section N|TITLE or --full")
+    elif a.doc_cmd == "push":
+        if a.base_rev is not None and len(a.files) > 1:
+            raise ValueError("--base-rev goes with one file")
+        agent = a.agent
+        if not agent:
+            from agent_kanban.client import worktree
+
+            agent = (worktree.find_binding(os.getcwd()) or {}).get("agent") or "MAIN"
+        results, failed = [], 0
+        for path in a.files:
+            try:
+                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task)
+            except ValueError as e:  # the other files are independent of this one
+                failed += 1
+                print(f"error: {path}: {e}", file=sys.stderr)
+                continue
+            results.append({"file": path, **out})
+            if not as_json:
+                what = "created" if out["created"] else "updated" if out["changed"] else "unchanged"
+                print(f"{what} {out['slug']} (rev {out['rev']})")
+            if out.get("redacted_lines"):
+                lines = ", ".join(map(str, out["redacted_lines"]))
+                print(f"warning: {path}: a secret was removed from the stored doc, line {lines}", file=sys.stderr)
+        if as_json:
+            print(k.dumps(results))
+        return 2 if failed else 0
+    elif a.doc_cmd == "export":
+        written, unchanged, skipped = docfiles.export(k, a.folder, board, a.force)
+        for path in skipped:
+            print(f"skipped {path}: it differs from the board (push it first, or --force)", file=sys.stderr)
+        if as_json:
+            print(k.dumps({"written": written, "unchanged": unchanged, "skipped": skipped}))
+        else:
+            print(f"{len(written)} written, {len(unchanged)} unchanged, {len(skipped)} skipped")
+        return 2 if skipped else 0
+    return 0
+
+
 def _hook(event):
     """Run a hook without ever failing the Claude tool call: always exit 0, and
     give up after hooks.timeout_secs (default 3) so a busy DB can't stall it."""
@@ -393,6 +569,7 @@ def main(argv=None):
         from agent_kanban.client import remote
 
         sys.exit(remote.main(a))
+    _normalize(a)
     # Global flags become env vars BEFORE core is imported/called.
     if getattr(a, "db", None):
         os.environ["KANBAN_DATABASE_URL"] = a.db
@@ -552,6 +729,11 @@ def main(argv=None):
             out = k.update(a.id, a.agent, "done", a.note, a.mr, a.report, op_id=a.op_id, link=a.link, force=a.force)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "block":
+            if not a.blocker_kind and not a.force:
+                raise ValueError(
+                    "block needs --blocker-kind (decision, credential, external, upstream or infra), "
+                    "or --force when urgent"
+                )
             out = k.update(
                 a.id,
                 a.agent,
@@ -562,17 +744,26 @@ def main(argv=None):
                 op_id=a.op_id,
                 link=a.link,
                 blocker_kind=a.blocker_kind,
+                force=a.force,
             )
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "pause":
             out = k.pause(a.id, a.agent, a.until, a.note, op_id=a.op_id)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd == "hb":
-            out = k.heartbeat(a.agent, a.task, a.note)
+            agent, task = a.agent, a.task
+            if agent is None:
+                from agent_kanban.client import worktree as _wt
+
+                b = _wt.find_binding(os.getcwd())
+                if not b:
+                    raise ValueError("hb needs an agent, or run inside a worktree bound with `worktree bind`")
+                agent, task = b["agent"], task if task is not None else b["task"]
+            out = k.heartbeat(agent, task, a.note)
             print(k.dumps(out) if as_json else "ok")
-        elif a.cmd == "show":
+        elif a.cmd in ("show", "get"):
             t = k.get_task(a.id, a.events_limit)
-            print(k.dumps(k.compact(t) if a.compact else t))
+            print(k.dumps(t if a.full and not a.compact else k.compact(t)))
         elif a.cmd == "agents":
             rows = k.agents(board=board_arg)
             shown = rows if a.all or a.full else [g for g in rows if not k.agent_is_idle(g)]
@@ -631,6 +822,10 @@ def main(argv=None):
                     raise ValueError("give the description text, or --clear to remove it")
                 boards.update_board(a.name, description="" if a.clear else a.text)
                 print("ok")
+        elif a.cmd == "doc":
+            code = _doc(a, k, board_arg, as_json)
+            if code:
+                sys.exit(code)
         elif a.cmd == "gc":
             from agent_kanban.storage import gc
 
@@ -732,6 +927,20 @@ def main(argv=None):
                 print(f"{where}: already at schema_version {after}")
             else:
                 print(f"migrated {where}: schema_version {before} -> {after}")
+        elif a.cmd == "repo":
+            from agent_kanban.core import repos
+
+            board = boards.resolve(board_arg)[0]
+            if a.repo_cmd == "link":
+                out = repos.link_repo(board, a.repo, a.provider)
+                text = f"ok: {out['host']}/{out['path']} -> board {board}; links completed on {out['tasks_updated']} task(s)"
+            elif a.repo_cmd == "unlink":
+                out = repos.unlink_repo(board, a.repo, a.provider)
+                text = "ok"
+            else:
+                out = repos.list_repos(board)
+                text = "\n".join(f"{r['provider']} {r['host']}/{r['path']}" for r in out) or "no linked repository"
+            print(k.dumps(out) if as_json else text)
         elif a.cmd == "mr-sync":
             from agent_kanban.integrations import mr_sync
 

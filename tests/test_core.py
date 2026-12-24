@@ -216,7 +216,7 @@ class TestLease(TempDBTestCase):
         for status in ("review", "blocked", "done"):
             t = k.add_task(f"never reap {status}")
             k.claim("W1", t["id"], lease_secs=1)
-            k.update(t["id"], "W1", status=status)
+            k.update(t["id"], "W1", status=status, blocker_kind="decision" if status == "blocked" else None)
             clock.advance(1.2)
             k.reap()
             after = k.get_task(t["id"])

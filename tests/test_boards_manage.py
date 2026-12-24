@@ -72,7 +72,8 @@ class TestMigration(TempDBTestCase):
                 "AND column_name='board' AND table_name <> 'boards'"
             )
         }
-        self.assertEqual(tables, {"tasks", "presence", "task_archive", "board_members"})
+        # board_repos and docs follow through their foreign keys (tests/test_repos.py, tests/test_docs.py)
+        self.assertEqual(tables, {"tasks", "presence", "task_archive", "board_members", "board_repos", "docs"})
 
 
 class TestCoreBoardManage(TempDBTestCase):

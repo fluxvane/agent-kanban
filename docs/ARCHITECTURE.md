@@ -23,7 +23,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | Module | Contents |
 | --- | --- |
 | `__init__.py` | Re-exports every public and test-used name; holds no logic |
-| `_base.py` | `STATUSES`, `OPEN`, lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
+| `_base.py` | `STATUSES`, `OPEN`, `ACTIVE` (open minus `backlog`: what lists show and agents work on), lease defaults, `_now()`, roles, `_event_stmt`, `_parse_until`, `dumps` |
 | `reaper.py` | `_session()` (every core call: throttled lazy reap, then one pooled transaction), `reap()`, `conn()` |
 | `ops.py` | `op_id` idempotency (scoped per user, advisory lock, replay from `ops`) |
 | `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
@@ -34,6 +34,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `transitions.py` | State machine and role rules (`check_update`, `role_of`) |
 | `boards.py` | Board resolution (arg > env > `.agent-kanban.toml` > git repo > `default`) and board admin |
 | `links.py`, `pathglobs.py`, `redact.py` | Task links, glob overlap heuristic, secret redaction |
+| `docs.py` | Shared Markdown docs of a board: revisions, outline/sections, `write_doc` (body with `base_rev`, `edits` or `append`), task links. File format of `doc push`/`export`: `client/docfiles.py` |
 | `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
 
 **Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
@@ -82,8 +83,9 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 1. `md.js`, `hierarchy.js` (issue-type rules, mirrors `core/hierarchy.py`; node-tested), `auth.js`
 2. `app-base.js` (helpers, `api`, formatting, modal), then `mdfield.js` (the shared markdown editor field: toolbar, Write/Preview tabs, image upload; calls `md.js`/`el` from earlier files)
 3. `app-state.js`
-4. the views: `app-board.js`, `app-needs.js`, `app-agents.js`, `app-metrics.js`, `app-history.js`
-5. `app-drawer.js`
+4. the views: `app-board.js`, `app-needs.js`, `app-backlog.js` (the Backlog tab: `backlog` tasks, kept off the
+   board), `app-agents.js`, `app-metrics.js`, `app-history.js`
+5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`)
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
 
@@ -105,4 +107,4 @@ Tests run against local Postgres (`KANBAN_TEST_DATABASE_URL`), one schema per te
 
 `unittest`, one file per area (`tests/test_<area>.py`). `tests/test_compat_*.py` are the compatibility contract
 and must not be edited. Helpers: `TempDBTestCase` (fresh schema, `fake_clock()`), `WebServer` (port 0),
-`AuthzCase` (users, boards, tokens). `tests/js/` runs under node when it is installed.
+`AuthzCase` (users, boards, tokens). `tests/js/` runs under node (16 or newer; CI pins 24) when it is installed.

@@ -1,4 +1,8 @@
-"""GitHub / GitLab webhooks: `POST /hooks/github`, `POST /hooks/gitlab`.
+"""GitHub / GitLab webhooks: `POST /hooks/github`, `POST /hooks/gitlab`, `POST /hooks/gitlab/<hook id>`.
+
+`/hooks/gitlab/<hook id>` is the webhook of one repository, set up from the board page (integrations/connect.py):
+it has its own random token (only the SHA-256 is stored) and may only speak about MRs of that repository, to the
+boards that link it. The two other routes use one operator-configured secret for everything.
 
 These routes bypass session/token auth and are authenticated ONLY by signature, and they fail
 closed: with no secret configured every request gets the same generic 401 as a bad signature.
@@ -34,7 +38,13 @@ Effects (all as the SYSTEM principal, matched by normalized PR/MR URL against `p
   go to `done` via merge_poller.close_merged (the same transactional close as the poller, which stays
   as the fallback); a task in any other status is left alone;
 - closed without merge -> an `mr_closed` note on the matching open tasks, no status change;
-- GitLab merge/close/pipeline events also refresh `mr_state` of the matching open tasks.
+- GitLab merge/close/pipeline events also refresh `mr_state` of the matching tasks, closed ones included (a task
+  is often closed before its MR merges);
+- for a repository linked to a board (core/repos.py) every MR and pipeline event is remembered, so an MR attached
+  to a task later shows its state at once, and out-of-order deliveries are dropped;
+- the webhook of the GitHub App (integrations/github_app.py) also arrives at `/hooks/github`: `pull_request`,
+  `workflow_run` and `check_suite` refresh the PR state on the boards that link the repository, and
+  `installation` / `installation_repositories` tell when the App lost access to one.
 The response is a small summary of task ids; payload content is never echoed.
 """
 
@@ -42,14 +52,17 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from agent_kanban import config
 from agent_kanban import core as k
+from agent_kanban.core import repos
 from agent_kanban.integrations import merge_poller
 from agent_kanban.server import runtime
 
 ROUTES = {"/hooks/github": "github", "/hooks/gitlab": "gitlab"}
+REPO_HOOK_PREFIX = "/hooks/gitlab/"
 CLOSE_FROM_DEFAULT = ("review", "waiting_ci")
 _TAIL_SEGMENTS = frozenset({"diffs", "commits", "pipelines", "files", "checks"})
 _UNAUTHORIZED = (401, {"error": "unauthorized"})
@@ -108,15 +121,16 @@ def normalize_url(url):
     return (host + "/" + "/".join(segs)).lower().rstrip("/")
 
 
-def _matches(statuses, key):
-    """[(task_id, status, link)] of open tasks in `statuses` with a pr/mr link whose URL normalizes
-    to `key`. The SQL prefilter (last two path segments, e.g. `pull/42`) keeps the JSON scan to a
+def _matches(statuses, key, boards=None):
+    """[(task_id, status, link, board)] of the tasks in `statuses` with a pr/mr link whose URL normalizes
+    to `key`, on any board or only on `boards`. The SQL prefilter (last two path segments, e.g. `pull/42`) keeps the JSON scan to a
     handful of rows; the exact comparison is done here."""
     needle = "/".join(key.split("/")[-2:]).lower()
     with k._session(write=False) as c:
         rows = c.execute(
-            "SELECT id, status, links FROM tasks WHERE status = ANY(%s::text[]) AND position(%s in lower(links)) > 0",
-            (list(statuses), needle),
+            "SELECT id, status, links, board FROM tasks WHERE status = ANY(%s::text[]) "
+            "AND position(%s in lower(links)) > 0 AND (%s::text[] IS NULL OR board = ANY(%s::text[]))",
+            (list(statuses), needle, boards, boards),
             last=True,
         ).fetchall()
     out = []
@@ -127,7 +141,7 @@ def _matches(statuses, key):
             continue
         for lnk in links:
             if isinstance(lnk, dict) and lnk.get("kind") in ("pr", "mr") and normalize_url(lnk.get("url")) == key:
-                out.append((r["id"], r["status"], lnk))
+                out.append((r["id"], r["status"], lnk, r["board"]))
                 break
     return out
 
@@ -135,14 +149,44 @@ def _matches(statuses, key):
 # --- effects ----------------------------------------------------------------------------------
 
 
-def _merged(url, *, gitlab):
+def _timestamp(value):
+    """Epoch seconds of a GitLab time (`2026-01-31T10:00:00Z` or `2026-01-31 10:00:00 UTC`), or None."""
+    try:
+        d = datetime.fromisoformat(value.replace(" UTC", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return d.timestamp() if d.tzinfo else None
+
+
+def _linked(url, scope):
+    """(boards to look at | None for all, {board: auto_close})."""
+    rules = repos.board_rules(url)
+    return (list(rules) if scope else None), rules
+
+
+def _in_scope(url, scope):
+    """A repository's own webhook may only speak about that repository."""
+    if scope is None:
+        return True
+    parsed = repos.parse_mr(url)
+    return parsed is not None and (*parsed[:2], parsed[2].lower()) == (
+        scope["provider"],
+        scope["host"],
+        scope["path"].lower(),
+    )
+
+
+def _merged(url, *, gitlab, scope=None):
     key = normalize_url(url)
     if key is None:
         return {"closed": []}
     allowed = close_from()
-    matches = _matches(k.OPEN, key)
+    boards, rules = _linked(url, scope)
+    matches = _matches(k.STATUSES, key, boards)
     closed = [
-        tid for tid, status, lnk in matches if status in allowed and merge_poller.close_merged(tid, lnk["url"], allowed)
+        tid
+        for tid, status, lnk, board in matches
+        if status in allowed and rules.get(board, True) and merge_poller.close_merged(tid, lnk["url"], allowed)
     ]
     out = {"closed": closed}
     if gitlab:
@@ -150,13 +194,15 @@ def _merged(url, *, gitlab):
     return out
 
 
-def _closed(url, *, gitlab):
+def _closed(url, *, gitlab, scope=None):
     key = normalize_url(url)
     if key is None:
         return {"closed": []}
-    matches = _matches(k.OPEN, key)
+    matches = _matches(k.STATUSES, key, _linked(url, scope)[0])
     noted = []
-    for tid, _status, lnk in matches:
+    for tid, status, lnk, _board in matches:
+        if status not in k.OPEN:
+            continue
         with k._session(write=True) as c:
             c.execute(*k._event_stmt(tid, "SYSTEM", "mr_closed", lnk["url"]), last=True)
         noted.append(tid)
@@ -167,11 +213,9 @@ def _closed(url, *, gitlab):
 
 
 def _sync_mr_state(matches, state, pipeline_status):
-    """Refresh mr_state of the matching GitLab MR links. `None` keeps what is stored."""
+    """Refresh mr_state of the matching links. `None` keeps what is stored."""
     synced = []
-    for tid, _status, lnk in matches:
-        if lnk.get("kind") != "mr":
-            continue
+    for tid, _status, lnk, _board in matches:
         ref = lnk["ref"]
         with k._session(write=False) as c:
             row = c.execute(
@@ -185,38 +229,150 @@ def _sync_mr_state(matches, state, pipeline_status):
     return synced
 
 
+_CONCLUSIONS = {
+    "success": "success",
+    "neutral": "success",
+    "skipped": "success",
+    "failure": "failed",
+    "timed_out": "failed",
+    "startup_failure": "failed",
+    "action_required": "pending",
+    "cancelled": "canceled",
+    "stale": "canceled",
+}
+_PR_WORKFLOW_EVENTS = ("push", "pull_request", "pull_request_target")  # a nightly run says nothing about a PR
+
+
 def _github(event, p):
-    if event != "pull_request" or not isinstance(p.get("pull_request"), dict) or p.get("action") != "closed":
-        return None
-    pr = p["pull_request"]
-    url = pr.get("html_url")
+    repo = p.get("repository")
+    repo_url = repo.get("html_url") if isinstance(repo, dict) else None
+    if isinstance(repo_url, str):
+        repos.touch_repo(repo_url)
+    if event == "pull_request":
+        return _github_pr(p)
+    if event in ("workflow_run", "check_suite") and isinstance(repo_url, str):
+        return _github_check(event, p.get(event), repo_url)
+    gone = {
+        ("installation", "deleted"): "repositories",
+        ("installation_repositories", "removed"): "repositories_removed",
+    }
+    rows = p.get(gone.get((event, p.get("action"))))
+    if isinstance(rows, list):
+        repos.app_removed([r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), int)])
+        return {"closed": []}
+    return None
+
+
+def _show(prs):
+    """Show PR states on the tasks of the boards that link the repository, and only there: a private repository's
+    state is not for whoever pastes its URL."""
+    synced = []
+    for pr in prs:
+        matches = _matches(k.STATUSES, normalize_url(pr["url"]), list(repos.board_rules(pr["url"])))
+        synced += _sync_mr_state(matches, pr["state"], pr["pipeline_status"])
+    return synced
+
+
+def _github_pr(p):
+    pr = p.get("pull_request")
+    url = pr.get("html_url") if isinstance(pr, dict) else None
     if not isinstance(url, str):
         return None
-    return (_merged if pr.get("merged") is True else _closed)(url, gitlab=False)
+    closed, merged = p.get("action") == "closed", pr.get("merged") is True
+    state = "merged" if merged else "closed" if closed else {"open": "opened", "closed": "closed"}.get(pr.get("state"))
+    known = None
+    if state:
+        head = pr.get("head")
+        sha = head.get("sha") if isinstance(head, dict) else None
+        known = repos.record_pr(url, state, _timestamp(pr.get("updated_at")), sha if isinstance(sha, str) else "")
+    if not closed and not known:
+        return None
+    out = (_merged if merged else _closed)(url, gitlab=False) if closed else {"closed": []}
+    if known:
+        out["synced"] = _show([{"url": url, **known}])
+    return out
 
 
-def _gitlab(p):
+def _github_check(event, run, repo_url):
+    """`workflow_run` covers GitHub Actions, `check_suite` every other CI (only its end: GitHub sends the start of
+    a suite to nobody but the App that owns it)."""
+    if not isinstance(run, dict):
+        return None
+    if event == "workflow_run":
+        if run.get("event") not in _PR_WORKFLOW_EVENTS:
+            return None
+        name = f"workflow:{run.get('workflow_id')}:{run['event']}"
+    else:
+        app = run.get("app")
+        if not isinstance(app, dict) or app.get("slug") == "github-actions":
+            return None
+        name = f"app:{app.get('id')}"
+    if run.get("status") == "completed":
+        status = _CONCLUSIONS.get(run.get("conclusion"))
+    else:
+        status = "running" if run.get("status") == "in_progress" else "pending"
+    sha, run_id, at = run.get("head_sha"), run.get("id"), _timestamp(run.get("updated_at"))
+    if not status or not isinstance(sha, str) or not sha or not isinstance(run_id, int) or at is None:
+        return None
+    return {"closed": [], "synced": _show(repos.record_check(repo_url, sha, name, run_id, status, at))}
+
+
+def _gitlab_mr(p, scope):
+    attrs = p.get("object_attributes")
+    if not isinstance(attrs, dict) or not isinstance(attrs.get("url"), str) or not _in_scope(attrs["url"], scope):
+        return None
+    url, action, state = attrs["url"], attrs.get("action"), attrs.get("state")
+    known = None
+    if state in ("opened", "closed", "merged"):
+        commit = attrs.get("last_commit")
+        sha = commit.get("id") if isinstance(commit, dict) else None
+        known = repos.record_mr(
+            url, state, _timestamp(attrs.get("updated_at")), head_sha=sha if isinstance(sha, str) else ""
+        )
+    if action == "merge" and state in (None, "merged"):
+        return _merged(url, gitlab=True, scope=scope)
+    if action == "close":
+        return _closed(url, gitlab=True, scope=scope)
+    if known:  # opened, reopened, updated: only tracked for linked repositories
+        matches = _matches(k.STATUSES, normalize_url(url), _linked(url, scope)[0])
+        return {"closed": [], "synced": _sync_mr_state(matches, known["state"], known["pipeline_status"] or None)}
+    return None
+
+
+def _gitlab_pipeline(p, scope):
+    attrs, mr, project = p.get("object_attributes"), p.get("merge_request"), p.get("project")
+    if not isinstance(attrs, dict) or not isinstance(attrs.get("status"), str):
+        return None
+    status = attrs["status"]
+    pipeline_id = attrs.get("id") if isinstance(attrs.get("id"), int) else None
+    state = None
+    if isinstance(mr, dict) and isinstance(mr.get("url"), str):
+        urls = [mr["url"]]
+        state = mr.get("state") if isinstance(mr.get("state"), str) else None
+    elif isinstance(project, dict) and isinstance(attrs.get("sha"), str) and attrs["sha"] and not attrs.get("tag"):
+        urls = repos.mrs_with_head(project.get("web_url"), attrs["sha"])  # a branch pipeline: no MR in the payload
+    else:
+        return None
+    urls = [u for u in urls if normalize_url(u) and _in_scope(u, scope)]
+    if not urls:
+        return None
+    synced = []
+    for url in urls:
+        # The MR state in a pipeline event has no time of its own: time 0 never overrides a dated one.
+        known = repos.record_mr(url, state or "", 0, status, pipeline_id)
+        matches = _matches(k.STATUSES, normalize_url(url), _linked(url, scope)[0])
+        synced += _sync_mr_state(
+            matches, known["state"] if known else state, known["pipeline_status"] if known else status
+        )
+    return {"closed": [], "synced": synced}
+
+
+def _gitlab(p, scope=None):
     kind = p.get("object_kind")
     if kind == "merge_request":
-        attrs = p.get("object_attributes")
-        if not isinstance(attrs, dict) or not isinstance(attrs.get("url"), str):
-            return None
-        action, state = attrs.get("action"), attrs.get("state")
-        if action == "merge" and state in (None, "merged"):
-            return _merged(attrs["url"], gitlab=True)
-        if action == "close":
-            return _closed(attrs["url"], gitlab=True)
-        return None
+        return _gitlab_mr(p, scope)
     if kind == "pipeline":
-        attrs, mr = p.get("object_attributes"), p.get("merge_request")
-        if not (isinstance(attrs, dict) and isinstance(mr, dict) and isinstance(mr.get("url"), str)):
-            return None
-        status = attrs.get("status")
-        key = normalize_url(mr["url"])
-        if key is None or not isinstance(status, str):
-            return None
-        state = mr.get("state") if isinstance(mr.get("state"), str) else None
-        return {"closed": [], "synced": _sync_mr_state(_matches(k.OPEN, key), state, status)}
+        return _gitlab_pipeline(p, scope)
     return None
 
 
@@ -253,6 +409,17 @@ def _release(delivery_id):
 # --- entry point ------------------------------------------------------------------------------
 
 
+def handle_repo(uid, headers, raw):
+    """One delivery to the webhook of a single repository. Returns (http status, JSON-able dict)."""
+    with runtime.as_system():
+        repo = repos.hook_repo(uid) if 0 < len(uid) <= MAX_DELIVERY_ID else None
+        sent = hashlib.sha256((headers.get("X-Gitlab-Token") or "").encode()).hexdigest()
+        if not hmac.compare_digest(sent, repo["hook_token_hash"] if repo else "") or not repo:
+            return _UNAUTHORIZED
+        repos.touch_hook(repo["id"])
+    return _apply("gitlab", headers, raw, repo)
+
+
 def handle(source, headers, raw):
     """Authenticate and apply one delivery. Returns (http status, JSON-able dict)."""
     sec = secret(source)
@@ -264,7 +431,11 @@ def handle(source, headers, raw):
         ok = verify_gitlab(sec, headers.get("X-Gitlab-Token"))
     if not ok:
         return _UNAUTHORIZED
+    return _apply(source, headers, raw)
 
+
+def _apply(source, headers, raw, scope=None):
+    """Apply an authenticated delivery."""
     ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
     if ctype != "application/json":
         return 415, {"error": "set the webhook content type to application/json"}
@@ -283,7 +454,7 @@ def handle(source, headers, raw):
             if delivery is not None and not _claim(source, delivery):
                 return 200, {"status": "duplicate"}
             try:
-                out = _github(headers.get("X-GitHub-Event"), payload) if source == "github" else _gitlab(payload)
+                out = _github(headers.get("X-GitHub-Event"), payload) if source == "github" else _gitlab(payload, scope)
             except BaseException:
                 if delivery is not None:
                     _release(delivery)

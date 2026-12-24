@@ -233,7 +233,68 @@ a bad signature. Point the provider at `https://<public host>/hooks/<provider>` 
   AND whose status is in `close_from` go to `done` with `status:done` + `merged` events (agent SYSTEM), the
   same transaction the merge poller uses (the poller stays on as a fallback). Closed without merge only adds an
   `mr_closed` note. GitLab `Pipeline Hook` refreshes `mr_state.pipeline_status`. Other events answer `200 ignored`.
+- GitLab events refresh `mr_state` of closed tasks too: a task is often closed before its MR merges.
 - Responses are small summaries (`{"closed":[ids]}`); the payload is never echoed.
+
+### Linked repositories
+
+Linking a repository to a board gives its tasks merge request and pipeline states as they happen, and lets short
+refs resolve. A board admin does it on the board page, under **Repositories**: "Add from GitLab" signs in to GitLab,
+lists the projects where that user is a Maintainer or Owner, and creates the project's webhook. The states of merge
+requests updated in the last 30 days are imported; importing never closes a task. "Close on merge" decides, per
+board and repository, whether a merged MR closes its tasks (from the `close_from` statuses). To renew a webhook
+that GitLab disabled, add the same project again.
+
+One-time setup: register an OAuth application on GitLab (confidential, scope **`api`**, redirect URI
+`https://<public host>/auth/connect/callback`) and set `KANBAN_GITLAB_CLIENT_ID` and `KANBAN_GITLAB_CLIENT_SECRET`
+(plus `KANBAN_GITLAB_HOST` for a self-managed instance). `KANBAN_PUBLIC_URL` must be reachable from GitLab.
+
+- `api` is the only GitLab scope that can create webhooks, and it can do everything the user can. The token is
+  therefore never kept: it is revoked when the dialog closes, unusable here after 15 minutes, and split between the
+  database and an HttpOnly cookie in the meantime.
+- Every repository has its own webhook, `POST /hooks/gitlab/<id>`, with its own random token (only the SHA-256 is
+  stored). It can only report on that repository, to the boards that link it.
+- Removing a repository later leaves its webhook on GitLab, because no token is kept. Its events are refused (401)
+  and the page links to the project's webhook settings.
+
+#### GitHub
+
+GitHub uses a **GitHub App** (github.com only), registered once under Settings > Developer settings > GitHub Apps:
+
+- Callback URL `https://<public host>/auth/connect/callback`; leave "Request user authorization during installation"
+  off.
+- Webhook active, URL `https://<public host>/hooks/github`, with a secret.
+- Repository permissions, all read-only: Pull requests, Checks, Actions (and Metadata, which GitHub adds).
+- Events: Pull request, Workflow run, Check suite.
+- To use it outside the account that owns it, make the App public.
+
+Set `KANBAN_GITHUB_APP_SLUG` (the name in `github.com/apps/<slug>`), `KANBAN_GITHUB_CLIENT_ID`,
+`KANBAN_GITHUB_CLIENT_SECRET` and `KANBAN_WEBHOOK_GITHUB_SECRET`; "Add from GitHub" appears once all four are set. No
+private key is needed. The dialog links to GitHub, where the owner of a repository installs the App on it; it then
+lists the installed repositories the user can write to.
+
+- The App has one webhook for every repository, so nothing is created or left behind on GitHub per repository.
+- The CI status of a pull request is the worst of the workflows and check suites of its head commit. Runs started by
+  a schedule or by hand are left out, and so are legacy commit statuses.
+- An open or failing pull request does not block `done`: GitHub does not redeliver a failed event by itself, so a
+  missed one would leave the task stuck. Redeliver from the App's "Recent deliveries" page.
+- When the App is removed from a repository the board shows "No webhook"; install it and add the repository again.
+
+#### Short refs, and linking without connecting
+
+A short ref such as `be-app!12` names a project only by the end of its path, so neither `mr-sync` nor a webhook
+can resolve it. Without the GitLab application, an operator can link the repository where the database is reachable
+(no webhook is created; use `mr-sync` or the shared-secret webhook above):
+
+```bash
+agent-kanban repo link acme/team/be-app --board acme     # or the repository URL; --provider github for a path
+agent-kanban repo list --board acme
+agent-kanban repo unlink acme/team/be-app --board acme
+```
+
+Linking completes the refs that tasks of the board already have; new ones resolve when attached. A ref that fits
+two linked repositories is refused: use the full path or the URL. For linked GitLab repositories the webhook also
+remembers every MR's state for 90 days, so an MR attached after it merged shows its state at once.
 
 ## doctor
 
@@ -244,9 +305,10 @@ agent-kanban doctor [--json]
 Checks: D01 python ≥ 3.11 · D02 database connection, `schema_version` and pool vs `max_connections` ·
 D03 web server health (its `db` must equal this process's) · D04 service label ·
 D05 MCP registration (reads only `mcpServers.kanban` from `.claude.json` files) · D06 stuck tasks ·
-D08 retention. Exit code 1 if any check is an error.
+D08 retention · D09 MR sync health (GitLab token found/missing and how many MR links have a synced state).
+Exit code 1 if any check is an error.
 
-`doctor` never creates or migrates a schema (D06/D08 are skipped until D02 is ok). To apply pending
+`doctor` never creates or migrates a schema (D06/D08/D09 are skipped until D02 is ok). To apply pending
 migrations explicitly (for example before upgrading a running server), run:
 
 ```bash
@@ -269,6 +331,69 @@ the bound task at most every `hooks.heartbeat_secs` (300) and attaches MR/PR URL
 `glab mr create`, `gh pr create` or `git push`; `SessionEnd` notes that the session ended. They never
 change a task's status, always exit 0, and give up after `hooks.timeout_secs` (3). Errors go to
 `<home>/hook.log`.
+
+## Backlog (planned work)
+
+`backlog` is a task status, first in the order (`backlog`, `todo`, `claimed`, ...). It holds work that is
+planned but not ready to start. The model follows Linear, where *Backlog* is its own status category ahead of
+*Unstarted*, and Jira's kanban backlog, where planned issues live on a separate screen and reach the board only
+when someone selects them. `todo` therefore means "ready, any agent may take it now", and `backlog` means "not
+yet": it is a status rather than a lane, because a lane says who does the work, not when.
+
+| | `backlog` | `todo` |
+| --- | --- | --- |
+| `claim` (next task) | never returned | returned by priority, then id |
+| `claim --id` / `kanban_claim id` | refused: `task N is in the backlog ...` | claims it |
+| `list` / `kanban_list` without a status | left out | listed |
+| Web | **Backlog** tab | **Board** tab, "To do" column |
+| Owner inbox, an agent's held tasks | not counted | counted |
+
+- **Create:** `agent-kanban add "title" --status backlog`, `kanban_add {status: "backlog"}`, or "Add to:
+  Backlog" in the web dialog (the default when it is opened from the Backlog tab).
+- **Read:** `agent-kanban list --status backlog` / `kanban_list {status: "backlog"}`. `--all` /
+  `include_closed` lifts the status filter, so it shows the backlog as well.
+- **Promote and park:** `agent-kanban update <id> MAIN --status todo` and `--status backlog`, or "Move to To do"
+  / "Move to: Backlog" in the web board. Both are planning decisions: with name-based roles only the orchestrator
+  and owner may do them (a worker gets `transition ... not allowed for role worker`); on a server with
+  `KANBAN_AUTH=required` every signed-in user may. Parking a held task releases it: the assignee and the lease
+  are cleared.
+- **No shortcut into work:** a backlog task has to pass through `todo` before an agent can claim it. A privileged
+  caller can still hand one out in a single step by setting a working status and an assignee with `update`, as
+  for any other task.
+
+Nothing is migrated: the column has no value constraint, and existing tasks keep their status. An older client
+talking to a newer server sees backlog tasks only when it asks for them by status; a newer client talking to an
+older server gets `bad status backlog`.
+
+## Docs (plans, decisions, notes)
+
+A board keeps its shared knowledge as flat Markdown docs of kind `plan`, `decision` or `note`. Unlike tasks, every
+member of the board can read and change all of them. A linked task that the reader may not see is left out.
+
+In the web UI they are in the Docs tab (`8`): read, edit, search, link tasks, look through the history and restore an old
+revision. When somebody else saves the doc you are editing, your text stays and the new version opens next to it.
+
+```bash
+agent-kanban doc push plan.md --kind plan --task 12   # slug from the file name; prints the revision
+agent-kanban doc list --query "drive sync"            # matching docs and lines (--kind, --status all, --task)
+agent-kanban doc show drive-sync --section "Rollout"  # a doc over 20,000 characters shows its outline first
+agent-kanban doc export ./docs-export                 # every doc as <slug>.md, for grep or a backup
+```
+
+- An exported file starts with a header that carries `rev`. Edit the file and `doc push` it again: the push is refused
+  if the doc changed on the board meanwhile, and otherwise the header moves to the new `rev`. `export` skips a file that
+  differs from the board unless `--force` is given.
+- A replaced doc gets status `superseded` with the slug of its replacement. It leaves the default list, and reading it
+  says what to read instead. `archived` also leaves the default list.
+- Link a plan to its epic (`--task <epic id>`): an agent that claims or opens any task under that epic then gets the plan
+  in `docs`, unless the epic is hidden from it. Reading the plan shows its progress; closed tasks still count after `gc`
+  archived them.
+- Secrets are removed before storing, as in tasks; the writer is told which lines. A doc holds at most 256 KiB.
+- `gc` keeps the newest 50 revisions of each doc. Links to tasks survive the task archive. A board that has docs
+  cannot be deleted.
+
+Anyone on the board can change text that other people's agents will follow. The history names the agent and the user of
+every change, but nothing is reviewed first: invite only people you trust.
 
 ## Board management (web API)
 
@@ -342,6 +467,8 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1`                                         | fraction of requests traced when `SENTRY_DSN` is set |
 | `KANBAN_WEBHOOK_GITHUB_SECRET` | (none) (`[webhook] github_secret`)         | enables `POST /hooks/github`; empty = every request 401 |
 | `KANBAN_WEBHOOK_GITLAB_SECRET` | (none) (`[webhook] gitlab_secret`)         | enables `POST /hooks/gitlab`; empty = every request 401 |
+| `KANBAN_GITLAB_CLIENT_ID` / `KANBAN_GITLAB_CLIENT_SECRET` | (none) (`[gitlab] client_id`, `client_secret`) | GitLab OAuth application for "Add from GitLab" on the board page |
+| `KANBAN_GITHUB_APP_SLUG`, `KANBAN_GITHUB_CLIENT_ID`, `KANBAN_GITHUB_CLIENT_SECRET` | (none) (`[github] app_slug`, `client_id`, `client_secret`) | GitHub App for "Add from GitHub" on the board page; also needs `KANBAN_WEBHOOK_GITHUB_SECRET` |
 | `KANBAN_WEBHOOK_CLOSE_FROM` | `review,waiting_ci` (`[webhook] close_from`)  | statuses a merged event may close tasks from |
 | `KANBAN_REAP_INTERVAL_SECS` | `30`                                          | web reaper loop interval                     |
 | `KANBAN_LEASE_SECS`         | `1200`                                        | default claim lease                          |
