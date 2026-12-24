@@ -10,12 +10,11 @@ mr-sync` keeps fresh, with no `glab` call (no sync yet -> task left alone).
 A merged state closes the task via the privileged OWNER update path (same as
 the web UI) and records a `merged` event as agent SYSTEM; the DB writes all
 happen in the polling thread. Everything is best-effort: missing CLIs,
-timeouts and bad output are logged to <home>/web.log and the task is left
-alone.
+timeouts and bad output are logged (runtime.job_log: the server's log, and
+<home>/web.log on a local one) and the task is left alone.
 """
 
 import json
-import os
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -23,10 +22,13 @@ from urllib.parse import urlparse
 
 from agent_kanban import config
 from agent_kanban import core as k
+from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import LEASED
+from agent_kanban.server import runtime
 
 STATE_TIMEOUT_SECS = 30
 MAX_WORKERS = 4
+_gh = {"missing": False}  # reported once, not for every task of every pass
 
 
 def enabled():
@@ -37,13 +39,15 @@ def interval_secs():
     return config.setting("merge_poller", "interval_secs", 5 * 60)
 
 
-def _log(msg):
-    try:
-        os.makedirs(config.home(), exist_ok=True)
-        with open(os.path.join(config.home(), "web.log"), "a") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg[:500] + "\n")
-    except OSError:
-        pass
+def _gh_failed(url, error, output=""):
+    # Redacted before it is cut: half a token would not be recognized.
+    runtime.job_log(
+        "merge-poller: gh pr view failed",
+        level="warning",
+        url=redact(url)[0],
+        error=error,
+        output=redact(output or "")[0][:200],
+    )
 
 
 def _link_for(task):
@@ -64,16 +68,22 @@ def _gh_state(url):
     argv = ["gh", "pr", "view", url, "--json", "state"]
     try:
         p = subprocess.run(argv, capture_output=True, timeout=STATE_TIMEOUT_SECS, text=True)
-    except Exception as e:
-        _log(f"merge_poller: {argv[0]} failed for {url}: {e}")
+    except FileNotFoundError:
+        if not _gh["missing"]:
+            _gh["missing"] = True
+            runtime.job_log("merge-poller: gh is not installed; GitHub pull requests are not checked", level="warning")
         return None
+    except Exception as e:
+        _gh_failed(url, type(e).__name__)
+        return None
+    _gh["missing"] = False
     if p.returncode != 0:
-        _log(f"merge_poller: {argv[0]} exit {p.returncode} for {url}: {(p.stderr or '')[:200]}")
+        _gh_failed(url, f"exit {p.returncode}", p.stderr)
         return None
     try:
         state = json.loads(p.stdout).get("state")
     except (json.JSONDecodeError, AttributeError, TypeError):
-        _log(f"merge_poller: unparseable {argv[0]} output for {url}: {(p.stdout or '')[:200]}")
+        _gh_failed(url, "unparseable output", p.stdout)
         return None
     return str(state).lower() if state else None
 
@@ -133,5 +143,5 @@ def poll():
             if close_merged(task_id, url):
                 merged += 1
         except Exception as e:
-            _log(f"merge_poller: close failed for #{task_id}: {e}")
+            runtime.job_log("merge-poller: close failed", task=task_id, error=type(e).__name__)
     return merged
