@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 - **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
   and links to tasks, through `kanban_doc_list`, `kanban_doc_get` and `kanban_doc_write` or
@@ -68,6 +70,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `show`, which now prints the compact summary by default (`--full` for the whole task with events;
   `--compact` is still accepted). A bare `hb` inside a worktree bound by `worktree bind` heartbeats that
   agent and task.
+
+### Upgrade notes
+- Migrations 25-30 add the tables `repos`, `board_repos`, `repo_mrs`, `connect_grants`, `repo_checks`, `docs`,
+  `doc_revisions` and `doc_tasks`, an index on `task_archive` and notify triggers for docs. No existing data is
+  changed. A production release with these migrations is not rolled back automatically if its deploy fails.
+- Scripts and agents that block tasks must now pass a `blocker_kind` (or force), and scripts that parse
+  `agent-kanban show` need `--full` for the whole task with its events.
 
 ## [0.7.1] - 2026-12-18
 
