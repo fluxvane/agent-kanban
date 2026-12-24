@@ -26,6 +26,21 @@ from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import LEASED, WORKER
 
+NEW_STATUSES = ("todo", "backlog")
+HANDED_OUT = ("claimed", "in_progress")
+
+
+def check_new_status(status, *, handing_out=False):
+    """The statuses an agent may create a task in (MCP, CLI, RPC; the web has the same rule without assignees):
+    todo or backlog, or, for a caller that may hand the work out as it creates it (the CLI's `add --assignee W1
+    --status in_progress`), claimed or in_progress: add_task asks for the assignee. Every other status is reached by update,
+    which asks for what belongs to it (a blocker kind, a report, a merged MR). add_task itself stays open to
+    in-process code such as the demo seed."""
+    if status in NEW_STATUSES or (handing_out and status in HANDED_OUT):
+        return
+    handed = ", or claimed/in_progress with an assignee" if handing_out else ""
+    raise ValueError(f"a task cannot be created as {status!r}: use todo or backlog{handed}, then move it with update")
+
 
 def add_task(
     title,
@@ -423,10 +438,36 @@ def get_task(task_id, events_limit=30):
         return _get_task(c, task_id, events_limit, last=True)
 
 
+def read_task(task_id, events_limit=30):
+    """get_task for a reader: a task gc moved to the archive is answered from there, marked `archived: True`.
+    Callers that act on the result use get_task, which only knows live tasks. A live task costs one round
+    trip; the archive is asked only when there is none."""
+    t = _k.get_task(task_id, events_limit)
+    if t is None:
+        from agent_kanban.core import history  # history imports the core package
+
+        t = history.archived_task(task_id, events_limit)
+    return t
+
+
+# How much of the newest event's message a compact summary carries: it rides along in every claim/update reply.
+COMPACT_NOTE_CHARS = 500
+
+
+def _compact_event(event, task_id):
+    """`event` with a long message cut (a copy: the caller's task stays complete)."""
+    text = event.get("message") or ""
+    cut = (
+        f"{text[:COMPACT_NOTE_CHARS]}… [cut, {len(text)} characters; all of it: kanban_get id={task_id} "
+        f"or `agent-kanban show {task_id} --full`]"
+    )
+    return {**event, "message": cut} if len(cut) < len(text) else event
+
+
 def compact(task):
     """Narrow view for CLI/MCP callers that don't need full event history:
     id/status/lane/title/stale plus assignee/mrs (when set) and the single most recent
-    event.
+    event, its message cut to COMPACT_NOTE_CHARS. An archived task keeps its `archived` mark.
     `task` is the dict shape returned by get_task/add_task/claim/update (with an
     `events` list ordered newest-first); None passes through unchanged.
 
@@ -444,6 +485,8 @@ def compact(task):
         "title": task["title"],
         "stale": task.get("stale", False),
     }
+    if task.get("archived"):
+        out["archived"] = True
     # Empty fields cost tokens in every response; only the full shape keeps them.
     for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs"):
         if task.get(f):
@@ -453,7 +496,7 @@ def compact(task):
     if task.get("lease_expires_at") is not None:
         out["lease_expires_at"] = task["lease_expires_at"]
     if last:
-        out["last_event"] = last
+        out["last_event"] = _compact_event(last, task["id"])
     if task.get("overlap_warning"):
         out["overlap_warning"] = task["overlap_warning"]
     return out
@@ -526,17 +569,24 @@ _TABLE_OPTIONAL = {
 }
 
 
-def list_table(items, full=False):
+def list_table(items, full=False, fields=None):
     """{"columns":[...],"rows":[[...]]}: list items without repeating every key per row.
     Compact items share the base columns in their canonical order; an optional column
     (assignee, mrs, repo, blocked_by, progress) is added only when some row has it, so
     tables without them cost nothing extra. Full items already share one key set.
+    `fields` (what the items were projected to) makes those the columns, in the same order, whether or not
+    a row has them; a null cell is a field this list shape does not carry (`description` in a compact list).
     Timestamps are left as they are."""
-    if full:
-        cols = list(items[0]) if items else []
+    present = dict.fromkeys(key for t in items for key in t)
+    usual = list(present) if full else _COMPACT_ORDER
+    if fields is not None:
+        fields = _field_names(fields)
+        cols = [c for c in usual if c in fields] + [f for f in fields if f not in usual]
+    elif full:
+        cols = usual
     else:
-        cols = [c for c in _COMPACT_ORDER if c not in _TABLE_OPTIONAL or any(c in t for t in items)]
-    return {"columns": cols, "rows": [[t[c] if c in t else _TABLE_OPTIONAL[c] for c in cols] for t in items]}
+        cols = [c for c in usual if c in present or not (items or c in _TABLE_OPTIONAL)]
+    return {"columns": cols, "rows": [[t[c] if c in t else _TABLE_OPTIONAL.get(c) for c in cols] for t in items]}
 
 
 def last_event_id():
@@ -658,9 +708,14 @@ def _page(limit, offset):
     return limit, offset
 
 
+def _field_names(fields):
+    """The names of a projection, each once, in the caller's order."""
+    return list(dict.fromkeys(f.strip() for f in fields if f and f.strip()))
+
+
 def project_fields(items, fields):
     """Keep only `fields` in each item (a caller's projection); refuses unknown field names."""
-    fields = [f.strip() for f in fields if f and f.strip()]
+    fields = _field_names(fields)
     unknown = [f for f in fields if f not in LIST_FIELDS]
     if unknown:
         raise ValueError(f"unknown field(s) {', '.join(unknown)}; fields: {', '.join(sorted(LIST_FIELDS))}")
@@ -674,6 +729,9 @@ def preview_descriptions(items):
         if "description" in t:
             t["description_preview"] = (t.pop("description") or "")[:DESCRIPTION_PREVIEW_CHARS]
     return items
+
+
+_SINCE_SQL = " AND id IN (SELECT task_id FROM events WHERE id > %s)"  # tasks with an event newer than the cursor
 
 
 def list_tasks(
@@ -711,7 +769,7 @@ def list_tasks(
         sql += fsql
         a += fa
         if since is not None:
-            sql += " AND id IN (SELECT task_id FROM events WHERE id > %s)"
+            sql += _SINCE_SQL
             a.append(int(since))
         sql += " ORDER BY priority, id"
         if limit is not None:
@@ -725,8 +783,18 @@ def list_tasks(
         return rows
 
 
-def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, blocker_kind=None):
-    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, no `since`."""
+def count_tasks(
+    status=None,
+    lane=None,
+    assignee=None,
+    include_closed=False,
+    *,
+    board=None,
+    q=None,
+    blocker_kind=None,
+    since=None,
+):
+    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, `since` included."""
     if blocker_kind and blocker_kind not in BLOCKER_KINDS:
         raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
     with _session(write=False) as c:
@@ -739,4 +807,8 @@ def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, 
             sql += " AND status = ANY(%s::text[])"
             a.append(list(ACTIVE))
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
-        return c.execute(sql + fsql, a + fa).fetchone()["n"]
+        sql, a = sql + fsql, a + fa
+        if since is not None:
+            sql += _SINCE_SQL
+            a.append(int(since))
+        return c.execute(sql, a).fetchone()["n"]

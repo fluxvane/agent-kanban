@@ -124,7 +124,8 @@ def _parser():
     x.add_argument(
         "--status",
         default="todo",
-        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo; "
+        "with --assignee also claimed or in_progress",
     )
     x.add_argument("--op-id")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
@@ -583,7 +584,36 @@ def _hook(event):
     os._exit(0)
 
 
+BROKEN_PIPE_EXIT = 141  # 128 + SIGPIPE: what a shell reports for any tool whose reader went away
+
+
+def _drop_stdout():
+    """Point stdout at /dev/null, so the interpreter's own flush at exit has nothing left to complain about."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def main(argv=None):
+    """_main, ending quietly when the reader of our output went away (`agent-kanban list | head`). Short output is
+    still buffered when _main returns, so it is flushed here, where that can be caught. A connection to the
+    server or the database that breaks never gets here as BrokenPipeError: its client wraps it."""
+    try:
+        out = _main(argv)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+        return out
+    except BrokenPipeError:
+        _drop_stdout()
+        sys.exit(BROKEN_PIPE_EXIT)
+    except SystemExit:  # an exit code of its own (an error, --help) stays what it is
+        try:
+            if sys.stdout is not None:
+                sys.stdout.flush()
+        except BrokenPipeError:
+            _drop_stdout()
+        raise
+
+
+def _main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # The installed hook command carries a marker flag (hooks.MARKER_FLAG) so the entry stays
     # recognisable in settings.json whatever the program is called. It is not an argument of the
@@ -663,12 +693,13 @@ def main(argv=None):
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
                 if a.full and not a.with_description:
                     items = k.preview_descriptions(items)
-                if a.fields:
-                    items = k.project_fields(items, a.fields.split(","))
+                fields = a.fields.split(",") if a.fields else None
+                if fields:
+                    items = k.project_fields(items, fields)
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
                     import json
 
-                    payload = k.list_table(items, a.full)
+                    payload = k.list_table(items, a.full, fields)
                     if paged:
                         payload = {"tasks": payload, "total": total, "limit": eff_limit, "offset": a.offset}
                     print(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str))
@@ -690,6 +721,7 @@ def main(argv=None):
                 else:
                     print(f"{len(rows)} task(s)")
         elif a.cmd == "add":
+            k.check_new_status(a.status, handing_out=True)
             t = k.add_task(
                 a.title,
                 a.desc,
@@ -801,7 +833,7 @@ def main(argv=None):
             out = k.heartbeat(agent, task, a.note)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd in ("show", "get"):
-            t = k.get_task(a.id, a.events_limit)
+            t = k.read_task(a.id, a.events_limit)
             print(k.dumps(t if a.full and not a.compact else k.compact(t)))
         elif a.cmd == "agents":
             rows = k.agents(board=board_arg)
@@ -1012,6 +1044,8 @@ def main(argv=None):
                 else config.setting("server", "host", "127.0.0.1", env="KANBAN_HOST", cast=str),
                 a.allow_host,
             )
+    except BrokenPipeError:  # a ConnectionError, but of our own stdout: see main()
+        raise
     except Exception as e:
         # Bad input and database trouble (driver missing, server down, pool timeout) are
         # user-facing errors; anything else is a bug and keeps its traceback.

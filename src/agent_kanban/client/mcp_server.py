@@ -132,13 +132,33 @@ def _shaped(a, t):
     return t if _flag(a, "full") else k.compact(t)
 
 
+def _add(a):
+    status = a.get("status") or "todo"
+    k.check_new_status(status)  # the schema's enum: a client need not enforce it
+    return k.add_task(
+        a["title"],
+        a.get("description", ""),
+        a.get("lane", "worker"),
+        a.get("repo", ""),
+        a.get("priority", 2),
+        a.get("created_by", "MAIN"),
+        a.get("assignee", ""),
+        status,
+        op_id=a.get("op_id"),
+        board=a.get("board") or BOARD,
+        depends_on=a.get("depends_on"),
+        parent_id=a.get("parent_id"),
+        type=a.get("type"),
+    )
+
+
 FORMATS = ["json", "table"]
 
 
-def _table(items, full):
+def _table(items, full, fields=None):
     """k.list_table() over items with timestamps rounded: row cells have no key for tool_text()
     to recognise them by."""
-    return k.list_table(_whole_seconds(items), full)
+    return k.list_table(_whole_seconds(items), full, fields)
 
 
 def _cursor(v):
@@ -167,6 +187,18 @@ def _page_value(v, name):
     return v
 
 
+def _total(filters, since):
+    """The paging total: what the same call matches without a page."""
+    if since is None:
+        return k.count_tasks(**filters)
+    try:
+        return k.count_tasks(**filters, since=since)
+    except ValueError as e:
+        if REMOTE is None or "bad arguments for count_tasks" not in str(e):
+            raise
+        return k.count_tasks(**filters)  # a server older than this client cannot count by `since`
+
+
 def _list(a):
     fmt = a.get("format") or "json"
     if fmt not in FORMATS:
@@ -179,7 +211,7 @@ def _list(a):
     # A full list, an explicit limit or an offset pages: the envelope with a total. A compact list is
     # capped at one page too, but stays the bare list it always was while everything fits; one row more
     # than the page shows that it does not. A compact `since` poll is capped only by an explicit limit:
-    # it must deliver every change, and `total` does not count by `since`.
+    # it must deliver every change. A poll that does page gets a `total` of the changed tasks only.
     paged = limit is not None or full or (offset > 0 and since is None)
     eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged or since is None else None)
     fetch = eff_limit if paged or eff_limit is None else eff_limit + 1
@@ -198,10 +230,11 @@ def _list(a):
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
     if full and not _flag(a, "with_description"):
         items = k.preview_descriptions(items)
-    fields = a.get("fields")
+    fields = a.get("fields") or None
     if fields:
-        items = k.project_fields(items, fields.split(",") if isinstance(fields, str) else fields)
-    out = _table(items, full) if fmt == "table" else items
+        fields = fields.split(",") if isinstance(fields, str) else fields
+        items = k.project_fields(items, fields)
+    out = _table(items, full, fields) if fmt == "table" else items
     if since is None and not paged:
         return out
     env = {}
@@ -209,7 +242,7 @@ def _list(a):
         env["cursor"] = cursor
     env["tasks"] = out
     if paged:
-        env["total"] = k.count_tasks(**filters)
+        env["total"] = _total(filters, since)
         env["limit"] = eff_limit
         env["offset"] = offset
     return env
@@ -287,12 +320,13 @@ TOOLS = {
         lambda a: _list(a),
     ),
     "kanban_get": (
-        "One task plus recent events (events_limit, default 30); compact=true: summary only.",
+        "One task plus recent events (events_limit, default 30); compact=true: summary only. archived=true: closed, gone "
+        "from the board.",
         {**S(id=INT, events_limit=INT, compact={"type": "boolean"}), "required": ["id"]},
         lambda a: (
-            k.compact(k.get_task(a["id"], a.get("events_limit", 30)))
+            k.compact(k.read_task(a["id"], a.get("events_limit", 30)))
             if _flag(a, "compact")
-            else k.get_task(a["id"], a.get("events_limit", 30))
+            else k.read_task(a["id"], a.get("events_limit", 30))
         ),
     ),
     "kanban_add": (
@@ -318,24 +352,7 @@ TOOLS = {
             ),
             "required": ["title"],
         },
-        lambda a: _shaped(
-            a,
-            k.add_task(
-                a["title"],
-                a.get("description", ""),
-                a.get("lane", "worker"),
-                a.get("repo", ""),
-                a.get("priority", 2),
-                a.get("created_by", "MAIN"),
-                a.get("assignee", ""),
-                a.get("status") or "todo",
-                op_id=a.get("op_id"),
-                board=a.get("board") or BOARD,
-                depends_on=a.get("depends_on"),
-                parent_id=a.get("parent_id"),
-                type=a.get("type"),
-            ),
-        ),
+        lambda a: _shaped(a, _add(a)),
     ),
     "kanban_claim": (
         "Claim task id (any board) or the next todo in lane; null if none. lease_secs overrides the "

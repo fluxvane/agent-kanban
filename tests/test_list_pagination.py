@@ -100,7 +100,7 @@ class TestMcpPaging(TempDBTestCase):
         env = json.loads(call_tool("kanban_list", {"since": 0})[1])
         self.assertEqual(set(env), {"cursor", "tasks"})
         self.assertEqual(len(env["tasks"]), 105)
-        env = json.loads(call_tool("kanban_list", {"since": 0, "offset": 3})[1])  # no total: it ignores since
+        env = json.loads(call_tool("kanban_list", {"since": 0, "offset": 3})[1])  # offset alone does not page a poll
         self.assertEqual(set(env), {"cursor", "tasks"})
         self.assertEqual(len(env["tasks"]), 102)
 
