@@ -413,12 +413,15 @@ function resumeDraft() {
   loadDocs(); // it may have changed meanwhile
 }
 
-/* The text being written: {board, slug (null for a new doc), root (the editor), seen(doc) ...}. `base` is the revision
-   the text started from; saving is refused by the server when the doc moved on, and seen() then shows the new
-   version beside the text until the user says which one to keep. */
+/* The text being written: {board, slug (null for a new doc), root (the editor), seen(doc) ...}. `base` is the version
+   the text started from; saving is refused by the server when the doc moved on. seen() then takes the new version if
+   nothing was typed, and otherwise shows it beside the text until the user says which one to keep. */
 function newDraft(board, doc) {
-  let base = doc ? { rev: doc.rev, title: doc.title, body: doc.body.replace(/\n$/, "") } : { rev: 0, title: "", body: "" };
+  // `at`: a doc deleted and created again starts over at rev 1, so the revision alone does not name a version
+  const version = (d) => ({ rev: d.rev, at: d.created_at, title: d.title, body: d.body.replace(/\n$/, "") });
+  let base = doc ? version(doc) : { rev: 0, at: null, title: "", body: "" };
   let newer = null;
+  let saving = false;
   const title = el("input", { class: "modal-title-in doc-title-in", placeholder: "Title", "aria-label": "Title", value: base.title, maxlength: 200 });
   const field = mdField({ label: "Text", placeholder: "Write in Markdown. Agents read this as data, so be specific.", value: base.body, rows: 18, cls: "doc-in" });
   const summary = el("input", { class: "input", placeholder: "What changed (optional)", "aria-label": "What changed", maxlength: 200 });
@@ -442,33 +445,50 @@ function newDraft(board, doc) {
     focus: () => (doc ? field : title).focus(),
     // the doc as it is on the server now
     seen: (latest) => {
-      if (latest.rev === base.rev || (newer && newer.rev === latest.rev)) return;
-      newer = latest;
+      const old = (v) => v && latest.created_at === v.at && latest.rev <= v.rev;
+      if (saving || old(base) || old(newer)) return;
+      if (!draft.dirty()) {
+        take(latest);
+        return toast(`Updated to revision ${latest.rev} by ${latest.updated_by}`);
+      }
+      newer = version(latest);
       const theirs = el("textarea", { class: "input doc-theirs", readonly: true, rows: 18, "aria-label": "Newer version" });
       theirs.value = latest.body;
-      const resolve = () => {
-        base = { rev: latest.rev, title: latest.title, body: latest.body.replace(/\n$/, "") };
-        newer = null;
-        newerBox.hidden = true;
-        root.classList.remove("has-newer");
-        saveBtn.disabled = false;
-      };
       const takeTheirs = async () => {
         if (draft.dirty() && !(await confirmDialog("Use the newer version?", "The text you wrote here will be lost.", "Use the newer version", true))) return;
-        resolve();
-        title.value = base.title;
-        field.setValue(base.body);
+        take(latest);
       };
-      newerBox.replaceChildren(
-        el("div", { class: "d-alert warn" }, icon("alert"), el("div", {}, el("div", { text: `${latest.updated_by} saved revision ${latest.rev} while you were writing.` }), el("div", { text: "Your text is untouched. Copy over what you need, then keep yours." }))),
-        el("div", { class: "row-actions" }, docBtn("", "Keep mine", resolve), docBtn("", "Use the newer version", takeTheirs, "btn btn-ghost btn-sm")),
+      notice(
+        `${latest.updated_by} saved revision ${latest.rev} while you were writing.`,
+        "Your text is untouched. Copy over what you need, then keep yours.",
+        el("div", { class: "row-actions" }, docBtn("", "Keep mine", () => settle(latest)), docBtn("", "Use the newer version", takeTheirs, "btn btn-ghost btn-sm")),
         el("b", { text: latest.title }),
         theirs
       );
-      newerBox.hidden = false;
       root.classList.add("has-newer");
       saveBtn.disabled = true;
     },
+  };
+  const notice = (what, hint, ...rest) => {
+    newerBox.replaceChildren(el("div", { class: "d-alert warn", role: "status" }, icon("alert"), el("div", {}, el("div", { text: what }), el("div", { text: hint }))), ...rest);
+    newerBox.hidden = false;
+  };
+  // go on from version `d` of the doc, whatever the editor holds
+  const settle = (d) => {
+    base = version(d);
+    newer = null;
+    newerBox.hidden = true;
+    root.classList.remove("has-newer");
+    saveBtn.disabled = false;
+  };
+  const take = (d) => {
+    settle(d);
+    title.value = base.title;
+    const ta = field.textarea;
+    const { selectionStart, selectionEnd } = ta;
+    field.setValue(base.body);
+    if (document.activeElement === ta) ta.setSelectionRange(selectionStart, selectionEnd); // the caret stays about there
+    if (ta.hidden) field.setMode("preview"); // draw the preview again
   };
 
   const save = async () => {
@@ -476,7 +496,7 @@ function newDraft(board, doc) {
     if (!title.value.trim()) return title.focus();
     const target = doc ? doc.slug : slug.value.trim();
     const body = { board, title: title.value.trim(), body: field.value(), summary: summary.value.trim() };
-    saveBtn.disabled = true;
+    saveBtn.disabled = saving = true;
     try {
       if (doc) body.base_rev = base.rev;
       else {
@@ -485,9 +505,10 @@ function newDraft(board, doc) {
       }
       await writeDoc(target, body);
     } catch (e) {
-      saveBtn.disabled = false;
+      // why was it refused? Somebody else may have saved or created the doc
       const latest = await apiTagged(docPath(target, { board })).catch(() => null);
-      if (doc && latest && latest.rev !== base.rev) return draft.seen(latest);
+      saveBtn.disabled = saving = false;
+      if (doc && latest && (latest.rev !== base.rev || latest.created_at !== base.at)) return draft.seen(latest);
       return fail(!doc && latest ? new Error(`A doc named ${target} already exists on this board`) : e);
     }
     toast(doc ? "Saved" : "Doc created");

@@ -58,6 +58,95 @@ const saves = (page) => page.calls.filter((c) => c.method === "POST").map((c) =>
 const gets = (page) => page.calls.filter((c) => c.method === "GET").length;
 
 const tests = {
+  async anUntouchedEditorTakesTheNewText() {
+    const page = await edit(await open());
+    page.find(page.ui.draft.root, "What changed").value = "my summary";
+    page.server.doc = doc({ rev: 2, title: "Plan B", body: "two\n", updated_by: "W2" });
+    await page.load();
+    assert.equal(page.text.value, "two");
+    assert.equal(page.title.value, "Plan B");
+    assert.equal(page.box.hidden, true);
+    assert.equal(page.save.disabled, false);
+    assert.equal(page.find(page.ui.draft.root, "What changed").value, "my summary");
+    page.text.value = "two and mine";
+    await page.save.click();
+    assert.equal(saves(page)[0].base_rev, 2); // based on the revision that is on screen
+    assert.equal(page.server.doc.body, "two and mine\n");
+  },
+  async typedTextIsKeptAndTheNewerVersionIsShownBesideIt() {
+    for (const field of ["text", "title"]) {
+      const page = await edit(await open());
+      page[field].value = "mine";
+      page.server.doc = doc({ rev: 2, title: "Plan B", body: "two\n", updated_by: "W2" });
+      await page.load();
+      assert.equal(page[field].value, "mine");
+      assert.equal(page.box.hidden, false);
+      assert.match(page.box.textContent, /W2 saved revision 2 while you were writing/);
+      assert.equal(page.find(page.box, "Newer version").value, "two\n");
+      assert.equal(page.save.disabled, true); // until the user says which one to keep
+      const box = page.box.kids[0];
+      await page.load();
+      assert.equal(page.box.kids[0], box); // the same revision again repaints nothing
+      await page.find(page.box, "Keep mine").click();
+      assert.equal(page[field].value, "mine");
+      assert.equal(page.box.hidden, true);
+      await page.save.click();
+      assert.equal(saves(page)[0].base_rev, 2);
+    }
+  },
+  async theNewerVersionReplacesTypedTextOnlyAfterAYes() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.doc = doc({ rev: 2, body: "two\n" });
+    await page.load();
+    for (const [answer, want] of [["Cancel", "mine"], ["Use the newer version", "two"]]) {
+      const asked = page.find(page.box, "Use the newer version").click();
+      await page.find(page.document.querySelector("#modal"), answer).click();
+      await asked;
+      assert.equal(page.text.value, want);
+    }
+    assert.equal(page.box.hidden, true);
+  },
+  async aRefusedSaveKeepsTheTextAndShowsWhatIsThere() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.doc = doc({ rev: 2, body: "two\n" });
+    await page.save.click(); // nobody told this page about revision 2
+    assert.equal(page.text.value, "mine");
+    assert.equal(page.box.hidden, false);
+    assert.equal(page.server.doc.body, "two\n");
+  },
+  async aSaveThatFailsForAnotherReasonCanBeRepeated() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.refuse = { status: 500, error: "internal" };
+    await page.save.click();
+    assert.deepEqual([page.text.value, page.box.hidden, page.save.disabled], ["mine", true, false]);
+    assert.deepEqual(page.toasts(), ["internal"]);
+  },
+  async aRefreshDuringASaveDoesNotReportTheUsersOwnRevision() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    let release;
+    page.server.hold = new Promise((r) => (release = r));
+    const saving = page.save.click();
+    page.server.doc = doc({ rev: 2, body: "mine\n", updated_by: "OWNER" }); // stored, the answer is on its way
+    await page.load();
+    assert.equal(page.box.hidden, true);
+    page.server.doc = doc();
+    release();
+    await saving;
+  },
+  async aFailedRefreshKeepsThePageAndTriesAgain() {
+    const page = await open();
+    const was = page.server.doc;
+    page.server = Object.defineProperty(page.server, "doc", { get: () => { throw { status: 500, error: "internal" }; }, set() {}, configurable: true });
+    await page.load();
+    assert.ok(page.find(page.view, "Edit"));
+    Object.defineProperty(page.server, "doc", { value: { ...was, title: "Back" }, writable: true });
+    await page.load();
+    assert.match(page.view.textContent, /Back/);
+  },
   async theListSaysWhenMoreMatchAndShowsThem() {
     const page = await open();
     const rows = (n) => Array.from({ length: n }, (_, i) => doc({ slug: "d" + i }));
