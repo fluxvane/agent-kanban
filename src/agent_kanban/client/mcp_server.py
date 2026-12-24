@@ -187,6 +187,18 @@ def _page_value(v, name):
     return v
 
 
+def _total(filters, since):
+    """The paging total: what the same call matches without a page."""
+    if since is None:
+        return k.count_tasks(**filters)
+    try:
+        return k.count_tasks(**filters, since=since)
+    except ValueError as e:
+        if REMOTE is None or "bad arguments for count_tasks" not in str(e):
+            raise
+        return k.count_tasks(**filters)  # a server older than this client cannot count by `since`
+
+
 def _list(a):
     fmt = a.get("format") or "json"
     if fmt not in FORMATS:
@@ -199,7 +211,7 @@ def _list(a):
     # A full list, an explicit limit or an offset pages: the envelope with a total. A compact list is
     # capped at one page too, but stays the bare list it always was while everything fits; one row more
     # than the page shows that it does not. A compact `since` poll is capped only by an explicit limit:
-    # it must deliver every change, and `total` does not count by `since`.
+    # it must deliver every change. A poll that does page gets a `total` of the changed tasks only.
     paged = limit is not None or full or (offset > 0 and since is None)
     eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged or since is None else None)
     fetch = eff_limit if paged or eff_limit is None else eff_limit + 1
@@ -230,7 +242,7 @@ def _list(a):
         env["cursor"] = cursor
     env["tasks"] = out
     if paged:
-        env["total"] = k.count_tasks(**filters)
+        env["total"] = _total(filters, since)
         env["limit"] = eff_limit
         env["offset"] = offset
     return env

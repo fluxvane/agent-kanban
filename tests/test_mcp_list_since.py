@@ -1,8 +1,10 @@
 """kanban_list opt-in since=<event id> cursor."""
 
 import unittest
+from unittest import mock
 
 from agent_kanban import core as k
+from agent_kanban.client import mcp_server
 from tests.helpers import McpClient, McpToolError, TempDBTestCase
 
 
@@ -95,6 +97,38 @@ class TestListSince(TempDBTestCase):
         self.assertEqual([t["id"] for t in k.list_tasks(board="default", since=cur)], [self.c])
         self.assertEqual(len(k.list_tasks(board="default", since=0)), 3)
         self.assertEqual(len(k.list_tasks(board="default")), 3)
+
+    def test_total_counts_what_the_poll_matches(self):
+        cur = cursor_now()
+        k.update(self.b, "MAIN", note="y")
+        k.update(self.b, "MAIN", note="y again")
+        k.update(self.c, "MAIN", note="z")
+        with McpClient(self.dbpath) as mcp:
+            page = mcp.tool("kanban_list", since=cur, limit=1)
+            rest = mcp.tool("kanban_list", since=cur, limit=1, offset=1)
+            full = mcp.tool("kanban_list", since=cur, full=True)
+            none = mcp.tool("kanban_list", since=cursor_now(), limit=1)
+        self.assertEqual((page["total"], self.ids(page)), (2, [self.b]))
+        self.assertEqual((rest["total"], self.ids(rest)), (2, [self.c]))
+        self.assertEqual((full["total"], len(full["tasks"])), (2, 2))
+        self.assertEqual((none["total"], none["tasks"]), (0, []))
+        self.assertEqual(k.count_tasks(board="default", since=cur, q="beta"), 1)
+        self.assertEqual(k.count_tasks(board="default"), 3)
+
+    def test_an_older_server_that_cannot_count_by_since_still_answers(self):
+        calls = []
+
+        class OldServer:
+            def count_tasks(self, **kw):
+                calls.append(kw)
+                if "since" in kw:
+                    raise ValueError("bad arguments for count_tasks: got an unexpected keyword argument 'since'")
+                return 9
+
+        old = OldServer()
+        with mock.patch.object(mcp_server, "k", old), mock.patch.object(mcp_server, "REMOTE", old):
+            self.assertEqual(mcp_server._total({"board": "b"}, 5), 9)
+        self.assertEqual(calls, [{"board": "b", "since": 5}, {"board": "b"}])
 
 
 if __name__ == "__main__":

@@ -717,6 +717,9 @@ def preview_descriptions(items):
     return items
 
 
+_SINCE_SQL = " AND id IN (SELECT task_id FROM events WHERE id > %s)"  # tasks with an event newer than the cursor
+
+
 def list_tasks(
     status=None,
     lane=None,
@@ -752,7 +755,7 @@ def list_tasks(
         sql += fsql
         a += fa
         if since is not None:
-            sql += " AND id IN (SELECT task_id FROM events WHERE id > %s)"
+            sql += _SINCE_SQL
             a.append(int(since))
         sql += " ORDER BY priority, id"
         if limit is not None:
@@ -766,8 +769,18 @@ def list_tasks(
         return rows
 
 
-def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, board=None, q=None, blocker_kind=None):
-    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, no `since`."""
+def count_tasks(
+    status=None,
+    lane=None,
+    assignee=None,
+    include_closed=False,
+    *,
+    board=None,
+    q=None,
+    blocker_kind=None,
+    since=None,
+):
+    """How many tasks match list_tasks' filters (the paging total). Same scope and filters, `since` included."""
     if blocker_kind and blocker_kind not in BLOCKER_KINDS:
         raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
     with _session(write=False) as c:
@@ -780,4 +793,8 @@ def count_tasks(status=None, lane=None, assignee=None, include_closed=False, *, 
             sql += " AND status = ANY(%s::text[])"
             a.append(list(ACTIVE))
         fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
-        return c.execute(sql + fsql, a + fa).fetchone()["n"]
+        sql, a = sql + fsql, a + fa
+        if since is not None:
+            sql += _SINCE_SQL
+            a.append(int(since))
+        return c.execute(sql, a).fetchone()["n"]
