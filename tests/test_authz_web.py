@@ -2,6 +2,7 @@
 and /api/me endpoints, the SSE seam, and the route/tool annotation guard."""
 
 import base64
+import fnmatch
 import os
 import re
 import unittest
@@ -349,6 +350,21 @@ class TestAnnotationsCoverEveryEntryPoint(unittest.TestCase):
         self.assertEqual(server.route_class("GET", "/healthz"), "exempt")
         self.assertEqual(server.route_class("POST", "/hooks/github"), "exempt")
         self.assertEqual(server.route_class("GET", "/auth/callback"), "exempt")
+
+    def test_the_repository_routes_have_their_own_entry(self):
+        """fnmatch's `*` crosses "/", so /api/boards/* matches them too: the longer pattern has to come first."""
+        for method, pattern, cls in (
+            ("GET", "/api/boards/*/repos", "read"),
+            ("PUT", "/api/boards/*/repos/*", "admin"),
+            ("DELETE", "/api/boards/*/repos/*", "admin"),
+            ("DELETE", "/api/boards/*/connect", "admin"),
+        ):
+            path = pattern.replace("*", "alpha", 1).replace("*", "3")
+            with self.subTest(route=f"{method} {path}"):
+                first = next(p for (m, p) in server.ROUTE_AUTH if m == method and fnmatch.fnmatchcase(path, p))
+                self.assertEqual(first, pattern)
+                self.assertEqual(server.ROUTE_AUTH[method, pattern], cls)
+                self.assertEqual(server.route_class(method, path), cls)
 
     def test_every_mcp_tool_has_an_auth_class(self):
         self.assertEqual(
