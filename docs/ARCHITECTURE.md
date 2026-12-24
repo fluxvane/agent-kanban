@@ -62,7 +62,7 @@ is 2 round trips (3 when the task names a repo), an update 2, a heartbeat 1, a `
 | `routes/auth.py`, `routes/tokens.py` | `/auth/*` login flow and invites; `/api/tokens`, `/api/oauth/grants` (connected apps) |
 | `routes/oauth.py` | OAuth 2.1 for MCP clients and `agent-kanban login`: `/.well-known/*`, `/oauth/{register,authorize,consent,token,revoke}` (logic in `auth/oauth.py`) |
 | `net.py` | Public URL, trusted proxies, client IP, Host/Origin allowlist |
-| `caching.py` | gzip negotiation, ETag from one whole-DB change token |
+| `caching.py` | gzip negotiation, ETag from one whole-DB change token (the docs API hashes its answer instead: `H._send_hashed`) |
 | `rpc.py` | `POST /api/rpc`: allowlisted core calls for remote clients |
 | `mcp_http.py` | `POST /mcp` (Streamable HTTP, JSON mode); tool definitions come from `client/mcp_server.py` |
 | `runtime.py` | JSON logs, LISTEN/NOTIFY hub, leader election and leader-only jobs, readiness |
@@ -113,4 +113,5 @@ Tests run against local Postgres (`KANBAN_TEST_DATABASE_URL`), one schema per te
 
 `unittest`, one file per area (`tests/test_<area>.py`). `tests/test_compat_*.py` are the compatibility contract
 and must not be edited. Helpers: `TempDBTestCase` (fresh schema, `fake_clock()`), `WebServer` (port 0),
-`AuthzCase` (users, boards, tokens). `tests/js/` runs under node (16 or newer; CI pins 24) when it is installed.
+`AuthzCase` (users, boards, tokens). `tests/js/` runs under node (16 or newer; CI pins 24) when it is installed;
+`tests/js/ui_stub.js` loads the real UI scripts under a small DOM stub, for behavior tests of a view.

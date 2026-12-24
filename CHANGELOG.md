@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Delete a doc** with its whole history, from its page or with `agent-kanban doc delete SLUG --yes`, for text that must
-  not stay. A board whose docs are deleted can be deleted too. Migration v31.
+  not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v31.
 - **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
 - `agent-kanban doc push --remove-task ID` unlinks a task.
 
@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A long section of a doc is cut like a long doc.** Over 20,000 characters, `section` answers with the start of the
   section and the outline of its subsections; `full=true` / `--full` gives all of it. Asking for the title section used to
   return the whole doc, up to 256 KiB.
+- **The Docs list shows 50 docs at a time**, says how many match, and loads more on request. A search used to load the
+  full text of every match on the board.
 
 ### Fixed
 - **`doc push` no longer undoes changes made on the board.** Pushing an exported file sent its kind, status and task
@@ -29,6 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A stale `base_rev` is refused when only the title changed**, so two people renaming a doc no longer overwrite each other.
 - `doc push` says which task links it changed instead of `unchanged`, and `doc export` onto an existing file is an error
   instead of a traceback.
+- **An open Docs page no longer downloads the whole doc on every board event.** The docs API answers 304 when nothing
+  the reader sees has changed.
+- **A doc editor you have not typed in follows the newest revision** instead of reporting a conflict, and "Replaced by"
+  lists only active docs.
+- **Number keys open every tab:** `5` Metrics, `6` History and `7` Boards did nothing.
 - **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
   its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states
   froze and merged MRs stopped closing tasks while the board still showed a recent "Last event". An event that does not
