@@ -61,6 +61,9 @@ def _open_count(exe, cwd, deadline):
     """Number of open tasks on the resolved board, or None on any failure."""
     try:
         rows = _run_cli(exe, ["list", "--json"], cwd, deadline)
+        if isinstance(rows, dict):  # more than one page: {tasks,total,limit,offset}
+            total = rows.get("total")
+            return total if isinstance(total, int) and not isinstance(total, bool) else None
         return len(rows) if isinstance(rows, list) else None
     except Exception:
         return None

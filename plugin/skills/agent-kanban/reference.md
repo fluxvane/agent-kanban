@@ -15,11 +15,12 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   with no open task are hidden unless `all=true`. Empty fields are always dropped — read with `.get()`.
 - **Timestamps.** MCP output uses integer epoch seconds (the DB, CLI `--json` and web API keep floats).
   MCP JSON is minified.
-- **`kanban_list` paging.** A `full=true` call (or any call passing `limit`) returns
-  `{"tasks":[…],"total":N,"limit":K,"offset":M}` instead of a bare list: full lists page at 100 by default
-  (max `limit` 1000), `total` counts every match, and each task ships `description_preview` instead of the
-  full `description` unless `with_description=true`. `fields="id,title"` projects each item to those keys
-  (unknown names are an error). Compact lists without `limit` stay a bare, unbounded list.
+- **`kanban_list` paging.** Every list pages at 100 by default (max `limit` 1000). A call with `full=true`,
+  `limit` or `offset` returns `{"tasks":[…],"total":N,"limit":K,"offset":M}`, and `total` counts every match.
+  A compact call without them returns a bare list while at most 100 tasks match, and the same envelope with
+  the first 100 when more do: check for it, then read on with `offset=100`. A full list ships
+  `description_preview` instead of the full `description` unless `with_description=true`. `fields="id,title"`
+  projects each item to those keys (unknown names are an error). A compact `since` poll is capped only by an explicit `limit`.
 - **`kanban_list format="table"`.** Returns `{"columns":[…],"rows":[[…],…]}` instead of a list of objects
   (no repeated keys, fewer tokens for long boards); when the call pages, the table is the envelope's
   `tasks` value (`{"tasks":{"columns":[…],"rows":[…]},…}`). Default `"json"`. The `blocked_by` / `progress` columns are
@@ -124,7 +125,7 @@ real note at each phase change is still expected.
 | Tool | Use |
 | --- | --- |
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
-| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
+| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; pages at 100, with a total when `full`/`limit`/`offset` is given or more match |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
 | `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |

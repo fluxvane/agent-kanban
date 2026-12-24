@@ -1,5 +1,6 @@
 """List paging (#8050): --full lists page by default with a total, limit/offset page explicitly,
-fields projects, and full lists ship description_preview (full text stays with show/get)."""
+fields projects, and full lists ship description_preview (full text stays with show/get). A compact list is
+capped at one page too: it stays a bare list while everything fits, and becomes the paged envelope when not."""
 
 import json
 import os
@@ -61,10 +62,47 @@ class TestMcpPaging(TempDBTestCase):
         for i in range(105):
             k.add_task(f"bulk {i}", "x" * 300)
 
-    def test_compact_list_is_still_bare_and_unbounded(self):
+    def test_compact_list_that_fits_one_page_stays_bare(self):
+        is_error, text = call_tool("kanban_list", {"query": "bulk 10"})  # bulk 10, bulk 100..104
+        self.assertFalse(is_error, text)
+        rows = json.loads(text)
+        self.assertIsInstance(rows, list)
+        self.assertEqual(len(rows), 6)
+
+    def test_compact_list_over_one_page_is_capped_with_a_total(self):
         is_error, text = call_tool("kanban_list", {})
         self.assertFalse(is_error, text)
-        self.assertEqual(len(json.loads(text)), 105)
+        env = json.loads(text)
+        self.assertEqual((env["total"], env["limit"], env["offset"]), (105, 100, 0))
+        self.assertEqual(len(env["tasks"]), 100)
+        self.assertEqual(env["tasks"][0]["title"], "bulk 0")
+        self.assertNotIn("description_preview", env["tasks"][0])  # still the compact item
+
+    def test_compact_list_of_exactly_one_page_stays_bare(self):
+        for t in k.list_tasks(limit=5, offset=100):
+            k.update(t["id"], "MAIN", status="cancelled")
+        rows = json.loads(call_tool("kanban_list", {})[1])
+        self.assertIsInstance(rows, list)
+        self.assertEqual(len(rows), 100)
+
+    def test_offset_alone_pages_a_compact_list(self):
+        env = json.loads(call_tool("kanban_list", {"offset": 100})[1])
+        self.assertEqual((env["total"], env["limit"], env["offset"]), (105, 100, 100))
+        self.assertEqual([t["title"] for t in env["tasks"]], [f"bulk {i}" for i in range(100, 105)])
+
+    def test_capped_compact_table_is_the_envelopes_tasks(self):
+        env = json.loads(call_tool("kanban_list", {"format": "table"})[1])
+        self.assertEqual(env["total"], 105)
+        self.assertEqual(len(env["tasks"]["rows"]), 100)
+        self.assertIn("title", env["tasks"]["columns"])
+
+    def test_compact_since_poll_is_not_capped(self):
+        env = json.loads(call_tool("kanban_list", {"since": 0})[1])
+        self.assertEqual(set(env), {"cursor", "tasks"})
+        self.assertEqual(len(env["tasks"]), 105)
+        env = json.loads(call_tool("kanban_list", {"since": 0, "offset": 3})[1])  # no total: it ignores since
+        self.assertEqual(set(env), {"cursor", "tasks"})
+        self.assertEqual(len(env["tasks"]), 102)
 
     def test_full_list_pages_by_default_with_a_total(self):
         is_error, text = call_tool("kanban_list", {"full": True})
@@ -147,8 +185,34 @@ class TestCliPaging(TempDBTestCase):
         r = self._run("list", "--limit", "2")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("showing 2 of 105", r.stdout)
+        r = self._run("list", "--query", "bulk 10")
+        self.assertIn("\n6 task(s)", r.stdout)
+
+    def test_compact_text_list_is_capped_with_a_footer(self):
         r = self._run("list")
-        self.assertIn("105 task(s)", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("\n#") + r.stdout.startswith("#"), 100)
+        self.assertIn("showing 100 of 105 task(s); page with --offset 100", r.stdout)
+        r = self._run("list", "--offset", "100")
+        self.assertEqual(r.stdout.count("\n#") + r.stdout.startswith("#"), 5)
+        self.assertIn("showing 5 of 105 task(s)", r.stdout)
+
+    def test_compact_json_list_is_capped_with_a_total(self):
+        r = self._run("list", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = json.loads(r.stdout)
+        self.assertEqual((env["total"], env["limit"], env["offset"]), (105, 100, 0))
+        self.assertEqual(len(env["tasks"]), 100)
+        r = self._run("list", "--json", "--format", "table")
+        env = json.loads(r.stdout)
+        self.assertEqual((env["total"], len(env["tasks"]["rows"])), (105, 100))
+
+    def test_compact_json_list_that_fits_stays_bare(self):
+        r = self._run("list", "--query", "bulk 10", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(r.stdout)
+        self.assertIsInstance(rows, list)
+        self.assertEqual(len(rows), 6)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **A compact task list stops at 100 tasks.** `kanban_list` and `agent-kanban list` without `full` or a limit
+  returned every matching task: 137 KB for the 769 active tasks of one server, more than an agent can read in one
+  reply. Up to 100 matches the answer is unchanged. Above that it is the first 100 in the paged form that `full`
+  and `limit` already use, `{tasks,total,limit,offset}` (in text mode a `showing 100 of N` footer); read on with
+  `offset` / `--offset`. `offset` alone now pages too. A compact `since` poll is still capped only by an explicit `limit`.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

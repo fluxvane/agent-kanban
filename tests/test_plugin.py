@@ -81,6 +81,14 @@ class SessionStartHookTest(unittest.TestCase):
         self.assertIn("worker", r.stdout)
         self.assertIn("3 open tasks", r.stdout)
 
+    def test_open_count_of_a_capped_list_is_its_total(self):
+        # Above one page `list --json` answers {tasks,total,limit,offset}, not a bare list.
+        capped = '{"tasks":[{"id":1}],"total":769,"limit":100,"offset":0}'
+        self._stub(STUB_OK.replace('[{"id":1},{"id":2},{"id":3}]', capped))
+        r = self._run('{"cwd": "/tmp/proj"}')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("769 open tasks", r.stdout)
+
     def test_line_carries_cursor_and_polling_hint_in_under_300_bytes(self):
         self._stub(STUB_OK)
         r = self._run('{"cwd": "/tmp/proj"}')

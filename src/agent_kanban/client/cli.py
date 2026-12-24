@@ -102,7 +102,7 @@ def _parser():
         help="with --json, print the full task shape instead of a compact summary (paged at 100 by default; "
         "descriptions ship as previews unless --with-description)",
     )
-    x.add_argument("--limit", type=int, help="page size (with --offset); a --full list defaults to 100")
+    x.add_argument("--limit", type=int, help="page size (with --offset); default 100")
     x.add_argument("--offset", type=int, default=0, help="skip this many matching tasks")
     x.add_argument("--fields", help="comma-separated fields to keep per task (with --json)")
     x.add_argument("--with-description", action="store_true", help="with --full, ship full descriptions, not previews")
@@ -600,8 +600,10 @@ def main(argv=None):
                 rc = remote.from_config()  # same call surface as core: everything below is unchanged
                 k, boards = rc, rc.boards
         if a.cmd == "list":
-            paged = a.limit is not None or a.full
-            eff_limit = a.limit if a.limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
+            # Same rule as kanban_list: a compact list is capped at one page, and only says so (footer or
+            # envelope) when more tasks match; one row more than the page shows that.
+            paged = a.limit is not None or a.full or a.offset > 0
+            eff_limit = a.limit if a.limit is not None else k.LIST_PAGE_DEFAULT
             rows = k.list_tasks(
                 a.status,
                 a.lane,
@@ -610,9 +612,11 @@ def main(argv=None):
                 board=board_arg,
                 q=a.query or None,
                 blocker_kind=a.blocker_kind,
-                limit=eff_limit,
+                limit=eff_limit if paged else eff_limit + 1,
                 offset=a.offset,
             )
+            if not paged and len(rows) > eff_limit:
+                rows, paged = rows[:eff_limit], True
             total = (
                 k.count_tasks(
                     a.status, a.lane, a.assignee, a.all, board=board_arg, q=a.query or None, blocker_kind=a.blocker_kind

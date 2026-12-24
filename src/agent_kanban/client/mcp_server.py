@@ -176,10 +176,13 @@ def _list(a):
     full = _flag(a, "full")
     limit = _page_value(a.get("limit"), "limit")
     offset = _page_value(a.get("offset"), "offset") or 0
-    # A full list is paged by default (the bulk payload); an explicit limit always pages. Compact
-    # lists stay unbounded and bare, as before.
-    paged = limit is not None or full
-    eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
+    # A full list, an explicit limit or an offset pages: the envelope with a total. A compact list is
+    # capped at one page too, but stays the bare list it always was while everything fits; one row more
+    # than the page shows that it does not. A compact `since` poll is capped only by an explicit limit:
+    # it must deliver every change, and `total` does not count by `since`.
+    paged = limit is not None or full or (offset > 0 and since is None)
+    eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged or since is None else None)
+    fetch = eff_limit if paged or eff_limit is None else eff_limit + 1
     filters = {
         "status": a.get("status"),
         "lane": a.get("lane"),
@@ -189,7 +192,9 @@ def _list(a):
         "q": a.get("query") or None,
         "blocker_kind": a.get("blocker_kind") or None,
     }
-    tasks = k.list_tasks(**filters, since=since, limit=eff_limit, offset=offset)
+    tasks = k.list_tasks(**filters, since=since, limit=fetch, offset=offset)
+    if not paged and eff_limit is not None and len(tasks) > eff_limit:
+        tasks, paged = tasks[:eff_limit], True
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
     if full and not _flag(a, "with_description"):
         items = k.preview_descriptions(items)
@@ -257,9 +262,9 @@ TOOLS = {
     "kanban_list": (
         "List tasks (active unless include_closed; status=backlog: the backlog; board '*' = all). "
         "Compact; full=true for all fields. "
-        "query = text the title or description must contain. limit/offset page the result (a full list "
-        "pages at 100 by default and ships description_preview unless with_description); fields projects "
-        "each item to those keys. "
+        "query = text the title or description must contain. Pages at 100: {tasks,total,limit,offset} when "
+        "limit/offset or full is given or more match (page on with offset); else a bare list. A full list "
+        "ships description_preview unless with_description; fields projects each item to those keys. "
         "format=table: {columns,rows}. since=<event id>: {cursor,tasks} changed since.",
         S(
             lane=STR,
