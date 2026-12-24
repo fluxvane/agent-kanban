@@ -79,5 +79,16 @@ const tests = {
     assert.match(page.view.textContent, /Showing 500 of 700: search to find the others/);
     assert.equal(page.find(page.view, "Show more"), undefined);
   },
+  async onlyActiveDocsAndTheCurrentOneCanReplaceADoc() {
+    const page = await open({ status: "superseded", superseded_by: "archived-one" });
+    page.server.list = { docs: [doc(), doc({ slug: "new", title: "New" })], total: 2 };
+    await page.find(page.view, "Properties").click();
+    await page.settle();
+    assert.equal(page.calls.at(-1).path, "/api/docs?board=b&limit=500"); // the server leaves out what is not active
+    const modal = page.document.querySelector("#modal");
+    const by = modal.walk().filter((n) => n.tag === "select")[2];
+    assert.deepEqual(by.kids.map((o) => o.value), ["archived-one", "new"]);
+    assert.equal(by.value, "archived-one");
+  },
 };
 runTests(tests);

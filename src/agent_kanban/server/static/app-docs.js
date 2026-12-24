@@ -325,20 +325,28 @@ const kindSelect = (kind) => {
   return s;
 };
 const TASKS_HINT = "Link an epic once and agents see the doc on every task under it.";
+// What can replace `doc`: the active docs, and what replaces it now even when that is not active any more.
+function replacementDocs(doc, active) {
+  const others = active.filter((d) => d.slug !== doc.slug);
+  const current = doc.superseded_by;
+  return current && !others.some((d) => d.slug === current) ? [{ slug: current }, ...others] : others;
+}
 async function docPropsDialog(doc) {
   let others;
+  let capped;
   try {
-    others = (await apiTagged("/api/docs?" + new URLSearchParams({ board: doc.board, status: "all" }))).docs;
+    const got = await apiTagged("/api/docs?" + new URLSearchParams({ board: doc.board, limit: DOCS_MAX }));
+    others = replacementDocs(doc, got.docs);
+    capped = got.total > got.docs.length;
   } catch (e) {
     return fail(e);
   }
-  others = others.filter((d) => d.slug !== doc.slug && (d.status !== "superseded" || d.slug === doc.superseded_by));
   const kind = kindSelect(doc.kind);
   const status = el("select", { class: "input" }, Object.entries(DOC_STATUSES).map(([v, text]) => el("option", { value: v, text, disabled: v === "superseded" && !others.length })));
   status.value = doc.status;
-  const by = el("select", { class: "input" }, others.map((d) => el("option", { value: d.slug, text: `${d.title} (${d.slug})` })));
+  const by = el("select", { class: "input" }, others.map((d) => el("option", { value: d.slug, text: d.title ? `${d.title} (${d.slug})` : d.slug })));
   if (doc.superseded_by) by.value = doc.superseded_by;
-  const byRow = fld("Replaced by", by);
+  const byRow = fld("Replaced by", by, capped ? el("span", { class: "save-hint", text: `The ${DOCS_MAX} docs changed last` }) : null);
   const sync = () => (byRow.hidden = status.value !== "superseded");
   status.addEventListener("change", sync);
   sync();
