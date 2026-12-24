@@ -80,7 +80,7 @@ so the per-board ACL of `KANBAN_AUTH=required` applies unchanged).
 `agent-kanban mcp` in remote mode is a stdio proxy with the same tools and output. `agent-kanban hook ...`
 and the plugin's SessionStart script use one HTTP call each (hooks give up after `[hooks] timeout_secs`) and
 still always exit 0. Operator commands (`gc`, `migrate`, `doctor`, `service`, `serve`,
-`mr-sync`) work on the database directly and are refused in remote mode with a clear message.
+`mr-sync`, `repo`) work on the database directly and are refused in remote mode with a clear message.
 A `config.toml` holding a token that is readable by group/others is refused (`chmod 600`). Plain `http://`
 is accepted for loopback only; TLS certificates are verified.
 
@@ -99,7 +99,8 @@ with an API token instead; that token then lands in Claude Code's config file.
 ### Browser sign-in for MCP and the CLI (OAuth 2.1)
 
 With `KANBAN_AUTH=required` and an IdP configured, the server is also an OAuth 2.1 authorization server for MCP
-clients and `agent-kanban login`; user sign-in itself still goes through the IdP (`/auth/login`)..
+clients and `agent-kanban login`; user sign-in itself still goes through the IdP (`/auth/login`, configured in
+[Identity provider](#identity-provider-openid-connect)).
 
 | Path | Purpose |
 | --- | --- |
@@ -119,7 +120,7 @@ clients and `agent-kanban login`; user sign-in itself still goes through the IdP
 - The origin in the metadata is `KANBAN_PUBLIC_URL`. `scripts/smoke.py` checks the metadata and the 401 challenge.
 
 Token management is for signed-in users only (a token cannot mint, list or revoke tokens):
-`POST /api/tokens {name, role, expires_in_days}` (201, secret once), `GET /api/tokens`, `DELETE /api/tokens/<id>`.
+`POST /api/tokens {name, expires_in_days}` (201, secret once), `GET /api/tokens`, `DELETE /api/tokens/<id>`.
 Failed token lookups are counted per client IP (trusted proxies only for `X-Forwarded-For`): 20 failures
 within a minute answer 429 for 60 s, even for a valid token.
 
@@ -133,9 +134,11 @@ agent-kanban service uninstall [--dry-run]
 
 macOS installs `io.github.fluxvane.agent-kanban` (`~/Library/LaunchAgents/`, KeepAlive + RunAtLoad); Linux
 installs `agent-kanban.service` (`~/.config/systemd/user/`, `systemctl --user enable --now`,
-`Restart=on-failure`). Both log to `<KANBAN_HOME>/web.log`. `--dry-run` prints the unit/plist and
-commands without executing. `--host`/`--allow-host`
-are passed straight through to `serve` (see below) and baked into the generated unit/plist.
+`Restart=on-failure`). The macOS service logs to `<KANBAN_HOME>/web.log`, the Linux one to the journal
+(`journalctl --user -u agent-kanban`). Of your environment the unit keeps only `KANBAN_HOME`, `KANBAN_LEASE_SECS` and
+`KANBAN_DB_POOL_MAX`: put other settings in `config.toml`, or env-only ones in a systemd drop-in. `--dry-run`
+prints the unit/plist and commands without executing. `--host`/`--allow-host` are passed straight
+through to `serve` (see below) and baked into the generated unit/plist.
 
 ## Binding the web board to the LAN
 
@@ -214,7 +217,8 @@ same database.
 - **Logging.** One access line per request on stdout: method, path WITHOUT the query string, status,
   duration in ms, request id (a short `X-Request-Id` from the client is kept, else random; it is echoed back).
   `LOG_FORMAT=json` makes it one JSON object. Headers, cookies, bodies and queries are never logged.
-- **Body cap.** Any request announcing more than `max_body_bytes` (1 MiB) gets 413 before a byte is read;
+- **Body cap.** Any request announcing more than `max_body_bytes` (1 MiB; image uploads: `max_upload_bytes`) gets
+  413 before a byte is read;
   chunked request bodies are refused (411).
 
 ## Webhooks (GitHub / GitLab)
@@ -232,7 +236,8 @@ a bad signature. Point the provider at `https://<public host>/hooks/<provider>` 
   the URL (host lowercased; trailing slash, query, fragment and `/diffs|/commits|/pipelines|/files|/checks` ignored)
   AND whose status is in `close_from` go to `done` with `status:done` + `merged` events (agent SYSTEM), the
   same transaction the merge poller uses (the poller stays on as a fallback). Closed without merge only adds an
-  `mr_closed` note. GitLab `Pipeline Hook` refreshes `mr_state.pipeline_status`. Other events answer `200 ignored`.
+  `mr_closed` note. GitLab `Pipeline Hook` refreshes `mr_state.pipeline_status`. GitHub `workflow_run` and
+  `check_suite` set the CI status of linked repositories' pull requests (below). Other events answer `200 ignored`.
 - GitLab events refresh `mr_state` of closed tasks too: a task is often closed before its MR merges.
 - Responses are small summaries (`{"closed":[ids]}`); the payload is never echoed.
 
@@ -295,6 +300,32 @@ agent-kanban repo unlink acme/team/be-app --board acme
 Linking completes the refs that tasks of the board already have; new ones resolve when attached. A ref that fits
 two linked repositories is refused: use the full path or the URL. For linked GitLab repositories the webhook also
 remembers every MR's state for 90 days, so an MR attached after it merged shows its state at once.
+
+### Polling instead of webhooks (mr-sync, merge poller)
+
+- **mr-sync** reads merge request and pipeline states from the GitLab API and never writes there. It covers open tasks
+  and tasks closed in the last 30 days. Run it with `agent-kanban mr-sync`; the web server also runs it every 5 minutes
+  (`KANBAN_MR_SYNC_INTERVAL_SECS`) when it finds a token: `KANBAN_GITLAB_TOKEN`, else the login of the `glab` CLI on that
+  machine. Setting `KANBAN_GITLAB_TOKEN` to an empty value turns the `glab` fallback off. The token is sent only to
+  `KANBAN_GITLAB_HOST` (default `gitlab.com`). `doctor` D09 shows whether a token is found.
+- A task whose GitLab MR is open, or whose pipeline failed, refuses `done` unless `--force` is given with a note.
+- **Merge poller** (off by default; `KANBAN_MERGE_POLLER=1` or `[merge_poller] enabled = true`): every 5 minutes it closes
+  the `review` tasks whose first PR/MR link is merged. GitHub is asked through the `gh` CLI, which must be installed and
+  signed in on the server; GitLab states come from mr-sync or a webhook. "Close on merge" switched off for a repository
+  is respected.
+
+## Notifications (Slack, macOS)
+
+The web server can tell you about work that waits for a person: a new task in the `owner` lane, a blocked task, an
+expired lease, and a stale agent that still holds a task. It is off by default.
+
+- **Slack:** set `KANBAN_SLACK_WEBHOOK_URL` (or `[notify] slack_webhook_url`) to an incoming webhook. That alone turns
+  notifications on.
+- **macOS:** `KANBAN_NOTIFY=1` (or `[notify] enabled = true`) shows desktop notifications when the server runs on a Mac;
+  `[notify] macos = false` leaves only Slack.
+
+The server checks every 30 seconds and repeats the same kind of notice for a task at most once per 30 minutes. Delivery
+errors go to `<KANBAN_HOME>/web.log`.
 
 ## doctor
 
@@ -409,7 +440,10 @@ JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 no
 | `POST /api/boards/<name>/archive` `{archived}` | admin | Hidden from the default lists, new tasks refused; never `default` |
 | `DELETE /api/boards/<name>` | admin | Only when no row in `tasks`, `task_archive`, `presence` or any other table keyed by `board` remains (memberships are removed with it); never `default`. Archive instead of deleting |
 
-Schema v15 adds `boards.description` and `boards.archived_at`. There is no MCP tool or CLI command for these routes.
+Schema v19 adds `boards.description` and `boards.archived_at`. No MCP tool manages boards. The CLI does part of it:
+`agent-kanban board list | show <name> | rename <old> <new> | add-lane <name> <lane> | set-description <name> <text> |
+set-wip <name> <lane> <limit> | wip <name>` (`--clear` removes a description or a limit). Archiving, deleting and
+removing a lane are web only.
 
 ## Retention (gc)
 
@@ -465,20 +499,30 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `SENTRY_DSN`                | (none)                                        | hosted `serve` only: Sentry DSN; unset = no telemetry. Not a config.toml key |
 | `SENTRY_ENVIRONMENT`        | (none)                                        | Sentry environment tag (`dev`, `prod`) |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1`                                         | fraction of requests traced when `SENTRY_DSN` is set |
+| `SENTRY_LOGS_LEVEL`         | `info`                                        | lowest level of the server's log lines sent to Sentry; `debug` adds the access lines |
+| `SENTRY_RELEASE`            | `agent-kanban@<version>`                      | Sentry release tag |
 | `KANBAN_WEBHOOK_GITHUB_SECRET` | (none) (`[webhook] github_secret`)         | enables `POST /hooks/github`; empty = every request 401 |
 | `KANBAN_WEBHOOK_GITLAB_SECRET` | (none) (`[webhook] gitlab_secret`)         | enables `POST /hooks/gitlab`; empty = every request 401 |
 | `KANBAN_GITLAB_CLIENT_ID` / `KANBAN_GITLAB_CLIENT_SECRET` | (none) (`[gitlab] client_id`, `client_secret`) | GitLab OAuth application for "Add from GitLab" on the board page |
 | `KANBAN_GITHUB_APP_SLUG`, `KANBAN_GITHUB_CLIENT_ID`, `KANBAN_GITHUB_CLIENT_SECRET` | (none) (`[github] app_slug`, `client_id`, `client_secret`) | GitHub App for "Add from GitHub" on the board page; also needs `KANBAN_WEBHOOK_GITHUB_SECRET` |
+| `KANBAN_GITLAB_HOST`        | `gitlab.com`                                  | the GitLab instance for short MR refs, mr-sync and "Add from GitLab"; env only |
+| `KANBAN_GITLAB_TOKEN`       | the login of the `glab` CLI                   | token mr-sync reads MR states with; set but empty = no `glab` fallback; env only |
+| `KANBAN_MR_SYNC_INTERVAL_SECS` | `300` (`[server] mr_sync_interval_secs`)   | how often the web server runs mr-sync |
+| `KANBAN_MERGE_POLLER`       | off (`[merge_poller] enabled`)                | `1` = close `review` tasks whose PR/MR merged |
+| `KANBAN_NOTIFY`             | off (`[notify] enabled`)                      | `1` = notifications (see Notifications) |
+| `KANBAN_SLACK_WEBHOOK_URL`  | (none) (`[notify] slack_webhook_url`)         | Slack incoming webhook; setting it also turns notifications on |
 | `KANBAN_WEBHOOK_CLOSE_FROM` | `review,waiting_ci` (`[webhook] close_from`)  | statuses a merged event may close tasks from |
 | `KANBAN_REAP_INTERVAL_SECS` | `30`                                          | web reaper loop interval                     |
 | `KANBAN_LEASE_SECS`         | `1200`                                        | default claim lease                          |
+| `KANBAN_WAITING_LEASE_SECS` | `7200` (`[defaults] waiting_lease_secs`)      | lease of a task in `waiting_ci`              |
 | `KANBAN_STALE_SECS`         | `900`                                         | agent staleness threshold                    |
+| `KANBAN_IDLE_SECS`          | `86400` (`[defaults] idle_secs`)              | the agents list hides agents quiet this long that hold no open task |
 | `KANBAN_CLOSED_DAYS`        | `7`                                           | web board: show closed tasks from the last N days (0 = any age) |
 | `KANBAN_CLOSED_LIMIT`       | `200`                                         | web board: show at most N closed tasks       |
 | `KANBAN_AUTH`               | `off` (`[auth] mode`)                         | `required` = hosted: every web/MCP call needs a session or `akt_` token; anything but `off` fails closed |
 | `KANBAN_AUTH_OWNERS`        | (none) (`[auth] owners`)                      | emails that become `is_owner` at login, comma-separated |
-| `KANBAN_AUTH_BOARD_CREATORS`| (none) (`[auth] board_creators`)              | emails (besides owners) that may create boards |
 | `KANBAN_AUTH_BOOTSTRAP_ADMINS` | (none) (`[auth] bootstrap_admins`)         | emails that are admin of every board, existing and future |
+| `KANBAN_OAUTH_<NAME>_<KEY>` | (none) (`[auth.providers.<name>] <key>`)      | identity provider settings, e.g. `KANBAN_OAUTH_ACME_CLIENT_SECRET` (see Identity provider) |
 
 ### `~/.agent-kanban/config.toml`
 
@@ -492,6 +536,7 @@ pool_min = 2
 port = 8765
 host = "127.0.0.1"        # or "0.0.0.0"; pair with --allow-host / KANBAN_ALLOW_HOSTS for LAN access
 reap_interval_secs = 30
+mr_sync_interval_secs = 300
 closed_days = 7           # web board "Show closed": only tasks closed in the last N days (0 = no window)
 closed_limit = 200        # ... and at most this many, newest first (the rest is in History)
 
@@ -501,7 +546,9 @@ token = "akt_..."
 
 [defaults]
 lease_secs = 1200
+waiting_lease_secs = 7200 # lease of a task in waiting_ci
 stale_secs = 900
+idle_secs = 86400         # `agents` hides agents quiet this long that hold no open task
 
 [roles]
 orchestrator = ["MAIN"]   # a configured list REPLACES the default entirely
@@ -516,14 +563,25 @@ auto = true               # daily gc from the web service
 closed_days = 14          # archive done/cancelled tasks untouched this long
 heartbeat_days = 3        # keep only the newest older heartbeat per (task, agent)
 agent_days = 7            # forget agents idle this long that hold no open task
+
+[merge_poller]
+enabled = false           # close `review` tasks whose PR/MR merged
+interval_secs = 300
+
+[notify]
+enabled = false           # a slack_webhook_url turns notifications on by itself
+slack_webhook_url = ""
+macos = true              # desktop notifications when the server runs on a Mac
+interval_secs = 30
 ```
 
 Priority: env var > config.toml > default. Role lists are matched case-insensitively.
 
 ### Authorization (`KANBAN_AUTH=required`)
 
-Signing in is the gate. A signed-in user and an API token of that user can read and change every board,
-including creating boards, reassigning, moving lanes and acting on the owner lane. There is no viewer /
+Signing in is the gate. A signed-in user and an API token of that user can read and change every board they are a
+member of (an `is_owner` user: every board), reassign, move lanes and act on the owner lane. Every signed-in user may
+create boards; the former `board_creators` setting has no effect. There is no viewer /
 editor / admin split and no worker / orchestrator token split. A token still cannot create or revoke
 tokens (that stays in the web UI). A disabled user cannot sign in. The agent-name rules (`MAIN` / `OWNER`
 vs a worker) decide the *lease*: a worker-named agent's claim expires and can be stolen, the
@@ -533,7 +591,6 @@ orchestrator's does not - with the auth on and with the auth off.
 [auth]
 mode = "required"
 owners = ["owner@example.com"]            # is_owner at login (granted, never revoked by config: UPDATE users to demote)
-board_creators = ["lead@example.com"]     # may create boards (owners always may); the creator becomes admin
 bootstrap_admins = ["ops@example.com"]    # admin of every board that exists at login or is created later
 ```
 
@@ -545,11 +602,35 @@ need a principal per call/request. REST: `GET /api/me`, `GET /api/boards/<board>
 (`{"email": "..."}`). Membership is flat: every member administers the board, there is no role to pick,
 and the last member of a board cannot be removed.
 
+### Identity provider (OpenID Connect)
+
+Sign-in needs `KANBAN_PUBLIC_URL` and at least one provider. Register a confidential client at the IdP with the
+redirect URI `https://<public host>/auth/callback`, then:
+
+```toml
+[auth.providers.acme]
+label = "Acme SSO"                        # button text
+issuer = "https://iam.example.com"
+authorize_url = "https://iam.example.com/connect/authorize"
+token_url = "https://iam.example.com/connect/token"
+userinfo_url = "https://iam.example.com/connect/userinfo"
+logout_url = "https://iam.example.com/connect/logout"   # optional
+client_id = "agent-kanban"
+client_secret = "..."                     # better: KANBAN_OAUTH_ACME_CLIENT_SECRET
+claim_email_verified = true               # trust the IdP's `email_verified` claim (or name another claim)
+```
+
+- Every key can come from the environment as `KANBAN_OAUTH_<NAME>_<KEY>` (`-` in the name becomes `_`). Optional keys:
+  `scopes` (default `openid profile email`), `claim_email`, `claim_name`, `trust_email`.
+- A provider with a missing key, or an `http` URL outside loopback, is not offered on the sign-in screen.
+- Without `claim_email_verified`, or `trust_email = true` for an IdP whose emails are always verified, the email is not
+  used: `owners`, `bootstrap_admins` and invitations then never match.
+
 ### Per-user data scope
 
-A signed-in user sees only the rows they are responsible for: the tasks they created, the tasks one of
-their agents holds (`tasks.assignee_user_id` - the *user*, not the agent name: two users may run agents
-with the same name on one board) and the rows an owner created. Rows without a stamp (imported, system)
+A signed-in user (other than an `is_owner` user) sees only the rows they are responsible for: the tasks they
+created, the tasks one of their agents holds (`tasks.assignee_user_id` - the *user*, not the agent name: two users
+may run agents with the same name on one board) and the rows an owner created. Rows without a stamp (imported, system)
 stay shared. Another user's row answers exactly like a missing one.
 
 ### `.agent-kanban.toml` (per directory)
@@ -572,7 +653,7 @@ Screenshots live in a private MinIO/S3 bucket. The server signs a 5-minute SigV4
 and streams the object (`GET /api/s3/<key>`), so notes can hold a plain key and old 7-day presigned
 links keep working after they expire. Any of these forms in a note/description/report is rewritten
 to the proxy: `https://<endpoint>/<bucket>/<key>?<expired signature>`, `s3://<bucket>/<key>`,
-`shine/<bucket>/<key>`, `<bucket>/<key>`, a bare `<card-id>/<file>.png`, or `![alt](<any of those>)`.
+`<bucket>/<key>`, a bare `<card-id>/<file>.png`, or `![alt](<any of those>)`.
 The drawer also shows a thumbnail gallery of every image under `<card-id>/` (`GET
 /api/s3-list?card=<id>`), with a lightbox (arrow keys, Esc).
 
@@ -583,7 +664,8 @@ task's board needed); the server checks the bytes are really an image, stores th
 `<card-id>/<UTC time>-<random>.<ext>` with a presigned PUT, and the page inserts `![image](<key>)` where the
 cursor was. Images above `KANBAN_MAX_UPLOAD_BYTES` (2 MiB, the ingress body limit) are scaled down and
 re-encoded as JPEG in the browser first. **The S3 key needs `s3:PutObject` on the bucket** (reading alone was
-enough before). The New task dialog cannot attach images yet: create the task, then paste in its drawer.
+enough before). The New task dialog takes images too and uploads them once the task is created. Agents use
+`kanban_attach`.
 
 | Env var | Default | |
 | --- | --- | --- |
@@ -593,20 +675,22 @@ enough before). The New task dialog cannot attach images yet: create the task, t
 | `KANBAN_S3_ACCESS_KEY` / `KANBAN_S3_SECRET_KEY` | unset | env only; unset (or no endpoint) disables the proxy (503), the gallery and image uploads |
 | `KANBAN_MAX_UPLOAD_BYTES` | `2097152` | also `[server] max_upload_bytes`; image upload cap (keep at or below the ingress body limit) |
 
-Credentials belong to a dedicated read-only MinIO user, kept in a 0600 env file loaded by the unit:
+Credentials belong to a dedicated MinIO user that can only read, list and put in this bucket, kept in a 0600 env file
+loaded by the unit (`myminio` is your `mc` alias):
 
 ```bash
-mc admin policy create shine agent-kanban-read policy.json   # s3:ListBucket on arn:aws:s3:::agent-kanban,
-                                                              # s3:GetObject on arn:aws:s3:::agent-kanban/*
-mc admin user add shine agent-kanban-ro '<secret>'
-mc admin policy attach shine agent-kanban-read --user agent-kanban-ro
+mc admin policy create myminio agent-kanban-rw policy.json   # s3:ListBucket on arn:aws:s3:::agent-kanban,
+                                                              # s3:GetObject, s3:PutObject on arn:aws:s3:::agent-kanban/*
+mc admin user add myminio agent-kanban '<secret>'
+mc admin policy attach myminio agent-kanban-rw --user agent-kanban
 install -m 600 /dev/null ~/.config/agent-kanban/s3.env        # KANBAN_S3_ACCESS_KEY=... / KANBAN_S3_SECRET_KEY=...
 # ~/.config/systemd/user/agent-kanban.service, [Service]:
 #   EnvironmentFile=-%h/.config/agent-kanban/s3.env
 systemctl --user daemon-reload && systemctl --user restart agent-kanban
 ```
 
-Workers upload with their own credentials (`mc cp shot.png shine/agent-kanban/<card>/after-x.png`)
+Workers with bucket credentials of their own can also upload directly
+(`mc cp shot.png myminio/agent-kanban/<card>/after-x.png`)
 and reference the key; no presigned links needed.
 
 ## Troubleshooting

@@ -5,7 +5,7 @@ Packages the [agent-kanban](https://github.com/fluxvane/agent-kanban) board for 
 | Component | What it provides |
 | --- | --- |
 | `.mcp.json` | MCP server `kanban` running `agent-kanban mcp` (stdio) — the `kanban_*` tools appear without `claude mcp add` |
-| `skills/agent-kanban/` | The `agent-kanban` skill: `SKILL.md` (≈3.6 KB: claim protocol, statuses, monitoring, common errors) + `reference.md` (loaded on demand). A byte-identical copy of the repo's `skills/agent-kanban/`, enforced by `tests/test_skill_files.py` |
+| `skills/agent-kanban/` | The `agent-kanban` skill: `SKILL.md` (under 4 KB: claim protocol, statuses, monitoring, common errors) + `reference.md` (loaded on demand). A byte-identical copy of the repo's `skills/agent-kanban/`, enforced by `tests/test_skill_files.py` |
 | `hooks/hooks.json` + `scripts/session_start.py` | A `SessionStart` hook that injects the resolved board, its lanes, the open-task count and the board's event cursor (with a one-line polling hint) into session context |
 
 ## Prerequisite
@@ -13,7 +13,7 @@ Packages the [agent-kanban](https://github.com/fluxvane/agent-kanban) board for 
 `agent-kanban` must be on `PATH`, and logged in to a hosted server (or pointed at a database):
 
 ```bash
-uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban@v0.3.0"
+uv tool install agent-kanban                   # from PyPI
 agent-kanban login --url https://<server>      # browser sign-in; renews itself
 ```
 
