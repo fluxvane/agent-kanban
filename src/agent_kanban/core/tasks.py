@@ -450,10 +450,24 @@ def read_task(task_id, events_limit=30):
     return t
 
 
+# How much of the newest event's message a compact summary carries: it rides along in every claim/update reply.
+COMPACT_NOTE_CHARS = 500
+
+
+def _compact_event(event, task_id):
+    """`event` with a long message cut (a copy: the caller's task stays complete)."""
+    text = event.get("message") or ""
+    cut = (
+        f"{text[:COMPACT_NOTE_CHARS]}… [cut, {len(text)} characters; all of it: kanban_get id={task_id} "
+        f"or `agent-kanban show {task_id} --full`]"
+    )
+    return {**event, "message": cut} if len(cut) < len(text) else event
+
+
 def compact(task):
     """Narrow view for CLI/MCP callers that don't need full event history:
     id/status/lane/title/stale plus assignee/mrs (when set) and the single most recent
-    event. An archived task keeps its `archived` mark.
+    event, its message cut to COMPACT_NOTE_CHARS. An archived task keeps its `archived` mark.
     `task` is the dict shape returned by get_task/add_task/claim/update (with an
     `events` list ordered newest-first); None passes through unchanged.
 
@@ -482,7 +496,7 @@ def compact(task):
     if task.get("lease_expires_at") is not None:
         out["lease_expires_at"] = task["lease_expires_at"]
     if last:
-        out["last_event"] = last
+        out["last_event"] = _compact_event(last, task["id"])
     if task.get("overlap_warning"):
         out["overlap_warning"] = task["overlap_warning"]
     return out
