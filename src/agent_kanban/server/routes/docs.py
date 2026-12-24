@@ -1,6 +1,6 @@
 """The web UI's docs API (the Docs tab); the rules live in core/docs.py.
 
-GET  /api/docs?board=&kind=&status=&q=        the docs of a board, without their text
+GET  /api/docs?board=&kind=&status=&q=&limit= the docs of a board, without their text; `total` counts all that match
 GET  /api/docs/<slug>?board=&rev=             one doc with its full text
 GET  /api/docs/<slug>/revisions?board=        its history, newest first
 POST /api/docs/<slug>  {board, ...}           create or change it (as OWNER, like every write of the page)
@@ -14,6 +14,8 @@ from agent_kanban import core as k
 from agent_kanban.core import docs
 
 PATH = "/api/docs"
+PAGE = 50  # docs in one list answer without `limit`
+PAGE_MAX = 500
 _ROUTE = re.compile(r"^/api/docs/([a-z0-9-]{1,80})(/revisions)?$")
 _FIELDS = ("title", "kind", "body", "base_rev", "summary", "status", "superseded_by", "tasks", "remove_tasks")
 
@@ -26,7 +28,8 @@ def handle_get(h, path, q):
 
     m = _ROUTE.match(path)
     if path == PATH:
-        out = docs.list_docs(board=arg("board"), kind=arg("kind"), status=arg("status"), q=arg("q"))
+        limit = min(int(arg("limit") or PAGE), PAGE_MAX)
+        out = docs.list_docs(board=arg("board"), kind=arg("kind"), status=arg("status"), q=arg("q"), limit=limit)
     elif m and m.group(2):
         out = docs.list_revisions(m.group(1), board=arg("board"))
     elif m:

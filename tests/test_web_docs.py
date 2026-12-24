@@ -1,11 +1,15 @@
-"""The Docs tab: conditional answers of its API, and source-level pins."""
+"""The Docs tab: conditional answers and page size of its API, its behaviour under node, and source-level pins."""
 
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agent_kanban import core as k
 from agent_kanban.auth import authz
+from agent_kanban.server.routes import docs as doc_routes
 from tests.authz_helpers import AuthzCase
 from tests.helpers import TempDBTestCase, WebServer
 
@@ -70,6 +74,30 @@ class TestConditionalGet(TempDBTestCase):
             c.execute("DELETE FROM docs")
         self.assertEqual(self.get(self.DOC, tag)[0], 400)
 
+    def test_the_list_is_one_page(self):
+        for i in range(3):
+            self.clock.advance(1)
+            k.write_doc(f"n{i}", "A", body="text")
+        out = self.get(self.LIST + "&limit=2")[2]
+        self.assertEqual(([d["slug"] for d in out["docs"]], out["total"]), (["n2", "n1"], 4))
+        out = self.get(self.LIST + "&limit=2&q=TEXT")[2]
+        self.assertEqual(([d["slug"] for d in out["docs"]], out["total"]), (["n2", "n1"], 4))
+        self.assertEqual(out["docs"][0]["matches"], [{"line": 1, "text": "text"}])
+        for bad in ("-1", "x"):
+            self.assertEqual(self.get(self.LIST + "&limit=" + bad)[0], 400)
+
+    def test_the_page_size_has_a_default_and_a_ceiling(self):
+        asked = []
+
+        def list_docs(**kw):
+            asked.append(kw["limit"])
+            return {"docs": [], "total": 0}
+
+        with mock.patch.object(doc_routes.docs, "list_docs", list_docs):
+            for extra in ("", "&limit=7", "&limit=99999999"):
+                self.get(self.LIST + extra)
+        self.assertEqual(asked, [doc_routes.PAGE, 7, doc_routes.PAGE_MAX])
+
 
 class TestTagsAreForOneReader(AuthzCase):
     PATH = "/api/docs/plan?board=alpha"
@@ -106,10 +134,22 @@ class TestPage(unittest.TestCase):
     def read(self, name):
         return (STATIC / name).read_text(encoding="utf-8")
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_docs_js(self):
+        r = subprocess.run(
+            ["node", str(ROOT / "tests/js/docs_test.js")], capture_output=True, text=True, timeout=60, encoding="utf-8"
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_every_read_can_be_answered_with_304(self):
         src = self.read("app-docs.js")
         self.assertGreater(src.count("apiTagged("), 4)
         self.assertNotRegex(src, r"\bapi\(")
+
+    def test_page_sizes_match_the_server(self):
+        src = self.read("app-docs.js")
+        self.assertIn(f"const DOCS_PAGE = {doc_routes.PAGE};", src)
+        self.assertIn(f"const DOCS_MAX = {doc_routes.PAGE_MAX};", src)
 
     def test_unsaved_text_warns_before_the_page_closes(self):
         self.assertIn("if (docsUI.draft && docsUI.draft.dirty()) e.preventDefault();", self.read("app-docs.js"))

@@ -1,0 +1,83 @@
+// The Docs tab (static/app-docs.js) under a DOM stub: above all, that text being written survives whatever happens to
+// the doc meanwhile. Run by tests/test_web_docs.py.
+"use strict";
+const assert = require("assert").strict;
+const { loadPage, runTests } = require("./ui_stub.js");
+
+const FILES = ["auth.js", "app-base.js", "mdfield.js", "app-boards.js", "app-docs.js"];
+const doc = (over = {}) => ({ board: "b", slug: "plan", kind: "decision", title: "Plan", body: "one\n", status: "active", superseded_by: null, rev: 1, created_at: 100, updated_at: 100, updated_by: "W1", tasks: [], my_role: "admin", ...over });
+const missing = { status: 400, error: "doc 'plan' not found on board 'b'" };
+
+// A page on ?tab=docs&board=b&doc=plan. `server.doc` is what the server holds (null: no such doc).
+async function open(over = {}, globals = {}) {
+  const server = { doc: doc(over), list: { docs: [], total: 0 }, refuse: null, hold: null };
+  const api = async (method, path, body) => {
+    if (path.startsWith("/auth/site")) return {};
+    if (path.startsWith("/api/docs?")) return server.list;
+    if (method === "GET") {
+      if (!server.doc) throw missing;
+      return server.doc;
+    }
+    if (server.hold) await server.hold;
+    if (server.refuse) throw server.refuse;
+    if (method === "DELETE") {
+      server.doc = null;
+      return { ok: true };
+    }
+    if (server.doc && body.base_rev !== server.doc.rev) throw { status: 400, error: "doc 'plan' changed" };
+    if (!server.doc && body.base_rev) throw missing;
+    server.doc = doc({ ...server.doc, title: body.title, body: body.body + "\n", rev: server.doc ? server.doc.rev + 1 : 1 });
+    return { rev: server.doc.rev };
+  };
+  const page = loadPage(FILES, api, {
+    state: { tab: "docs", board: "b", doc: "plan" },
+    store: null,
+    writeURL() {},
+    visibleBoards: () => [],
+    selectBoard() {},
+    ...globals,
+  });
+  page.server = server;
+  page.ui = page.run("docsUI");
+  page.view = page.document.querySelector("#view-docs");
+  page.load = page.run("loadDocs");
+  await page.load();
+  return page;
+}
+async function edit(page) {
+  await page.find(page.view, "Edit").click();
+  const { root } = page.ui.draft;
+  page.title = page.find(root, "Title");
+  page.text = page.find(root, "Text");
+  page.save = root.walk().filter((n) => n.tag === "button").pop();
+  page.box = root.walk().find((n) => n.className === "doc-newer");
+  assert.equal(page.view.firstChild, root);
+  return page;
+}
+const saves = (page) => page.calls.filter((c) => c.method === "POST").map((c) => c.body);
+const gets = (page) => page.calls.filter((c) => c.method === "GET").length;
+
+const tests = {
+  async theListSaysWhenMoreMatchAndShowsThem() {
+    const page = await open();
+    const rows = (n) => Array.from({ length: n }, (_, i) => doc({ slug: "d" + i }));
+    page.server.list = { docs: rows(50), total: 120 };
+    page.run("showDocsList()");
+    await page.settle();
+    assert.match(page.view.textContent, /Showing 50 of 120/);
+    page.server.list = { docs: rows(100), total: 120 };
+    await page.find(page.view, "Show more").click();
+    await page.settle();
+    assert.match(page.calls.at(-1).path, /limit=100\b/);
+    assert.match(page.view.textContent, /Showing 100 of 120/);
+    page.server.list = { docs: rows(120), total: 120 };
+    await page.find(page.view, "Show more").click();
+    await page.settle();
+    assert.doesNotMatch(page.view.textContent, /Showing/);
+    page.server.list = { docs: rows(500), total: 700 };
+    await page.load();
+    assert.match(page.view.textContent, /Showing 500 of 700: search to find the others/);
+    assert.equal(page.find(page.view, "Show more"), undefined);
+  },
+};
+runTests(tests);

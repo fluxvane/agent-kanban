@@ -7,6 +7,8 @@
 
 const DOC_KINDS = { plan: "Plan", decision: "Decision", note: "Note" };
 const DOC_STATUSES = { active: "Active", superseded: "Superseded", archived: "Archived" };
+const DOCS_PAGE = 50; // rows the list shows at first, and adds with "Show more"
+const DOCS_MAX = 500; // the most one answer holds (PAGE_MAX in routes/docs.py)
 
 const docsUI = {
   list: null, // {docs, total} of the last list load
@@ -14,6 +16,7 @@ const docsUI = {
   old: null, // an older revision being read
   revs: null, // the history, while it is open
   error: "", // why the first load of this page failed
+  limit: DOCS_PAGE,
   filters: { q: "", kind: "", status: "active" },
   draft: null, // see newDraft()
   editing: false, // the draft is on screen (it survives leaving the page)
@@ -45,7 +48,7 @@ async function loadDocs() {
       if (seq !== docsUI.seq) return;
       docsUI.doc = got;
     } else {
-      const params = { board };
+      const params = { board, limit: docsUI.limit };
       for (const [key, v] of Object.entries(docsUI.filters)) if (v) params[key] = v;
       const got = await apiTagged("/api/docs?" + new URLSearchParams(params));
       if (seq !== docsUI.seq) return;
@@ -64,7 +67,7 @@ async function loadRevisions(slug) {
 
 // ---------------------------------------------------------------- navigation
 function leaveDoc() {
-  Object.assign(docsUI, { list: null, doc: null, old: null, revs: null, error: "", editing: false });
+  Object.assign(docsUI, { list: null, doc: null, old: null, revs: null, error: "", limit: DOCS_PAGE, editing: false });
   state.doc = null;
 }
 function goDocs(slug) {
@@ -122,6 +125,7 @@ const docsList = (() => {
   const { filters } = docsUI;
   const reload = () => {
     docsUI.list = null;
+    docsUI.limit = DOCS_PAGE;
     renderDocs();
     loadDocs();
   };
@@ -140,6 +144,7 @@ const docsList = (() => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       filters.q = q.value.trim();
+      docsUI.limit = DOCS_PAGE;
       loadDocs(); // the old rows stay until the new ones are here
     }, 250);
   });
@@ -155,6 +160,14 @@ const docsList = (() => {
     bar,
     rows
   );
+  const more = (shown, total) => {
+    const full = shown >= DOCS_MAX;
+    const next = () => {
+      docsUI.limit = Math.min(docsUI.limit + DOCS_PAGE, DOCS_MAX);
+      loadDocs();
+    };
+    return el("div", { class: "doc-more" }, el("span", { class: "muted", role: "status", text: `Showing ${shown} of ${total}${full ? ": search to find the others" : ""}` }), full ? null : fk("more", docBtn("", "Show more", next)));
+  };
   const paint = () => {
     const all = state.board === "*";
     bar.hidden = add.hidden = all;
@@ -181,7 +194,7 @@ const docsList = (() => {
     keepFocus(rows, () => {
       if (error) rows.replaceChildren(docsEmpty("Couldn't load the docs", error));
       else if (!list) rows.replaceChildren(...Array.from({ length: 4 }, (_, i) => skEl("div", "row sk-row", [1.2, 1 - (i % 3) * 0.2])));
-      else if (list.docs.length) rows.replaceChildren(...list.docs.map(docRow));
+      else if (list.docs.length) rows.replaceChildren(...list.docs.map(docRow), ...(list.total > list.docs.length ? [more(list.docs.length, list.total)] : []));
       else if (filtered) rows.replaceChildren(docsEmpty("No docs match", "Try other words or filters."));
       else rows.replaceChildren(docsEmpty("No docs yet", "Write a plan here and link it to an epic: every agent that claims a task of that epic sees it."));
     });
