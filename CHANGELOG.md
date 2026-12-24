@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v31.
 - **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
 - `agent-kanban doc push --remove-task ID` unlinks a task.
+- **Agents can read archived tasks.** `kanban_get` and `agent-kanban show` answered `null` for a task that `gc` had moved
+  to the archive, as if it never existed. They now return it, marked `archived: true`.
 
 ### Changed
 - **A compact task list stops at 100 tasks.** `kanban_list` and `agent-kanban list` without `full` or a limit
@@ -21,6 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A long section of a doc is cut like a long doc.** Over 20,000 characters, `section` answers with the start of the
   section and the outline of its subsections; `full=true` / `--full` gives all of it. Asking for the title section used to
   return the whole doc, up to 256 KiB.
+- **A new task starts in `todo` or `backlog`.** `kanban_add` refuses any other status, and `agent-kanban add --status` also
+  takes `claimed` and `in_progress` together with `--assignee`. A task could be created `blocked` without a reason, or
+  `done`; move it there with an update instead.
+- **A very long note is cut in the short answers** of claim, update and `show`, after 500 characters. `kanban_get` and
+  `show --full` return all of it.
 - **The Docs list shows 50 docs at a time**, says how many match, and loads more on request. A search used to load the
   full text of every match on the board.
 
@@ -31,6 +38,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A stale `base_rev` is refused when only the title changed**, so two people renaming a doc no longer overwrite each other.
 - `doc push` says which task links it changed instead of `unchanged`, and `doc export` onto an existing file is an error
   instead of a traceback.
+- **Secrets are removed from board descriptions** before storing, as in tasks and docs. Text stored earlier is not
+  changed: save such a description again. The `kind` of an event must be a short name.
+- `format=table` together with `fields` crashed when `fields` left out a standard column. The columns are now the fields
+  asked for.
+- `total` counts only the changed tasks when a `since` poll is paged.
+- `agent-kanban ... | head` ends quietly instead of printing `Broken pipe`.
 - **An open Docs page no longer downloads the whole doc on every board event.** The docs API answers 304 when nothing
   the reader sees has changed.
 - **A doc editor you have not typed in follows the newest revision** instead of reporting a conflict, and "Replaced by"
