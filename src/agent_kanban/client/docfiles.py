@@ -91,9 +91,10 @@ def _read(path):
         raise ValueError(e.strerror or str(e)) from None
 
 
-def _changes(head):
-    """The header's kind, status, superseded_by, tasks and remove_tasks that a push sends: what differs from `base`."""
-    base, tasks = head.get("base"), head.get("tasks")
+def _changes(head, replaces):
+    """The header's kind, status, superseded_by, tasks and remove_tasks that a push sends: what differs from `base`,
+    or all of them when the push creates the doc."""
+    base, tasks = head.get("base") if replaces else None, head.get("tasks")
     out = {key: head.get(key) for key in ("kind", "status", "superseded_by")}
     if base is None:
         return {**out, "tasks": tasks or [], "remove_tasks": []}
@@ -115,7 +116,9 @@ def push(k, path, agent, board=None, kind=None, base_rev=None, summary="", tasks
     slug = head.get("slug") or slug_of(path)
     if not slug:
         raise ValueError("no slug can be made from this file name: rename it")
-    send = _changes(head)
+    if base_rev is None:
+        base_rev = head.get("rev")
+    send = _changes(head, bool(base_rev))
     out = k.write_doc(
         slug,
         agent,
@@ -123,7 +126,7 @@ def push(k, path, agent, board=None, kind=None, base_rev=None, summary="", tasks
         title=head.get("title"),
         kind=kind or send["kind"],
         body=body,
-        base_rev=base_rev if base_rev is not None else head.get("rev"),
+        base_rev=base_rev,
         summary=summary or "",
         status=send["status"],
         superseded_by=send["superseded_by"],

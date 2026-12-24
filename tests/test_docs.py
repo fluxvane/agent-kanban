@@ -646,6 +646,21 @@ class TestSurfaces(TempDBTestCase):
         self.assertEqual(docfiles.export(k, str(f.parent))[2], [], "only the base is missing: it is added")
         self.assertEqual(f.read_text(encoding="utf-8"), raw)
 
+    def test_a_file_that_creates_a_doc_sends_its_whole_header(self):
+        """An exported file used on another board, or to bring a deleted doc back."""
+        tid = k.add_task("t")["id"]
+        f = self.exported("d", kind="plan", tasks=[tid])
+        raw = f.read_text(encoding="utf-8")
+        k.delete_doc("d")
+        with self.assertRaisesRegex(ValueError, "not found"):
+            docfiles.push(k, str(f), "A")
+        docfiles.push(k, str(f), "A", base_rev=0)
+        self.assertEqual((k.get_doc("d")["kind"], k.get_doc("d")["tasks"]), ("plan", [tid]))
+        k.delete_doc("d")
+        f.write_text(raw.replace("rev: 1\n", "", 1), encoding="utf-8")
+        docfiles.push(k, str(f), "A")
+        self.assertEqual((k.get_doc("d")["kind"], k.get_doc("d")["tasks"]), ("plan", [tid]))
+
     def test_bad_header_values_are_errors(self):
         for line in ("tasks: 5", 'tasks: ["a"]', "base: 5", "base: {"):
             with self.subTest(line=line), self.assertRaisesRegex(ValueError, "bad header"):
