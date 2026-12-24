@@ -362,6 +362,66 @@ class TestAccess(AuthzCase):
         with authz.use(self.principals["viewer"]):
             self.assertEqual([t["id"] for t in k.get_doc("plan", board="alpha")["work"]], [epic])
 
+    def test_the_history_names_the_person_and_stays_on_the_board(self):
+        with authz.use(self.principals["editor"]):
+            k.write_doc("plan", "OWNER", board="alpha", body="x", summary="first")
+            r = core_docs.list_revisions("plan", board="alpha")["revisions"][0]
+        with self.as_system(), k._session(write=False) as c:
+            u = c.execute("SELECT name, email FROM users WHERE id=%s", (self.principals["editor"].user_id,)).fetchone()
+        self.assertEqual((r["rev"], r["agent"], r["summary"]), (1, "OWNER", "first"))
+        self.assertEqual(r["user"], u["name"] or u["email"])
+        with authz.use(self.principals["outsider"]), self.assertRaises(authz.PermissionDenied):
+            core_docs.list_revisions("plan", board="alpha")
+
+
+class TestWeb(TempDBTestCase):
+    def test_write_read_list_and_history(self):
+        k.add_task("t", board="proj")
+        with WebServer() as web:
+
+            def post(slug, **body):
+                return web.request("POST", f"/api/docs/{slug}", {"board": "proj", **body})
+
+            status, _, out = post("plan", body="# Plan\none", kind="plan", tasks=[1], agent="W9")
+            self.assertEqual((status, out["rev"]), (200, 1))
+            self.assertEqual(post("plan", body="two", base_rev=1, summary="s")[2]["rev"], 2)
+            status, _, out = post("plan", body="three", base_rev=1)
+            self.assertEqual(status, 400)
+            self.assertIn("rev 2, not 1", out["error"])
+
+            def get(path):
+                return web.request("GET", path)
+
+            doc = get("/api/docs/plan?board=proj")[2]
+            self.assertEqual((doc["body"], doc["updated_by"], doc["progress"]["total"]), ("two\n", "OWNER", 1))
+            self.assertEqual(get("/api/docs/plan?board=proj&rev=1")[2]["body"], "# Plan\none\n")
+            revs = get("/api/docs/plan/revisions?board=proj")[2]["revisions"]
+            self.assertEqual([(r["rev"], r["summary"]) for r in revs], [(2, "s"), (1, "")])
+            self.assertEqual(get("/api/docs?board=proj&kind=plan&q=two")[2]["total"], 1)
+            self.assertEqual(get("/api/docs?board=proj&kind=note")[2]["total"], 0)
+            self.assertEqual(get("/api/docs/nope?board=proj")[0], 400)
+            self.assertEqual(get("/api/docs/nope/revisions?board=proj")[0], 400)
+
+    def test_a_long_doc_is_sent_whole(self):
+        body = "# A\n" + "x" * (core_docs.OUTLINE_OVER_CHARS + 1) + "\n"
+        k.write_doc("long", "A", body=body)
+        with WebServer() as web:
+            self.assertEqual(web.request("GET", "/api/docs/long?board=default")[2]["body"], body)
+
+    def test_open_pages_hear_about_a_changed_doc(self):
+        import psycopg
+
+        tid = k.add_task("t")["id"]
+        k.write_doc("d", "A", body="x")
+        c = psycopg.connect(self.dbpath, autocommit=True)
+        self.addCleanup(c.close)
+        c.execute("LISTEN kanban_events")
+        for change in ({"append": "y"}, {"tasks": [tid]}, {"remove_tasks": [tid]}):
+            with self.subTest(change=change):
+                k.write_doc("d", "A", **change)
+                got = [json.loads(n.payload) for n in c.notifies(timeout=HANG_GUARD_SECS, stop_after=1)]
+                self.assertEqual([(n["board"], n["kind"]) for n in got], [("default", "doc")])
+
 
 class TestSurfaces(TempDBTestCase):
     def cli(self, *args, code=0):

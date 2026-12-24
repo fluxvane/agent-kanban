@@ -45,6 +45,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
     require_ipv4_host,
 )
 from agent_kanban.server.routes import auth as auth_routes
+from agent_kanban.server.routes import docs as doc_routes
 from agent_kanban.server.routes import oauth as oauth_routes
 from agent_kanban.server.routes import repos as repo_routes
 from agent_kanban.server.routes import tokens as token_routes
@@ -85,6 +86,8 @@ ROUTE_AUTH = {
     ("GET", "/api/board"): "read",
     ("GET", "/api/needs-me"): "read",
     ("GET", "/api/metrics"): "read",
+    ("GET", "/api/docs"): "read",
+    ("GET", "/api/docs/*"): "read",
     ("GET", "/api/history"): "read",
     ("GET", "/api/agent-log"): "read",
     ("GET", "/api/task/*"): "read",
@@ -102,6 +105,7 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/invites"): "admin",
     ("POST", "/api/boards/*/connect"): "admin",
     ("POST", "/api/boards/*/repos"): "admin",
+    ("POST", "/api/docs/*"): "write",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
@@ -497,7 +501,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         if not self._authn("GET", path):
             return
         q = parse_qs(qs)
-        if repo_routes.handle_get(self, path, q):
+        if repo_routes.handle_get(self, path, q) or doc_routes.handle_get(self, path, q):
             return
         if path.startswith("/auth/"):
             return auth_routes.handle_get(self, path, q)
@@ -602,7 +606,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             a = json.loads(raw or b"{}")
             if auth_routes.dispatch_write(self, method, path, a) or repo_routes.dispatch_write(self, method, path, a):
                 return
-            if self._boards_write(method, path, a):
+            if doc_routes.dispatch_write(self, method, path, a) or self._boards_write(method, path, a):
                 return
             if method != "POST":
                 return self._members_write(method, a)

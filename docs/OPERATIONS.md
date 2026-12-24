@@ -370,6 +370,9 @@ older server gets `bad status backlog`.
 A board keeps its shared knowledge as flat Markdown docs of kind `plan`, `decision` or `note`. Unlike tasks, every
 member of the board can read and change all of them. A linked task that the reader may not see is left out.
 
+In the web UI they are in the Docs tab (`8`): read, edit, search, link tasks, look through the history and restore an old
+revision. When somebody else saves the doc you are editing, your text stays and the new version opens next to it.
+
 ```bash
 agent-kanban doc push plan.md --kind plan --task 12   # slug from the file name; prints the revision
 agent-kanban doc list --query "drive sync"            # matching docs and lines (--kind, --status all, --task)

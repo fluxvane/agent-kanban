@@ -415,6 +415,7 @@ $("#f-board").addEventListener("change", (e) => {
 });
 function selectBoard(name) {
   state.board = name;
+  leaveDoc(); // a doc belongs to one board
   agentsData = null;
   metricsData = null;
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);

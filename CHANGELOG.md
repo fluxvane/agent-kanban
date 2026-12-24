@@ -10,11 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
   and links to tasks, through `kanban_doc_list`, `kanban_doc_get` and `kanban_doc_write` or
   `agent-kanban doc list|show|push|export`. Two agents cannot overwrite each other: replacing a doc needs the
-  revision it was based on, while find/replace edits and appends apply to the latest text. Not in the web UI yet.
+  revision it was based on, while find/replace edits and appends apply to the latest text.
   See "Docs" in `docs/OPERATIONS.md`. Migration v28.
 - **Agents see the plan of the task they claim.** `kanban_claim`, `kanban_get` and `agent-kanban show` list the docs
   linked to the task, its parent or its epic. Reading a doc shows the progress of its tasks, archived ones included.
   Migration v29.
+- **Docs tab in the web UI** (key `8`): read, write, search and link docs, see the progress of their tasks, and restore
+  an old revision. Pages update live, and text you are writing is kept when somebody else saves the same doc. The task
+  drawer lists the docs of a task. Migration v30.
 - **Connect GitHub from the board page.** "Add from GitHub" lists the repositories your GitHub App is installed on and
   links the ones you pick; the App's single webhook then reports them all. Pull requests now show their state and a
   CI status, the worst of all workflows and checks of the head commit. They are shown only: an open or failing pull

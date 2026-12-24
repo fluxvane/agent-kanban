@@ -1,0 +1,48 @@
+"""The web UI's docs API (the Docs tab); the rules live in core/docs.py.
+
+GET  /api/docs?board=&kind=&status=&q=        the docs of a board, without their text
+GET  /api/docs/<slug>?board=&rev=             one doc with its full text
+GET  /api/docs/<slug>/revisions?board=        its history, newest first
+POST /api/docs/<slug>  {board, ...}           create or change it (as OWNER, like every write of the page)
+"""
+
+import re
+
+from agent_kanban import core as k
+from agent_kanban.core import docs
+
+PATH = "/api/docs"
+_ROUTE = re.compile(r"^/api/docs/([a-z0-9-]{1,80})(/revisions)?$")
+_FIELDS = ("title", "kind", "body", "base_rev", "summary", "status", "superseded_by", "tasks", "remove_tasks")
+
+
+def handle_get(h, path, q):
+    """True when the request was one of these (and has been answered)."""
+
+    def arg(name):
+        return (q.get(name) or [None])[0] or None
+
+    m = _ROUTE.match(path)
+    if path == PATH:
+        out = docs.list_docs(board=arg("board"), kind=arg("kind"), status=arg("status"), q=arg("q"))
+    elif m and m.group(2):
+        out = docs.list_revisions(m.group(1), board=arg("board"))
+    elif m:
+        rev = arg("rev")
+        out = docs.get_doc(m.group(1), board=arg("board"), full=True, rev=int(rev) if rev else None)
+    else:
+        return False
+    h._send(200, k.dumps(out))
+    return True
+
+
+def dispatch_write(h, method, path, a):
+    """True when the request was one of these (and has been answered)."""
+    m = _ROUTE.match(path)
+    if method != "POST" or not m or m.group(2):
+        return False
+    if not isinstance(a, dict):
+        raise ValueError("JSON object body required")
+    fields = {key: a[key] for key in _FIELDS if a.get(key) is not None}
+    h._send(200, k.dumps(docs.write_doc(m.group(1), "OWNER", board=a.get("board"), op_id=a.get("op_id"), **fields)))
+    return True

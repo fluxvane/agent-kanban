@@ -298,6 +298,24 @@ def get_doc(slug, board=None, section=None, full=False, rev=None):
     return out
 
 
+def list_revisions(slug, board=None):
+    """{revisions: [{rev, title, summary, agent, user, created_at, size}]}, newest first; `user` is the person behind
+    the agent."""
+    board, slug = _board(board), _slug(slug)
+    authz.require(board, "read")
+    with _session(write=False) as c:
+        rows = c.execute(
+            "SELECT r.rev, r.title, r.summary, r.agent, COALESCE(NULLIF(u.name, ''), u.email, '') AS user, "
+            "r.created_at, octet_length(r.body) AS size FROM doc_revisions r JOIN docs d ON d.id = r.doc_id "
+            "LEFT JOIN users u ON u.id = r.user_id WHERE d.board=%s AND d.slug=%s ORDER BY r.rev DESC",
+            (board, slug),
+            last=True,
+        ).fetchall()
+    if not rows:
+        raise _missing(slug, board)
+    return {"revisions": [dict(r) for r in rows]}
+
+
 # ---- writes ------------------------------------------------------------------------------------
 
 

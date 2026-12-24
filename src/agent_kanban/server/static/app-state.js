@@ -18,6 +18,7 @@ const state = {
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
+  doc: null, // slug of the open doc (tab "docs")
   agentFilter: "all",
   showIdle: false,
   history: defaultHistoryFilters(),
@@ -47,6 +48,7 @@ function readURL() {
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
+  state.doc = state.tab === "docs" ? p.get("doc") : null;
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
   if (p.get("hlane")) state.history.lane = p.get("hlane");
@@ -76,6 +78,7 @@ function writeURL() {
     p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
     p.set("panel", "details");
   }
+  if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
   if (state.tab === "history") {
     const h = state.history;
     if (h.assignee) p.set("hassignee", h.assignee);
@@ -271,6 +274,7 @@ async function refresh() {
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
       refreshBoardsUI();
+      if (state.tab === "docs") loadDocs();
       if (afterFirstRefresh) {
         const fn = afterFirstRefresh;
         afterFirstRefresh = null;
@@ -413,6 +417,7 @@ const TABS = [
   ["metrics", "Metrics", "chart"],
   ["history", "History", "rotate"],
   ["boards", "Boards", "layers"],
+  ["docs", "Docs", "file"],
 ];
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
 function renderTabs() {
@@ -442,6 +447,7 @@ function renderTabs() {
 function switchTab(tab) {
   if (state.tab === tab) {
     if (tab === "boards" && state.panel) closeBoardPanel(); // the Boards tab from a details page goes back to the list
+    if (tab === "docs") showDocsList();
     return;
   }
   if (state.panel) closeBoardPanel(false);
@@ -451,6 +457,7 @@ function switchTab(tab) {
   if (tab === "metrics") loadMetrics().then(render).catch(fail); // fresh on every open; not on SSE changes
   if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
   if (tab === "boards") openBoardsManager();
+  if (tab === "docs") loadDocs();
   closeSide();
   render();
 }
@@ -483,5 +490,6 @@ function render() {
   else if (state.tab === "agents") renderAgents();
   else if (state.tab === "metrics") renderMetrics();
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
+  else if (state.tab === "docs") renderDocs();
   else renderHistory();
 }

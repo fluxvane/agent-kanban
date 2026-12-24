@@ -114,6 +114,14 @@ function childrenSection(t) {
   );
 }
 
+// The plans and notes linked to this task, its parent or its epic: what an agent is shown when it claims the task.
+function docsSection(t) {
+  if (!(t.docs || []).length) return null;
+  const row = (d) =>
+    el("li", {}, el("button", { class: "child-row", type: "button", title: `Open ${d.slug}`, onclick: () => openDoc(d.board, d.slug) }, icon("file", "sm"), el("span", { class: "child-title", text: d.title }), docKindTag(d.kind)));
+  return el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Docs" })), el("ul", { class: "child-list" }, t.docs.map(row)));
+}
+
 async function save(id, fields, okMsg) {
   try {
     await post("/api/update", { id, ...fields });
@@ -409,6 +417,7 @@ async function renderDrawer(id, quiet) {
     props,
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Description" }), el("span", { class: "save-hint" }, descEdit, " Saves when you click away · ⌘↵")), descView, descField.root),
     gallerySection(id),
+    docsSection(t),
     childrenSection(t),
     el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Links" })), linkList, el("div", { class: "link-add" }, linkIn, linkBtn)),
     t.report ? el("div", { class: "section" }, el("div", { class: "section-head" }, el("h3", { text: "Report" })), md(t.report, "report")) : null,

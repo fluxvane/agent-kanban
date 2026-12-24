@@ -44,6 +44,28 @@ def _public(info):
     return make_conninfo("", **{k: v for k, v in info.items() if k != "password"})
 
 
+def demo_docs(k):
+    epic = k.add_task("Album sharing", type="epic", board="acme-demo")["id"]
+    k.add_task("Share links with an expiry date", parent_id=epic, board="acme-demo", status="done")
+    k.add_task("Revoke a share link", parent_id=epic, board="acme-demo")
+    k.write_doc(
+        "album-sharing",
+        "MAIN",
+        board="acme-demo",
+        kind="plan",
+        tasks=[epic],
+        body="# Album sharing\n\nLet people share an album **without an account**.\n\n## Steps\n\n"
+        "1. Share links with an expiry date\n2. Revoke a link\n\n## Limits\n\n| Plan | Links |\n| --- | --- |\n"
+        "| Free | 3 |\n| Pro | 100 |\n",
+    )
+    k.write_doc(
+        "deploy-notes",
+        "W1",
+        board="acme-demo",
+        body="# Deploy notes\n\nRun `make migrate` before the rollout.\n",
+    )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--schema", help="create this schema and seed it (must not exist)")
@@ -193,6 +215,7 @@ Notes: <b>html</b> must render as text, not markup."""
     with k._session(write=False) as c:
         counts = c.execute("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status ORDER BY status").fetchall()
     where = _db.describe(url)
+    demo_docs(k)
     print(f"seeded {where}" + (f" (schema {a.schema})" if a.schema else ""))
     for r in counts:
         print(f"  {r['status']}: {r['n']}")

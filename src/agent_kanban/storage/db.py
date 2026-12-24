@@ -436,6 +436,29 @@ _V29_ARCHIVE_PARENT = """
 CREATE INDEX idx_task_archive_parent ON task_archive ((payload::jsonb #>> '{task,parent_id}'));
 """
 
+# v30: a changed doc reaches the open pages like a task event does (see v12). Docs have no event id, hence seq 0.
+_V30_DOC_NOTIFY = """
+CREATE FUNCTION kanban_notify_doc() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_notify('kanban_events', json_build_object(
+    's', current_schema(), 'seq', 0, 'board', NEW.board, 'kind', 'doc')::text);
+  RETURN NULL;
+END
+$fn$;
+CREATE TRIGGER docs_notify AFTER INSERT OR UPDATE ON docs FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc();
+-- linking a task does not touch the docs row
+CREATE FUNCTION kanban_notify_doc_task() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_notify('kanban_events', json_build_object(
+    's', current_schema(), 'seq', 0, 'board', (SELECT board FROM docs WHERE id = COALESCE(NEW.doc_id, OLD.doc_id)),
+    'kind', 'doc')::text);
+  RETURN NULL;
+END
+$fn$;
+CREATE TRIGGER doc_tasks_notify AFTER INSERT OR DELETE ON doc_tasks
+  FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc_task();
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -457,6 +480,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (27, _V27_REPO_CHECKS),
     (28, _V28_DOCS),
     (29, _V29_ARCHIVE_PARENT),
+    (30, _V30_DOC_NOTIFY),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 
