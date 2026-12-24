@@ -15,6 +15,7 @@ from contextlib import contextmanager
 
 from agent_kanban import core as _k  # the _now seam, see core/__init__.py
 from agent_kanban.auth import authz
+from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import PRIVILEGED, role_of
 
 BOARD_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -391,7 +392,7 @@ def _valid_name(name):
 def _description(value):
     if not isinstance(value, str):
         raise ValueError("description must be a string")
-    value = value.strip()
+    value = redact(value.strip())[0]
     if len(value) > DESCRIPTION_MAX:
         raise ValueError(f"description is too long ({len(value)} > {DESCRIPTION_MAX} characters)")
     return value
