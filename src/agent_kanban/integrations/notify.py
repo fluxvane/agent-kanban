@@ -15,18 +15,20 @@ itself is also gated per channel: `osascript` only runs on macOS unless
 `[notify] macos = false`; Slack only when `notify.slack_webhook_url`
 (or KANBAN_SLACK_WEBHOOK_URL) is set. Each (kind, task_id) fires at most once
 per 30 minutes, tracked in memory. Everything is best-effort: errors are
-logged to <home>/web.log and never reach the server loop.
+logged (runtime.job_log: the server's log, and <home>/web.log on a local one)
+and never reach the server loop.
 """
 
 import json
-import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from agent_kanban import config
 from agent_kanban import core as k
+from agent_kanban.server import runtime
 
 DEDUP_WINDOW_SECS = 30 * 60
 NOTIFY_KINDS = ("created", "status:blocked", "lease_expired")
@@ -52,13 +54,12 @@ def _reset():
     _sent.clear()
 
 
-def _log(msg):
-    try:
-        os.makedirs(config.home(), exist_ok=True)
-        with open(os.path.join(config.home(), "web.log"), "a") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg[:500] + "\n")
-    except OSError:
-        pass
+def _failed(channel, e):
+    """Only what kind of error it was: its text can hold the webhook URL (which is a secret) or the notification."""
+    status = {"status": e.code} if isinstance(e, urllib.error.HTTPError) else {}
+    cause = getattr(e, "reason", None)  # URLError: what went wrong underneath
+    error = type(cause if isinstance(cause, Exception) else e).__name__
+    runtime.job_log("notification failed", channel=channel, error=error, **status)
 
 
 def _send_macos(title, body):
@@ -86,13 +87,13 @@ def send(title, body):
         try:
             _send_macos(title, body)
         except Exception as e:
-            _log(f"notify: osascript failed: {e}")
+            _failed("macos", e)
     url = config.setting("notify", "slack_webhook_url", "", env="KANBAN_SLACK_WEBHOOK_URL", cast=None)
     if url:
         try:
             _send_slack(url, title, body)
         except Exception as e:
-            _log(f"notify: slack webhook failed: {e}")
+            _failed("slack", e)
 
 
 def _mark_or_skip(key, now):
