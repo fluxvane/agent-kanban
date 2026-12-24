@@ -27,7 +27,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `reaper.py` | `_session()` (every core call: throttled lazy reap, then one pooled transaction), `reap()`, `conn()` |
 | `ops.py` | `op_id` idempotency (scoped per user, advisory lock, replay from `ops`) |
 | `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
-| `tasks.py` | `add_task`, hydration (links, deps, children and ancestors, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
+| `tasks.py` | `add_task`, hydration (links, deps, children and ancestors, MR state in one pipeline), `get_task`, `read_task` (get_task plus the archive, for readers), `list_tasks`, compact views |
 | `claims.py` | `claim` (WIP limits, deps, path-overlap warning), `update`, `pause` |
 | `presence.py` | `heartbeat`, `add_event`, `agents`, presence upserts |
 | `views.py` | `board_view`, `needs_me`, `context` |

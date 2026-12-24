@@ -203,6 +203,7 @@ agent-kanban worktree bind ../wt --agent W97 --task 42   # enable hooks for a wo
 
 | Error | Do this |
 | --- | --- |
+| `a task cannot be created as '…'` | create it as todo or backlog, then update it (blocked needs a `blocker_kind`) |
 | `use pause (with until) to pause a task` | `pause <id> <agent> --until "+30m"` instead of `update --status paused` |
 | `status {status} requires an assignee` | pass `--assignee` when creating a claimed/in_progress task |
 | `task {id} is {status}[ by {assignee}]; only todo tasks can be claimed` | task isn't claimable; ask the orchestrator to move it back to `todo` |
