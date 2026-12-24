@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
+  its task there and must say in the note what it needs. These tasks come first in the Inbox, with the question, and have
+  their own column on the board. **Answer** writes your text into the task and sends it back to To do. Agents never claim
+  them and they never go stale. You can create a task there too (`add --status human`, `kanban_add status="human"`,
+  "Add to: Human"). See "Human" in `docs/OPERATIONS.md`. No migration.
 - **Delete a doc** with its whole history, from its page or with `agent-kanban doc delete SLUG --yes`, for text that must
   not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v31.
 - **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
@@ -23,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A long section of a doc is cut like a long doc.** Over 20,000 characters, `section` answers with the start of the
   section and the outline of its subsections; `full=true` / `--full` gives all of it. Asking for the title section used to
   return the whole doc, up to 256 KiB.
-- **A new task starts in `todo` or `backlog`.** `kanban_add` refuses any other status, and `agent-kanban add --status` also
+- **A new task starts in `todo`, `backlog` or `human`.** `kanban_add` refuses any other status, and `agent-kanban add --status` also
   takes `claimed` and `in_progress` together with `--assignee`. A task could be created `blocked` without a reason, or
   `done`; move it there with an update instead.
 - **A very long note is cut in the short answers** of claim, update and `show`, after 500 characters. `kanban_get` and

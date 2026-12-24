@@ -332,7 +332,7 @@ TOOLS = {
     "kanban_add": (
         "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
         "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask). "
-        "status=backlog: planned, not claimable until moved to todo.",
+        "status=backlog: planned, not claimable until moved to todo; human: for a person.",
         {
             **S(
                 title=STR,
@@ -342,7 +342,7 @@ TOOLS = {
                 priority=INT,
                 created_by=STR,
                 assignee=STR,
-                status={"type": "string", "enum": ["todo", "backlog"]},
+                status={"type": "string", "enum": list(k.NEW_STATUSES)},
                 board=STR,
                 depends_on={"type": "array", "items": INT},
                 parent_id=INT,
@@ -395,7 +395,7 @@ TOOLS = {
     "kanban_update": (
         "Update status/note/mr/link/report; lane (orchestrator/owner only). Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
-        "unless force=true + note; blocking needs blocker_kind unless force=true. op_id = safe retry.",
+        "unless force=true + note; blocking needs blocker_kind unless force=true. status=human + note: ask a person. op_id = safe retry.",
         {
             **S(
                 id=INT,

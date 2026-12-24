@@ -26,20 +26,23 @@ from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import LEASED, WORKER
 
-NEW_STATUSES = ("todo", "backlog")
+NEW_STATUSES = ("todo", "backlog", "human")
 HANDED_OUT = ("claimed", "in_progress")
 
 
 def check_new_status(status, *, handing_out=False):
     """The statuses an agent may create a task in (MCP, CLI, RPC; the web has the same rule without assignees):
-    todo or backlog, or, for a caller that may hand the work out as it creates it (the CLI's `add --assignee W1
+    todo, backlog or human (work for a person from the start), or, for a caller that may hand the work out as it creates it (the CLI's `add --assignee W1
     --status in_progress`), claimed or in_progress: add_task asks for the assignee. Every other status is reached by update,
     which asks for what belongs to it (a blocker kind, a report, a merged MR). add_task itself stays open to
     in-process code such as the demo seed."""
     if status in NEW_STATUSES or (handing_out and status in HANDED_OUT):
         return
     handed = ", or claimed/in_progress with an assignee" if handing_out else ""
-    raise ValueError(f"a task cannot be created as {status!r}: use todo or backlog{handed}, then move it with update")
+    raise ValueError(
+        f"a task cannot be created as {status!r}: use todo or backlog{handed}, then move it with "
+        "update; human when a person has to act"
+    )
 
 
 def add_task(

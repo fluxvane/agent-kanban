@@ -326,8 +326,8 @@ remembers every MR's state for 90 days, so an MR attached after it merged shows 
 
 ## Notifications (Slack, macOS)
 
-The web server can tell you about work that waits for a person: a new task in the `owner` lane, a blocked task, an
-expired lease, and a stale agent that still holds a task. It is off by default.
+The web server can tell you about work that waits for a person: a task moved to **Human**, a new task in the `owner`
+lane, a blocked task, an expired lease, and a stale agent that still holds a task. It is off by default.
 
 - **Slack:** set `KANBAN_SLACK_WEBHOOK_URL` (or `[notify] slack_webhook_url`) to an incoming webhook. That alone turns
   notifications on.
@@ -372,6 +372,20 @@ the bound task at most every `hooks.heartbeat_secs` (300) and attaches MR/PR URL
 `glab mr create`, `gh pr create` or `git push`; `SessionEnd` notes that the session ended. They never
 change a task's status, always exit 0, and give up after `hooks.timeout_secs` (3). Errors go to
 `<home>/hook.log`.
+
+## Human (work that waits for a person)
+
+A task in the `human` status needs a decision, an access or a manual step from a person. An agent moves its task there
+and must say in the note what it needs; you can also create a task there ("Add to: Human", `add --status human`).
+
+- **Where:** the first group of the **Inbox**, with the question, and a **Human** column on the board. `agent-kanban list
+  --status human` lists them. Notifications announce each one.
+- **Answer** writes your text into the history of the task and sends it back to To do. The next agent that claims it reads
+  the answer; the one that asked is kept as `resume_hint`. **Done** closes the task when nothing is left to do.
+- Agents never pick these tasks up and they never go stale. The agent that asked may take its own task back, for example
+  when you answered in its chat.
+- `blocked` stays for what no person on the board can solve: an upstream, a vendor, the infrastructure. The `owner` lane
+  still holds tasks that belong to a person whatever their status.
 
 ## Backlog (planned work)
 

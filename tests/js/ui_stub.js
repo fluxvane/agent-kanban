@@ -9,7 +9,7 @@ const STATIC = path.join(__dirname, "../../src/agent_kanban/server/static");
 
 class Node {
   constructor(tag, page) {
-    Object.assign(this, { tag, page, nodeType: 1, attrs: {}, kids: [], listeners: {}, style: {}, dataset: {}, hidden: false, disabled: false });
+    Object.assign(this, { tag, page, nodeType: 1, attrs: {}, kids: [], listeners: {}, style: { setProperty() {} }, dataset: {}, hidden: false, disabled: false });
     Object.assign(this, { value: "", className: "", selectionStart: 0, selectionEnd: 0, parent: null });
     const names = () => new Set(this.className.split(" ").filter(Boolean));
     const set = (s) => (this.className = [...s].join(" "));
@@ -76,6 +76,9 @@ class Node {
   }
   querySelector() {
     return null;
+  }
+  querySelectorAll() {
+    return [];
   }
 }
 const text = (v) => ({ nodeType: 3, textContent: v });

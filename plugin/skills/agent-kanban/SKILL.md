@@ -19,8 +19,9 @@ Concepts, CLI, all errors: `reference.md` (same folder), only when needed.
    `kanban_pause {id, agent, until}`, don't go quiet.
 3. **MR/PR opened.** `kanban_update {mr: "repo!123"}` (or a URL; `link` for other URLs), then
    `status=review`. Review never expires.
-4. **Finish.** `status=done` with `report` of 5 lines or fewer. Stuck: `status=blocked` with
-   `blocker_kind` and a note: why, who must act.
+4. **Finish.** `status=done` with `report` of 5 lines or fewer. Need a person (a decision, an
+   access, a manual step): `status=human` with the question in the note. Stuck on anything else:
+   `status=blocked` with `blocker_kind` and a note: why, who must act.
 5. **Found new work?** Don't expand scope silently: `kanban_add` in the right lane and board.
 6. **Never** claim a task someone else holds, move other agents' tasks, or put secrets in notes/reports.
 
@@ -29,11 +30,11 @@ Add a unique `op_id` (`"<agent>-<task>-<phase>"`) to make a retry safe.
 
 ## Statuses
 
-`todo → claimed → in_progress → review → done`; also `waiting_ci`, `blocked`, `paused`, `cancelled`.
+`todo → claimed → in_progress → review → done`; also `waiting_ci`, `human`, `blocked`, `paused`, `cancelled`.
 `backlog` = planned for later: never claimable, not in the default list (`status=backlog` shows it); the
 orchestrator/owner moves it to `todo`.
-Workers can move: claimed/in_progress/waiting_ci → in_progress, waiting_ci, review, blocked, done, todo;
-review → in_progress, done, blocked; blocked → in_progress, todo. `paused` only via `kanban_pause`. `done`/`cancelled` are terminal.
+Workers can move: claimed/in_progress/waiting_ci → in_progress, waiting_ci, review, human, blocked, done, todo;
+review → in_progress, done, human, blocked; blocked → human, in_progress, todo; human → in_progress, todo. `paused` only via `kanban_pause`. `done`/`cancelled` are terminal.
 Workers touch only their own tasks; note-only updates are allowed anywhere.
 No heartbeat for 15 min = stale. After its lease expires a task can be taken by id with `force` + `note`.
 

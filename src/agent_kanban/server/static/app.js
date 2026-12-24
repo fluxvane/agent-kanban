@@ -45,9 +45,9 @@ function newTaskModal(parent) {
   const prioSel = el("select", { "aria-label": "Priority" }, [1, 2, 3].map((n) => el("option", { value: n, text: PRIO_LABEL[n] })));
   prioSel.value = "2";
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
-  // Where the task starts: To do (agents may claim it now) or the backlog (planned for later). Opened from the
+  // Where the task starts: To do (agents may claim it now), Human (for a person) or the backlog (later). Opened from the
   // Backlog tab, the dialog parks by default.
-  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
+  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", HUMAN, BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
   statusSel.value = state.tab === "backlog" ? BACKLOG : "todo";
   const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
 

@@ -18,6 +18,7 @@ STATUSES = [
     "in_progress",
     "waiting_ci",
     "review",
+    "human",
     "blocked",
     "paused",
     "done",
@@ -37,7 +38,8 @@ DESCRIPTION_PREVIEW_CHARS = 200
 
 
 # Every status that is not closed. `backlog` is open but parked: planned work nobody is asked to do yet.
-OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+# `human` waits for a person's answer or action: nobody leases it, and it keeps its assignee, who asked.
+OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "human", "blocked", "paused")
 # The working set: open minus the backlog. Lists show it by default, and claim-next only draws from `todo`.
 ACTIVE = tuple(s for s in OPEN if s != "backlog")
 # Finished work: done or cancelled.

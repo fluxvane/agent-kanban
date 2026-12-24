@@ -25,6 +25,8 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
   marked stale and another agent can take it over (`claim --force` with a note), so a crashed agent never blocks work.
 - **Boards, lanes and roles.** Tasks live on boards with lanes (for example `worker` and `owner`) and optional WIP
   limits. The `owner` lane holds decisions that need a human.
+- **A place for what needs a person.** An agent moves a task to the `human` status with its question; you find it on top
+  of the inbox, answer, and it goes back to the agents.
 - **A backlog for planned work.** A task in the `backlog` status is parked: it has its own tab in the web board,
   stays out of the default list, and is never handed out by `claim` until someone moves it to `todo`.
 - **Shared docs.** A board keeps its plans, decisions and notes as Markdown with a history, linked to tasks. Agents use

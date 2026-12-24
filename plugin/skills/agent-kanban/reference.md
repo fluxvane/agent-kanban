@@ -41,6 +41,11 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   `kanban_list` leaves it out unless you ask with `status="backlog"` (or `include_closed=true`, which lifts the
   status filter). The orchestrator/owner promotes it with `kanban_update status="todo"` and parks a task with
   `status="backlog"` (that clears the assignee). Workers can do neither.
+- **Human.** `status="human"` hands a task to a person: the note must say what they have to decide or do, in words they
+  can answer without reading the code. It keeps its assignee, has no lease and is never claimable. The person's answer is
+  a note, and the task goes back to `todo` with you as `resume_hint`: whoever claims it next reads the answer with
+  `kanban_get`. Got the answer elsewhere? Move your task to `in_progress` yourself. `kanban_add status="human"` (`add
+  --status human`) makes a task for a person from the start. Use `blocked` when no person on the board can help.
 - **Claim.** `id` works across boards; with no `id`, takes the next `todo` in `lane` on `board`. A
   `claimed`/`in_progress`/`waiting_ci` task whose lease lapsed keeps its assignee: claiming it by id errors
   unless `force=true` with a `note`, which steals it and records a `stolen` event.
@@ -82,7 +87,7 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   human can take). Add more with `agent-kanban board add-lane <board> <lane>` (e.g. `standin` for a
   second agent's heavy QA/e2e work).
 - **Statuses:** `todo → claimed → in_progress → review → done`. Also `waiting_ci`,
-  `blocked`, `paused`, `cancelled`. `waiting_ci` is for a slow pipeline or deploy: still yours, with a 2 h
+  `human`, `blocked`, `paused`, `cancelled`. `human` waits for a person (see Human above). `waiting_ci` is for a slow pipeline or deploy: still yours, with a 2 h
   lease. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
   quota/429 backoff with a known resume time. `backlog` sits before `todo`: planned work that is not
   ready to start (see Backlog above).
@@ -109,11 +114,12 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 | --- | --- | --- |
 | `backlog` | — | planned for later; only privileged roles move it to `todo` (or park a task here) |
 | `todo` | — (claim it first) | `claim` only works on `todo`; claim-by-id works across boards |
-| `claimed` | `in_progress`, `waiting_ci`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
-| `in_progress` | `waiting_ci`, `review`, `blocked`, `done`, `todo` | |
-| `waiting_ci` | `in_progress`, `review`, `blocked`, `done`, `todo` | polling CI or a deploy; lease 2 h |
-| `review` | `in_progress`, `done`, `blocked` | safe to sit here; never reaped |
-| `blocked` | `in_progress`, `todo` | |
+| `claimed` | `in_progress`, `waiting_ci`, `review`, `human`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
+| `in_progress` | `waiting_ci`, `review`, `human`, `blocked`, `done`, `todo` | |
+| `waiting_ci` | `in_progress`, `review`, `human`, `blocked`, `done`, `todo` | polling CI or a deploy; lease 2 h |
+| `review` | `in_progress`, `done`, `human`, `blocked` | safe to sit here; never reaped |
+| `human` | `in_progress`, `todo` | waits for a person; entering it needs a note |
+| `blocked` | `human`, `in_progress`, `todo` | |
 | `paused` | — | only `pause()` enters; reaper exits at `paused_until` |
 | `done`, `cancelled` | — | terminal; only privileged roles reopen |
 
@@ -178,6 +184,7 @@ agent-kanban hb W97 --task 8 --note "running tests"
 agent-kanban update 8 W97 --mr be-app!1492
 agent-kanban update 8 W97 --link https://docs.example.com/spec
 agent-kanban update 8 W97 --status review
+agent-kanban update 8 W97 --status human --note "Deploy to eu or us?"   # ask a person
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
 agent-kanban block 8 W97 --blocker-kind decision --note "needs owner decision: X"
@@ -203,7 +210,8 @@ agent-kanban worktree bind ../wt --agent W97 --task 42   # enable hooks for a wo
 
 | Error | Do this |
 | --- | --- |
-| `a task cannot be created as '…'` | create it as todo or backlog, then update it (blocked needs a `blocker_kind`) |
+| `a task cannot be created as '…'` | create it as todo, backlog or human, then update it (blocked needs a `blocker_kind`) |
+| `status human needs a note …` | say in the note what the person has to decide or do |
 | `use pause (with until) to pause a task` | `pause <id> <agent> --until "+30m"` instead of `update --status paused` |
 | `status {status} requires an assignee` | pass `--assignee` when creating a claimed/in_progress task |
 | `task {id} is {status}[ by {assignee}]; only todo tasks can be claimed` | task isn't claimable; ask the orchestrator to move it back to `todo` |

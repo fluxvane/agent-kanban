@@ -111,6 +111,7 @@ from agent_kanban.core.redact import _SECRET_PATTERNS, redact  # noqa: F401  (re
 from agent_kanban.core.tasks import (  # noqa: F401
     _TABLE_OPTIONAL,
     HYDRATE_STMTS,
+    NEW_STATUSES,
     TASK_STMTS,
     _apply_mr_state,
     _docs_from,

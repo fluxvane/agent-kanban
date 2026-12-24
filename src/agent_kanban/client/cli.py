@@ -124,7 +124,8 @@ def _parser():
     x.add_argument(
         "--status",
         default="todo",
-        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo; "
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo, "
+        "or human for a task a person has to do; "
         "with --assignee also claimed or in_progress",
     )
     x.add_argument("--op-id")

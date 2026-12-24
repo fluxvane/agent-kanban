@@ -95,6 +95,7 @@ LOCAL_PURE = {
             "compact_agent",
             "dumps",
             "STATUSES",
+            "NEW_STATUSES",
             "TYPES",
             "BLOCKER_KINDS",
             "DOC_KINDS",
