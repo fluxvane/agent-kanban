@@ -1,7 +1,7 @@
 """The web UI's docs API (the Docs tab); the rules live in core/docs.py.
 
 GET  /api/docs?board=&kind=&status=&q=&limit= the docs of a board, without their text; `total` counts all that match
-GET  /api/docs/<slug>?board=&rev=             one doc with its full text
+GET  /api/docs/<slug>?board=&rev=             one doc with its full text, and the caller's role on the board
 GET  /api/docs/<slug>/revisions?board=        its history, newest first
 POST /api/docs/<slug>  {board, ...}           create or change it (as OWNER, like every write of the page)
 
@@ -11,6 +11,7 @@ The GETs carry an ETag of the answer itself (`_send_hashed`): an open page asks 
 import re
 
 from agent_kanban import core as k
+from agent_kanban.auth import authz
 from agent_kanban.core import docs
 
 PATH = "/api/docs"
@@ -35,6 +36,7 @@ def handle_get(h, path, q):
     elif m:
         rev = arg("rev")
         out = docs.get_doc(m.group(1), board=arg("board"), full=True, rev=int(rev) if rev else None)
+        out["my_role"] = authz.board_role(out["board"])
     else:
         return False
     h._send_hashed(k.dumps(out))

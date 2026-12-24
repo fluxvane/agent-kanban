@@ -114,7 +114,7 @@ class TestTagsAreForOneReader(AuthzCase):
                 return status, headers.get("ETag"), body
 
             status, mine, body = get("viewer")
-            self.assertEqual((status, body["tasks"]), (200, [secret]))
+            self.assertEqual((status, body["tasks"], body["my_role"]), (200, [secret], "admin"))
             self.assertEqual(get("viewer", mine)[0], 304)
             status, theirs, body = get("editor", mine)
             self.assertEqual((status, body["tasks"]), (200, []), "the viewer's tag is not the editor's")

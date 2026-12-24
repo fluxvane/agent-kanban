@@ -137,6 +137,66 @@ const tests = {
     release();
     await saving;
   },
+  async aDocDeletedWhileWritingIsCreatedAgainFromTheText() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.doc = null;
+    await page.load();
+    assert.equal(page.text.value, "mine");
+    assert.match(page.box.textContent, /This doc was deleted/);
+    const asked = gets(page);
+    await page.load();
+    await page.load();
+    assert.equal(gets(page), asked, "a doc that is gone is not asked for again on every event");
+    await page.save.click();
+    const [body] = saves(page);
+    assert.equal(body.base_rev, undefined);
+    assert.deepEqual([body.kind, body.title, body.body], ["decision", "Plan", "mine"]);
+    assert.equal(page.server.doc.body, "mine\n");
+    assert.equal(page.ui.draft, null);
+  },
+  async aSaveAfterADeletionNobodyAnnouncedKeepsTheText() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.doc = null;
+    await page.save.click();
+    assert.equal(page.text.value, "mine");
+    assert.equal(page.save.textContent, "Save as a new doc");
+    page.server.doc = doc({ created_at: 200, body: "theirs\n" }); // and somebody else is faster
+    await page.save.click();
+    assert.equal(page.text.value, "mine");
+    assert.equal(page.server.doc.body, "theirs\n");
+    assert.equal(page.find(page.box, "Newer version").value, "theirs\n");
+  },
+  async theLastCopyOfADeletedDocIsUnsavedText() {
+    const page = await edit(await open());
+    page.server.doc = null;
+    await page.load();
+    assert.equal(page.ui.draft.dirty(), true); // Cancel and closing the tab ask first
+  },
+  async aDocCreatedAgainAtTheSameRevisionIsAnotherVersion() {
+    const page = await edit(await open());
+    page.text.value = "mine";
+    page.server.doc = doc({ created_at: 200, body: "theirs\n" });
+    await page.load();
+    assert.equal(page.box.hidden, false);
+    assert.equal(page.text.value, "mine");
+  },
+  async aDeletedDocLeavesACalmPage() {
+    const page = await open();
+    page.server.doc = null;
+    await page.load();
+    assert.match(page.view.textContent, /This doc is gone/);
+    assert.match(page.view.textContent, /“Plan” was deleted/);
+    assert.equal(page.find(page.view, "Edit"), undefined);
+    const asked = gets(page);
+    await page.load();
+    assert.equal(gets(page), asked);
+    await page.find(page.view, "Docs").click(); // and the way back works
+    await page.settle();
+    assert.equal(page.calls.at(-1).path, "/api/docs?board=b&limit=50&status=active");
+    assert.match(page.view.textContent, /No docs yet/);
+  },
   async aFailedRefreshKeepsThePageAndTriesAgain() {
     const page = await open();
     const was = page.server.doc;
@@ -146,6 +206,45 @@ const tests = {
     Object.defineProperty(page.server, "doc", { value: { ...was, title: "Back" }, writable: true });
     await page.load();
     assert.match(page.view.textContent, /Back/);
+  },
+  async onlyAnAdminDeletesAndOnlyAfterAYes() {
+    assert.equal((await open({ my_role: "viewer" })).view.walk().some((n) => n.textContent === "Delete"), false);
+    const page = await open();
+    const modal = page.document.querySelector("#modal");
+    let done = page.find(page.view, "Delete").click();
+    assert.match(modal.textContent, /its text and its whole history\. This cannot be undone/);
+    await page.find(modal, "Cancel").click();
+    await done;
+    assert.ok(page.server.doc);
+    done = page.find(page.view, "Delete").click();
+    await page.find(modal, "Delete doc").click();
+    await done;
+    await page.settle();
+    const call = page.calls.find((c) => c.method === "DELETE");
+    assert.deepEqual([call.path, call.body], ["/api/docs/plan", { board: "b" }]);
+    assert.equal(page.run("state").doc, null);
+    assert.match(page.view.textContent, /No docs yet/);
+  },
+  async aRefusedDeletionSaysWhyAndStays() {
+    const page = await open();
+    page.server.refuse = { status: 400, error: "doc 'old' names it as its replacement" };
+    const done = page.find(page.view, "Delete").click();
+    await page.find(page.document.querySelector("#modal"), "Delete doc").click();
+    await done;
+    assert.deepEqual(page.toasts(), ["doc 'old' names it as its replacement"]);
+    assert.ok(page.find(page.view, "Edit"));
+  },
+  async deletingADocKeepsUnsavedTextOfIt() {
+    for (const [typed, left] of [["mine", true], ["one", false]]) {
+      const page = await edit(await open());
+      page.text.value = typed;
+      page.run("goDocs('plan')"); // away from the editor, the draft stays
+      await page.settle();
+      const done = page.find(page.view, "Delete").click();
+      await page.find(page.document.querySelector("#modal"), "Delete doc").click();
+      await done;
+      assert.equal(!!page.ui.draft, left);
+    }
   },
   async theListSaysWhenMoreMatchAndShowsThem() {
     const page = await open();

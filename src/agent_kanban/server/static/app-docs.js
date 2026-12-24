@@ -1,6 +1,7 @@
 "use strict";
 /* The Docs tab: the shared plans, decisions and notes of a board (list, reader, editor, history).
-   Backend: GET /api/docs, GET /api/docs/<slug>[?rev=], GET /api/docs/<slug>/revisions, POST /api/docs/<slug>.
+   Backend: GET /api/docs, GET /api/docs/<slug>[?rev=], GET /api/docs/<slug>/revisions, POST and
+   DELETE /api/docs/<slug>.
    Loaded after app-boards.js; deep link: ?tab=docs&board=<name>&doc=<slug>.
    Text being written is never lost to a live update: the editor's DOM belongs to the draft and is only re-attached,
    and a doc that changed meanwhile is shown next to it instead of being replaced. */
@@ -16,6 +17,7 @@ const docsUI = {
   old: null, // an older revision being read
   revs: null, // the history, while it is open
   error: "", // why the first load of this page failed
+  gone: false, // the open doc is not there (any more): nothing to ask for until the user goes elsewhere
   limit: DOCS_PAGE,
   filters: { q: "", kind: "", status: "active" },
   draft: null, // see newDraft()
@@ -31,6 +33,9 @@ const whenEl = (ts) => el("span", { class: "ago", "data-ts": ts, title: absTime(
 const docSlug = (title) =>
   title.toLowerCase().replace(/đ/g, "d").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 80).replace(/-+$/, "");
 
+// A read answered that the doc is missing, or on a board this user no longer sees.
+const docIsGone = (e) => /\bnot found\b/.test(e.message || "");
+
 // ---------------------------------------------------------------- data
 // Loads what the page shows; also runs after every live refresh. Never throws: a failed refresh keeps the old page.
 async function loadDocs() {
@@ -38,7 +43,7 @@ async function loadDocs() {
   const board = state.board;
   const { draft, editing } = docsUI;
   const target = editing ? draft : { board, slug: state.doc };
-  if (target.board === "*" || (editing && !target.slug)) return renderDocs();
+  if (target.board === "*" || (editing ? !target.slug || draft.lost() : docsUI.gone)) return renderDocs();
   try {
     if (target.slug) {
       const got = await apiTagged(docPath(target.slug, { board: target.board }));
@@ -56,8 +61,11 @@ async function loadDocs() {
     }
     docsUI.error = "";
   } catch (e) {
-    if (seq !== docsUI.seq || editing || e.authRequired) return;
+    if (seq !== docsUI.seq || e.authRequired) return;
+    const gone = !!target.slug && docIsGone(e);
+    if (editing) return gone ? draft.lose() : undefined;
     docsUI.error = e.message || String(e);
+    docsUI.gone = gone;
   }
   renderDocs();
 }
@@ -67,7 +75,7 @@ async function loadRevisions(slug) {
 
 // ---------------------------------------------------------------- navigation
 function leaveDoc() {
-  Object.assign(docsUI, { list: null, doc: null, old: null, revs: null, error: "", limit: DOCS_PAGE, editing: false });
+  Object.assign(docsUI, { list: null, doc: null, old: null, revs: null, error: "", gone: false, limit: DOCS_PAGE, editing: false });
   state.doc = null;
 }
 function goDocs(slug) {
@@ -99,7 +107,7 @@ function renderDocs() {
     if (v.firstChild !== draft.root) v.replaceChildren(draft.root);
     return;
   }
-  const sig = JSON.stringify([state.board, state.doc, docsUI.list, docsUI.doc, docsUI.old, docsUI.revs, docsUI.error, draft && draft.name(), state.board === "*" && visibleBoards().map((b) => b.name)]);
+  const sig = JSON.stringify([state.board, state.doc, docsUI.list, docsUI.doc, docsUI.old, docsUI.revs, docsUI.error, docsUI.gone, draft && draft.name(), state.board === "*" && visibleBoards().map((b) => b.name)]);
   if (sig === docsUI.painted) return;
   docsUI.painted = sig;
   setBusy(v, state.board !== "*" && !docsUI.error && !(state.doc ? docsUI.doc : docsUI.list));
@@ -204,11 +212,15 @@ const docsList = (() => {
 
 // ---------------------------------------------------------------- reader
 function docPage() {
-  const { doc, old, revs, error } = docsUI;
+  const { doc, old, revs, error, gone } = docsUI;
   const back = fk("back", docBtn("chevron-left", "Docs", showDocsList, "btn btn-ghost btn-sm"));
   if (!doc) {
     const wait = error ? docsEmpty("Can't open this doc", error) : skEl("div", "doc-sk", [1.2, 1, 0.8, 1]);
     return el("div", { class: "page doc-page" }, el("div", { class: "doc-bar" }, back), wait);
+  }
+  if (gone) {
+    const text = `“${doc.title}” was deleted, or you no longer have access to this board.`;
+    return el("div", { class: "page doc-page" }, el("div", { class: "doc-bar" }, back), docsEmpty("This doc is gone", text));
   }
   const shown = old || doc;
   // most docs start with their title as a heading: the page shows it already
@@ -248,6 +260,7 @@ function docPage() {
       back,
       el("span", { class: "spacer" }),
       history,
+      canAdminBoard(doc.board, doc) ? fk("delete", docBtn("trash", "Delete", () => deleteDoc(doc), "btn btn-sm doc-del")) : null,
       fk("props", docBtn("sliders", "Properties", () => docPropsDialog(doc))),
       fk("edit", docBtn("edit", "Edit", () => startDraft(doc), "btn btn-primary btn-sm"))
     ),
@@ -311,6 +324,21 @@ async function restoreRevision(doc, old) {
     fail(e);
   }
   loadDocs();
+}
+
+async function deleteDoc(doc) {
+  const text = `“${doc.title}” is removed for everyone on ${doc.board}: its text and its whole history. This cannot be undone. To only hide it from agents, set its status to Archived in Properties.`;
+  if (!(await confirmDialog("Delete this doc for good?", text, "Delete doc", true))) return;
+  try {
+    await sendJSON("DELETE", `/api/docs/${encodeURIComponent(doc.slug)}`, { board: doc.board });
+  } catch (e) {
+    fail(e); // it says why, for example that another doc names this one as its replacement
+    return loadDocs();
+  }
+  toast(`Deleted “${doc.title}”`);
+  const { draft } = docsUI;
+  if (draft && draft.slug === doc.slug && draft.board === doc.board && !draft.dirty()) docsUI.draft = null;
+  if (state.doc === doc.slug && state.board === doc.board && !docsUI.editing) showDocsList(); // unless the user went elsewhere
 }
 
 // ---------------------------------------------------------------- properties (kind, status, linked tasks)
@@ -377,6 +405,7 @@ async function docPropsDialog(doc) {
       loadDocs();
     } catch (err) {
       fail(err);
+      loadDocs(); // the doc may have changed, or be gone
     }
   });
   openModal(form);
@@ -415,12 +444,14 @@ function resumeDraft() {
 
 /* The text being written: {board, slug (null for a new doc), root (the editor), seen(doc) ...}. `base` is the version
    the text started from; saving is refused by the server when the doc moved on. seen() then takes the new version if
-   nothing was typed, and otherwise shows it beside the text until the user says which one to keep. */
+   nothing was typed, and otherwise shows it beside the text until the user says which one to keep. lose() is for a doc
+   that was deleted meanwhile: the text stays, and saving creates the doc again. */
 function newDraft(board, doc) {
   // `at`: a doc deleted and created again starts over at rev 1, so the revision alone does not name a version
   const version = (d) => ({ rev: d.rev, at: d.created_at, title: d.title, body: d.body.replace(/\n$/, "") });
   let base = doc ? version(doc) : { rev: 0, at: null, title: "", body: "" };
   let newer = null;
+  let lost = false;
   let saving = false;
   const title = el("input", { class: "modal-title-in doc-title-in", placeholder: "Title", "aria-label": "Title", value: base.title, maxlength: 200 });
   const field = mdField({ label: "Text", placeholder: "Write in Markdown. Agents read this as data, so be specific.", value: base.body, rows: 18, cls: "doc-in" });
@@ -441,7 +472,8 @@ function newDraft(board, doc) {
     board,
     slug: doc ? doc.slug : null,
     name: () => (doc ? doc.title : title.value.trim() || "a new doc") + (board === state.board ? "" : ` (${board})`),
-    dirty: () => title.value !== base.title || field.value() !== base.body,
+    dirty: () => lost || title.value !== base.title || field.value() !== base.body,
+    lost: () => lost,
     focus: () => (doc ? field : title).focus(),
     // the doc as it is on the server now
     seen: (latest) => {
@@ -468,6 +500,13 @@ function newDraft(board, doc) {
       root.classList.add("has-newer");
       saveBtn.disabled = true;
     },
+    lose: () => {
+      if (saving || lost) return;
+      settle({ ...base, created_at: null, rev: 0 });
+      lost = true;
+      saveBtn.textContent = "Save as a new doc";
+      notice("This doc was deleted, or you no longer have access to its board.", "Your text is untouched. Saving creates the doc again, without its history and linked tasks.");
+    },
   };
   const notice = (what, hint, ...rest) => {
     newerBox.replaceChildren(el("div", { class: "d-alert warn", role: "status" }, icon("alert"), el("div", {}, el("div", { text: what }), el("div", { text: hint }))), ...rest);
@@ -477,9 +516,11 @@ function newDraft(board, doc) {
   const settle = (d) => {
     base = version(d);
     newer = null;
+    lost = false;
     newerBox.hidden = true;
     root.classList.remove("has-newer");
     saveBtn.disabled = false;
+    saveBtn.textContent = doc ? "Save" : "Create doc";
   };
   const take = (d) => {
     settle(d);
@@ -498,16 +539,19 @@ function newDraft(board, doc) {
     const body = { board, title: title.value.trim(), body: field.value(), summary: summary.value.trim() };
     saveBtn.disabled = saving = true;
     try {
-      if (doc) body.base_rev = base.rev;
+      if (lost) body.kind = doc.kind;
+      else if (doc) body.base_rev = base.rev;
       else {
         if (!/^[a-z0-9][a-z0-9-]*$/.test(target)) throw new Error("Name: a-z, 0-9 and dashes, starting with a letter or digit");
         Object.assign(body, { kind: kind.value, tasks: parseTaskIds(tasks.value) });
       }
       await writeDoc(target, body);
     } catch (e) {
-      // why was it refused? Somebody else may have saved or created the doc
-      const latest = await apiTagged(docPath(target, { board })).catch(() => null);
+      // why was it refused? Somebody else may have saved, created or deleted the doc
+      let gone = false;
+      const latest = await apiTagged(docPath(target, { board })).catch((err) => void (gone = docIsGone(err)));
       saveBtn.disabled = saving = false;
+      if (doc && gone && !lost) return draft.lose();
       if (doc && latest && (latest.rev !== base.rev || latest.created_at !== base.at)) return draft.seen(latest);
       return fail(!doc && latest ? new Error(`A doc named ${target} already exists on this board`) : e);
     }
@@ -516,7 +560,7 @@ function newDraft(board, doc) {
     if (docsUI.editing) goDocs(target); // unless the user has left the editor meanwhile
   };
   saveBtn.addEventListener("click", save);
-  const cancel = docBtn("", "Cancel", async () => (await confirmDiscard()) && goDocs(state.doc), "btn btn-ghost");
+  const cancel = docBtn("", "Cancel", async () => (await confirmDiscard()) && goDocs(lost ? null : state.doc), "btn btn-ghost");
 
   const root = el(
     "div",
