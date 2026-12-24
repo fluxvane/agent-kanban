@@ -4,6 +4,8 @@ GET  /api/docs?board=&kind=&status=&q=        the docs of a board, without their
 GET  /api/docs/<slug>?board=&rev=             one doc with its full text
 GET  /api/docs/<slug>/revisions?board=        its history, newest first
 POST /api/docs/<slug>  {board, ...}           create or change it (as OWNER, like every write of the page)
+
+The GETs carry an ETag of the answer itself (`_send_hashed`): an open page asks again on every event of the board.
 """
 
 import re
@@ -32,7 +34,7 @@ def handle_get(h, path, q):
         out = docs.get_doc(m.group(1), board=arg("board"), full=True, rev=int(rev) if rev else None)
     else:
         return False
-    h._send(200, k.dumps(out))
+    h._send_hashed(k.dumps(out))
     return True
 
 
