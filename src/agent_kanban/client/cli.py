@@ -629,12 +629,13 @@ def main(argv=None):
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
                 if a.full and not a.with_description:
                     items = k.preview_descriptions(items)
-                if a.fields:
-                    items = k.project_fields(items, a.fields.split(","))
+                fields = a.fields.split(",") if a.fields else None
+                if fields:
+                    items = k.project_fields(items, fields)
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
                     import json
 
-                    payload = k.list_table(items, a.full)
+                    payload = k.list_table(items, a.full, fields)
                     if paged:
                         payload = {"tasks": payload, "total": total, "limit": eff_limit, "offset": a.offset}
                     print(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str))

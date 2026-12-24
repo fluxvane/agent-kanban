@@ -155,10 +155,10 @@ def _add(a):
 FORMATS = ["json", "table"]
 
 
-def _table(items, full):
+def _table(items, full, fields=None):
     """k.list_table() over items with timestamps rounded: row cells have no key for tool_text()
     to recognise them by."""
-    return k.list_table(_whole_seconds(items), full)
+    return k.list_table(_whole_seconds(items), full, fields)
 
 
 def _cursor(v):
@@ -218,10 +218,11 @@ def _list(a):
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
     if full and not _flag(a, "with_description"):
         items = k.preview_descriptions(items)
-    fields = a.get("fields")
+    fields = a.get("fields") or None
     if fields:
-        items = k.project_fields(items, fields.split(",") if isinstance(fields, str) else fields)
-    out = _table(items, full) if fmt == "table" else items
+        fields = fields.split(",") if isinstance(fields, str) else fields
+        items = k.project_fields(items, fields)
+    out = _table(items, full, fields) if fmt == "table" else items
     if since is None and not paged:
         return out
     env = {}

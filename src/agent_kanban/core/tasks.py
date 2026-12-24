@@ -555,17 +555,24 @@ _TABLE_OPTIONAL = {
 }
 
 
-def list_table(items, full=False):
+def list_table(items, full=False, fields=None):
     """{"columns":[...],"rows":[[...]]}: list items without repeating every key per row.
     Compact items share the base columns in their canonical order; an optional column
     (assignee, mrs, repo, blocked_by, progress) is added only when some row has it, so
     tables without them cost nothing extra. Full items already share one key set.
+    `fields` (what the items were projected to) makes those the columns, in the same order, whether or not
+    a row has them; a null cell is a field this list shape does not carry (`description` in a compact list).
     Timestamps are left as they are."""
-    if full:
-        cols = list(items[0]) if items else []
+    present = dict.fromkeys(key for t in items for key in t)
+    usual = list(present) if full else _COMPACT_ORDER
+    if fields is not None:
+        fields = _field_names(fields)
+        cols = [c for c in usual if c in fields] + [f for f in fields if f not in usual]
+    elif full:
+        cols = usual
     else:
-        cols = [c for c in _COMPACT_ORDER if c not in _TABLE_OPTIONAL or any(c in t for t in items)]
-    return {"columns": cols, "rows": [[t[c] if c in t else _TABLE_OPTIONAL[c] for c in cols] for t in items]}
+        cols = [c for c in usual if c in present or not (items or c in _TABLE_OPTIONAL)]
+    return {"columns": cols, "rows": [[t[c] if c in t else _TABLE_OPTIONAL.get(c) for c in cols] for t in items]}
 
 
 def last_event_id():
@@ -687,9 +694,14 @@ def _page(limit, offset):
     return limit, offset
 
 
+def _field_names(fields):
+    """The names of a projection, each once, in the caller's order."""
+    return list(dict.fromkeys(f.strip() for f in fields if f and f.strip()))
+
+
 def project_fields(items, fields):
     """Keep only `fields` in each item (a caller's projection); refuses unknown field names."""
-    fields = [f.strip() for f in fields if f and f.strip()]
+    fields = _field_names(fields)
     unknown = [f for f in fields if f not in LIST_FIELDS]
     if unknown:
         raise ValueError(f"unknown field(s) {', '.join(unknown)}; fields: {', '.join(sorted(LIST_FIELDS))}")
