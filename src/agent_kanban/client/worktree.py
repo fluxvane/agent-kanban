@@ -107,7 +107,8 @@ def bind(path, agent, task, board=None, core=None):
     if core is None:
         from agent_kanban import core
 
-    if core.get_task(task) is None:
+    found = core.get_task(task)
+    if found is None or found.get("archived"):  # a server answers an archived task too: nothing to work on
         raise ValueError(f"task {task} not found")
     p = os.path.join(path, FILENAME)
     data = _read(p) or {}

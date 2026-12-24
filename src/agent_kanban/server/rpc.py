@@ -32,6 +32,7 @@ CORE = (
     "heartbeat",
     "add_event",
     "get_task",
+    "read_task",
     "list_tasks",
     "count_tasks",
     "agents",
@@ -57,6 +58,7 @@ WHITELIST = frozenset(CORE + HOOK + tuple(f"boards.{n}" for n in BOARDS))
 READ_ONLY = frozenset(
     {
         "get_task",
+        "read_task",
         "list_tasks",
         "count_tasks",
         "agents",
@@ -178,6 +180,8 @@ def _target(fn):
         return globals()[fn]
     if fn.startswith("boards."):
         return getattr(boards, fn[len("boards.") :])
+    if fn == "get_task":  # over the wire it is a read: every client sees archived tasks, however old it is
+        fn = "read_task"
     return getattr(core, fn)
 
 

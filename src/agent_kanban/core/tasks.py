@@ -423,10 +423,22 @@ def get_task(task_id, events_limit=30):
         return _get_task(c, task_id, events_limit, last=True)
 
 
+def read_task(task_id, events_limit=30):
+    """get_task for a reader: a task gc moved to the archive is answered from there, marked `archived: True`.
+    Callers that act on the result use get_task, which only knows live tasks. A live task costs one round
+    trip; the archive is asked only when there is none."""
+    t = _k.get_task(task_id, events_limit)
+    if t is None:
+        from agent_kanban.core import history  # history imports the core package
+
+        t = history.archived_task(task_id, events_limit)
+    return t
+
+
 def compact(task):
     """Narrow view for CLI/MCP callers that don't need full event history:
     id/status/lane/title/stale plus assignee/mrs (when set) and the single most recent
-    event.
+    event. An archived task keeps its `archived` mark.
     `task` is the dict shape returned by get_task/add_task/claim/update (with an
     `events` list ordered newest-first); None passes through unchanged.
 
@@ -444,6 +456,8 @@ def compact(task):
         "title": task["title"],
         "stale": task.get("stale", False),
     }
+    if task.get("archived"):
+        out["archived"] = True
     # Empty fields cost tokens in every response; only the full shape keeps them.
     for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs"):
         if task.get(f):

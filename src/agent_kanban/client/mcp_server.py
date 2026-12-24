@@ -285,12 +285,13 @@ TOOLS = {
         lambda a: _list(a),
     ),
     "kanban_get": (
-        "One task plus recent events (events_limit, default 30); compact=true: summary only.",
+        "One task plus recent events (events_limit, default 30); compact=true: summary only. archived=true: closed, gone "
+        "from the board.",
         {**S(id=INT, events_limit=INT, compact={"type": "boolean"}), "required": ["id"]},
         lambda a: (
-            k.compact(k.get_task(a["id"], a.get("events_limit", 30)))
+            k.compact(k.read_task(a["id"], a.get("events_limit", 30)))
             if _flag(a, "compact")
-            else k.get_task(a["id"], a.get("events_limit", 30))
+            else k.read_task(a["id"], a.get("events_limit", 30))
         ),
     ),
     "kanban_add": (

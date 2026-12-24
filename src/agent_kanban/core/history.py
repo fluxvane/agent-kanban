@@ -26,16 +26,59 @@ _ARCHIVE_ORDER = (
 )
 
 
-def _archived_task(payload):
-    """(task_dict, events) from one task_archive payload (JSON text); None if malformed."""
+_EVENT_KEYS = ("agent", "kind", "message", "ts")
+
+
+def archived_task(task_id, events_limit=30):
+    """One archived task in the shape of a live one (core.get_task) plus `archived: True`, or None when it is not
+    in the archive, or on a board or in a scope the caller may not see. Row and hydration share one round trip.
+    What gc deletes with the task is read from the snapshot (events, MR state) or empty (dependencies)."""
+    tid = int(task_id)
+    limit = max(1, min(int(events_limit), 1000))
+    rf, ra = authz.read_filter("board")
+    ss, sa = authz.archive_scope()
+    with k._session(write=False) as c:
+        curs = c.batch(
+            (f"SELECT board, payload FROM task_archive WHERE task_id=%s{rf}{ss}", (tid, *ra, *sa)),
+            *k._hydrate_stmts([tid]),
+            k._docs_stmt(tid),
+            last=True,
+        )
+    row = curs[0].fetchone()
+    snapshot = _snapshot(row["payload"]) if row else None
+    if snapshot is None:
+        return None
+    # a board rename updates the row, not the snapshot
+    t, events = {**snapshot["task"], "board": row["board"]}, snapshot.get("events") or []
+    hyd = k._Hydration(curs[1 : 1 + k.HYDRATE_STMTS], [tid])
+    hyd.mr[tid] = {
+        m["ref"]: {key: m.get(key) or "" for key in ("state", "pipeline_status", "pipeline_detail")}
+        for m in snapshot.get("mr_state") or []
+    }
+    hyd.apply(t, children=True)
+    newest = sorted(events, key=lambda e: (e.get("ts") or 0, e.get("id") or 0), reverse=True)[:limit]
+    t["events"] = [{key: e.get(key) for key in _EVENT_KEYS} for e in newest]
+    t["docs"] = k._docs_from(curs[1 + k.HYDRATE_STMTS])
+    t["archived"] = True
+    return t
+
+
+def _snapshot(payload):
+    """One task_archive payload (JSON text) as gc wrote it ({task, events, mr_state}); None if malformed."""
     try:
         row = json.loads(payload)
     except (TypeError, json.JSONDecodeError):
         return None
     t = row.get("task") if isinstance(row, dict) else None
-    if not isinstance(t, dict) or "id" not in t:
+    return row if isinstance(t, dict) and "id" in t else None
+
+
+def _archived_task(payload):
+    """(task_dict, events) from one task_archive payload (JSON text); None if malformed."""
+    row = _snapshot(payload)
+    if row is None:
         return None
-    t = dict(t)
+    t = dict(row["task"])
     t["links"] = _links.merged(t)
     t["mrs"] = _links.mrs_csv(t["links"])
     t["_archived"] = True
@@ -132,23 +175,14 @@ def get_closed_task(task_id):
     """One closed task by id (live or archived) with its events, or None if
     it doesn't exist or isn't closed. Live tasks go through the normal
     get_task() path (full events, current mr/links state); archived tasks
-    return the snapshot taken at archive time."""
+    return the snapshot taken at archive time (`_archived` is the web UI's name for the flag)."""
     t = k.get_task(int(task_id))
-    if t and t.get("status") in CLOSED:
-        return t
-    ss, sa = authz.archive_scope()
-    with k._session(write=False) as c:
-        row = c.execute(
-            f"SELECT payload, board FROM task_archive WHERE task_id=%s{ss}", (int(task_id), *sa), last=True
-        ).fetchone()
-    if row is not None and authz.board_role(row["board"]) is None:
-        row = None  # an archived task on a board the caller cannot read looks like a missing one
-    parsed = _archived_task(row["payload"]) if row else None
-    if parsed is None:
-        return None
-    at, events = parsed
-    at["events"] = sorted(events, key=lambda e: e.get("ts") or 0, reverse=True)
-    return at
+    if t:
+        return t if t.get("status") in CLOSED else None
+    t = archived_task(task_id, events_limit=1000)
+    if t:
+        t["_archived"] = True
+    return t
 
 
 def agent_work_log(name, board=None, limit=50, offset=0):

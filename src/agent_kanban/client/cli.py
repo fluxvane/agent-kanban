@@ -766,7 +766,7 @@ def main(argv=None):
             out = k.heartbeat(agent, task, a.note)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd in ("show", "get"):
-            t = k.get_task(a.id, a.events_limit)
+            t = k.read_task(a.id, a.events_limit)
             print(k.dumps(t if a.full and not a.compact else k.compact(t)))
         elif a.cmd == "agents":
             rows = k.agents(board=board_arg)
