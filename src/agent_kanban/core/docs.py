@@ -196,9 +196,35 @@ def _shape(row, tasks):
     return out
 
 
-def _matches(body, q):
+def _matching_lines(q):
+    """(sql, params) of the JSON list of the first [line number, line] of d.body that contain `q`. It cuts lines like
+    str.splitlines() and folds case like str.lower(), whatever the locale of the database, so that bodies stay there."""
+    body, needle = "d.body", q.lower()
+    args = []
+    for sep in "\v\f\x1c\x1d\x1e\x85\u2028\u2029":  # the line ends besides \n (a stored body has no \r)
+        body, args = f"replace({body}, %s, %s)", [*args, sep, "\n"]
+    # lower() of the C locale folds A-Z; the other capitals of the letters in `q` are replaced one by one
+    folded, fold_args = f'lower(replace({body}, %s, %s) COLLATE "C")', [*args, "\u0130", "i\u0307"]
+    sigma = "\u03c3" in needle or "\u03c2" in needle  # lower() picks one of the two by its place in the word:
+    if sigma:  # take them as equal here, and leave the choice to _matches()
+        needle = needle.replace("\u03c2", "\u03c3")
+        folded, fold_args = f"replace({folded}, %s, %s)", [*fold_args, "\u03c2", "\u03c3"]
+    for low in sorted(set(needle)):
+        for cap in sorted({low.upper(), low.title(), *"\u03f4\u1e9e\u2126\u212a\u212b"}):
+            if cap.lower() == low and cap != low and not cap.isascii():
+                folded, fold_args = f"replace({folded}, %s, %s)", [*fold_args, cap, low]
+    return (
+        "(SELECT json_agg(json_build_array(n, line) ORDER BY n) FROM (SELECT n, line FROM "
+        f"unnest(string_to_array({body}, chr(10)), string_to_array({folded}, chr(10))) WITH ORDINALITY "
+        "AS l(line, folded, n) WHERE strpos(folded, %s) > 0 ORDER BY n LIMIT %s) m)",
+        [*args, *fold_args, needle, None if sigma else _MATCHES_MAX],
+    )
+
+
+def _matches(lines, q):
+    """[{line, text}]: the first of the [number, line] pairs that contain `q`, each cut around the match."""
     q, out = q.lower(), []
-    for n, line in enumerate(body.splitlines(), 1):
+    for n, line in lines:
         at = line.lower().find(q)
         if at >= 0:
             start = max(0, at - 60)
@@ -229,13 +255,14 @@ def list_docs(board=None, kind=None, status=None, task_id=None, q=None, limit=No
         if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
             raise ValueError(f"{name} must be a non-negative integer")
     links_sql, links_args = _linked("dt.doc_id IN (SELECT id FROM docs WHERE board=%s)", [board])
+    lines_sql, lines_args = _matching_lines(q) if q else ("NULL", [])  # run after the LIMIT, so only for this page
     with _session(write=False) as c:
         total, rows, links = c.batch(
             (f"SELECT COUNT(*) AS n {_FROM} WHERE {where}", args),
             (
-                f"SELECT {_META}{', d.body' if q else ''} {_FROM} WHERE {where} "
+                f"SELECT {_META}, {lines_sql} AS lines {_FROM} WHERE {where} "
                 "ORDER BY d.updated_at DESC, d.id DESC LIMIT %s OFFSET %s",
-                [*args, limit, offset or 0],
+                [*lines_args, *args, limit, offset or 0],
             ),
             (links_sql, links_args),
             last=True,
@@ -246,8 +273,9 @@ def list_docs(board=None, kind=None, status=None, task_id=None, q=None, limit=No
         out = []
         for r in rows:
             doc = _shape(r, tasks.get(r["id"], []))
+            lines = doc.pop("lines")
             if q:
-                doc["matches"] = _matches(r["body"], q)
+                doc["matches"] = _matches(lines or [], q)
             out.append(doc)
         return {"docs": out, "total": total.fetchone()["n"]}
 
