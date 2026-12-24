@@ -144,8 +144,8 @@ real note at each phase change is still expected.
 | `kanban_attach {id, path \| data_base64}` | upload an image (png/jpeg/gif/webp) to the task's screenshot folder; answers with the `![image](…)` markdown to embed in a description or note. `path` = a file on the machine running the MCP server |
 | `kanban_render {text}` | how the board will render markdown text: the parsed block tree plus lint warnings (unclosed fence, table without a delimiter row, image or link that will not render); no side effects |
 | `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
-| `kanban_doc_get {slug, section?, full?, rev?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title). With linked tasks: `progress` {done, total} and `work`, the open ones |
-| `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once |
+| `kanban_doc_get {slug, section?, full?, rev?, history?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title); a long section gives its start and its own `outline`. `history=true`: its `revisions` instead, read one with `rev`. With linked tasks: `progress` {done, total} and `work`, the open ones |
+| `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once. `linked` / `unlinked` in the answer: the task links that changed |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
@@ -187,8 +187,10 @@ agent-kanban context --json                      # resolved board, lanes, roles,
 agent-kanban board list | board show default | board add-lane default qa | board rename old new
 agent-kanban doc list --query "drive sync"        # the board's docs (--kind, --status all, --task ID); matching lines
 agent-kanban doc show drive-sync --section "Rollout"   # a long doc prints its outline first (--full, --rev N)
-agent-kanban doc push plan.md --kind plan --task 12   # create or replace from files (--agent, --base-rev, --summary)
+agent-kanban doc push plan.md --kind plan --task 12   # create or replace from files (--agent, --base-rev, --summary, --remove-task ID)
 agent-kanban doc export ./docs-export            # every doc as <slug>.md (--force overwrites files that differ)
+agent-kanban doc history drive-sync               # its revisions, newest first
+agent-kanban doc delete drive-sync --yes          # remove it with its whole history
 agent-kanban doctor                              # D01-D09 health checks (no D07) (read-only)
 agent-kanban migrate                             # apply pending schema migrations
 agent-kanban gc --dry-run                        # what retention would archive/trim

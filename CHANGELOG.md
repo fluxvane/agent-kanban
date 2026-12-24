@@ -6,12 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Delete a doc** with its whole history, from its page or with `agent-kanban doc delete SLUG --yes`, for text that must
+  not stay. A board whose docs are deleted can be deleted too. Migration v31.
+- **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
+- `agent-kanban doc push --remove-task ID` unlinks a task.
+
 ### Changed
 - **A compact task list stops at 100 tasks.** `kanban_list` and `agent-kanban list` without `full` or a limit
   returned every matching task: 137 KB for the 769 active tasks of one server, more than an agent can read in one
   reply. Up to 100 matches the answer is unchanged. Above that it is the first 100 in the paged form that `full`
   and `limit` already use, `{tasks,total,limit,offset}` (in text mode a `showing 100 of N` footer); read on with
   `offset` / `--offset`. `offset` alone now pages too. A compact `since` poll is still capped only by an explicit `limit`.
+- **A long section of a doc is cut like a long doc.** Over 20,000 characters, `section` answers with the start of the
+  section and the outline of its subsections; `full=true` / `--full` gives all of it. Asking for the title section used to
+  return the whole doc, up to 256 KiB.
+
+### Fixed
+- **`doc push` no longer undoes changes made on the board.** Pushing an exported file sent its kind, status and task
+  links as they were at the export, which revived replaced plans and restored removed links. The export now remembers
+  them (`base` in the header) and a push sends only what the file changed; a task taken out of `tasks` is unlinked.
+- **A stale `base_rev` is refused when only the title changed**, so two people renaming a doc no longer overwrite each other.
+- `doc push` says which task links it changed instead of `unchanged`, and `doc export` onto an existing file is an error
+  instead of a traceback.
+- **Documentation:** an expired lease does not return a task to `todo`: the task turns stale and another agent takes it with
+  a forced claim. Settings for notifications, the merge poller, MR sync and identity providers are now documented.
 
 ## [0.8.0] - 2026-12-24
 

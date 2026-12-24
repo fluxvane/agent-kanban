@@ -409,11 +409,15 @@ agent-kanban doc push plan.md --kind plan --task 12   # slug from the file name;
 agent-kanban doc list --query "drive sync"            # matching docs and lines (--kind, --status all, --task)
 agent-kanban doc show drive-sync --section "Rollout"  # a doc over 20,000 characters shows its outline first
 agent-kanban doc export ./docs-export                 # every doc as <slug>.md, for grep or a backup
+agent-kanban doc history drive-sync                   # its revisions; read one with doc show drive-sync --rev 3
+agent-kanban doc delete drive-sync --yes              # remove it with its whole history, for good
 ```
 
 - An exported file starts with a header that carries `rev`. Edit the file and `doc push` it again: the push is refused
-  if the doc changed on the board meanwhile, and otherwise the header moves to the new `rev`. `export` skips a file that
-  differs from the board unless `--force` is given.
+  if the text or title changed on the board meanwhile, and otherwise the header moves to the new `rev`. Kind, status,
+  replacement and task links have no revision: the header's `base` field remembers them as they were, and a push sends
+  only the ones you changed (a task taken out of `tasks` is unlinked). `export` skips a file that differs from the board
+  unless `--force` is given.
 - A replaced doc gets status `superseded` with the slug of its replacement. It leaves the default list, and reading it
   says what to read instead. `archived` also leaves the default list.
 - Link a plan to its epic (`--task <epic id>`): an agent that claims or opens any task under that epic then gets the plan
@@ -421,7 +425,9 @@ agent-kanban doc export ./docs-export                 # every doc as <slug>.md, 
   archived them.
 - Secrets are removed before storing, as in tasks; the writer is told which lines. A doc holds at most 256 KiB.
 - `gc` keeps the newest 50 revisions of each doc. Links to tasks survive the task archive. A board that has docs
-  cannot be deleted.
+  cannot be deleted: delete the docs first.
+- Any member can delete a doc, on its page or with `doc delete`; there is no undo. Use it for text that must not stay in
+  the history, and `archived` for the rest. A doc that replaces another one cannot be deleted before that one.
 
 Anyone on the board can change text that other people's agents will follow. The history names the agent and the user of
 every change, but nothing is reviewed first: invite only people you trust.
