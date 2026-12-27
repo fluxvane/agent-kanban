@@ -29,8 +29,9 @@ BUDGET = {
     # tools_list: 4300 -> 4700 (#8038) -> 5150 (#65 attach/render) -> 5550 (#8041 blocker_kind props;
     # 5207 B measured on the merged tree) -> 5750 (backlog: the status in two enums, kanban_add status,
     # one clause each in the list and add descriptions) -> 7750 (the three docs tools, 1.75 KB, nearly all of it
-    # argument schemas; 7510 B measured).
-    "tools_list": 7750,
+    # argument schemas; 7510 B measured) -> 9200 (releases: the three kanban_release_* tools and the `release`
+    # property of add/update/list, +1.6 KB, again mostly argument schemas; 9112 B measured).
+    "tools_list": 9200,
     # 148 -> 173 B (raised 170 -> 185): a leased row now carries lease_expires_at, so a second
     # orchestrator sees the holder AND until when before claiming (ticket #8039).
     "list_item": 185,  # one compact kanban_list item as it appears on the wire

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Releases: a roadmap for each board.** A release has a name, a target date, a status, a short goal and optionally a
+  doc of the board; a card is in at most one release. `agent-kanban release add|list|show|update`, `add --release`,
+  `update --release` and `list --release`, or the `kanban_release_list`, `kanban_release_show` and
+  `kanban_release_write` tools. An epic comes alone: you are told which open children are left and add them with
+  `--with-children`. Marking a release as released while cards are open needs `--force`. Archived cards keep counting.
+  See "Releases" in `docs/OPERATIONS.md`. Migration v31.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

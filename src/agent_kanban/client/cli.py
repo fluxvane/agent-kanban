@@ -16,6 +16,9 @@
   agent-kanban board list|show|add-lane|rename
   agent-kanban doc list [--kind plan] | doc show SLUG [--section "Steps"]   # the board's shared docs
   agent-kanban doc push plan.md --kind plan --task 12 | doc export ./docs-export
+  agent-kanban release add v1 --date 2026-03-31 --goal "Sharing" | release list | release show v1
+  agent-kanban release update v1 --task 12 --with-children | release update v1 --status released
+  agent-kanban update 12 MAIN --release v1   # or: add "title" --release v1; list --release v1
   agent-kanban repo link acme/team/be-app --board acme   # lets that board resolve be-app!12 (also: unlink, list)
   agent-kanban doctor [--json]
   agent-kanban gc [--dry-run] [--json]   # retention: archive old closed tasks, trim heartbeats
@@ -96,6 +99,7 @@ def _parser():
     x.add_argument("--query", help="only tasks whose title or description contains this text (case-insensitive)")
     x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="only blocked tasks with this blocker kind")
     x.add_argument("--all", action="store_true")
+    x.add_argument("--release", help="only the cards of this release")
     x.add_argument(
         "--full",
         action="store_true",
@@ -127,6 +131,7 @@ def _parser():
         help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
     )
     x.add_argument("--op-id")
+    x.add_argument("--release", help="put the new task into this release")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
     x.add_argument("--parent", type=int, help="parent task id (epic > story/task/bug > subtask)")
     x.add_argument(
@@ -174,6 +179,8 @@ def _parser():
         "--worktree", help="bind this directory (a git worktree) to the task and write its .agent-kanban.toml"
     )
     x.add_argument("--clear-worktree", action="store_true", help="unbind the task's worktree")
+    x.add_argument("--release", help="put the task into this release; '' takes it out")
+    x.add_argument("--with-children", action="store_true", help="with --release on an epic: add its open children too")
     x.add_argument("--op-id")
     x.add_argument(
         "--force",
@@ -302,6 +309,31 @@ def _parser():
     _globals(y, suppress=True)
     y.add_argument("folder")
     y.add_argument("--force", action="store_true", help="overwrite files that differ")
+    x = s.add_parser("release", help="the board's roadmap: releases and the cards in them")
+    _globals(x, suppress=True)
+    rl = x.add_subparsers(dest="release_cmd", required=True)
+    y = rl.add_parser("list")
+    _globals(y, suppress=True)
+    y.add_argument("--status", help="planned, active, released, cancelled or all (default: all but cancelled)")
+    y = rl.add_parser("show", help="counts per status, blocked cards, cards waiting outside the release")
+    _globals(y, suppress=True)
+    y.add_argument("name")
+    for name in ("add", "update"):
+        y = rl.add_parser(name)
+        _globals(y, suppress=True)
+        y.add_argument("name")
+        if name == "update":
+            y.add_argument("--name", dest="new_name", help="rename the release")
+            y.add_argument("--remove-task", type=int, action="append", help="take this task out (repeatable)")
+        y.add_argument("--date", help="target date YYYY-MM-DD; '' clears it")
+        y.add_argument("--status", help="planned, active, released or cancelled")
+        y.add_argument("--goal", help="a short goal")
+        y.add_argument("--doc", help="slug of a doc of the board; '' unlinks it")
+        y.add_argument("--task", type=int, action="append", help="put this task into the release (repeatable)")
+        y.add_argument("--with-children", action="store_true", help="with an epic in --task: add its open children too")
+        y.add_argument("--force", action="store_true", help="mark as released although cards are still open")
+        y.add_argument("--agent", help="who writes (default: the worktree binding, else MAIN)")
+        y.add_argument("--op-id")
     x = s.add_parser("mcp")
     _globals(x, suppress=True)
     x = s.add_parser("serve")
@@ -530,6 +562,105 @@ def _doc(a, k, board, as_json):
     return 0
 
 
+def _offer_note(release, ids):
+    """Adding an epic does not pull its children in: say which are left and how to add them."""
+    listed = " ".join(f"#{i}" for i in ids)
+    print(
+        f"note: {len(ids)} open child task(s) of the epic are in no release: {listed}; "
+        f"add them with: --release {release!r} --with-children (or release update --task)",
+        file=sys.stderr,
+    )
+
+
+def _release_date(r):
+    if not r["target_date"]:
+        return "no date"
+    if r["status"] in ("released", "cancelled"):
+        return r["target_date"]
+    days = r["days_left"]
+    left = "today" if days == 0 else f"in {days}d" if days > 0 else f"{-days}d ago"
+    return f"{r['target_date']} ({left})"
+
+
+def _release_line(r):
+    extra = "".join(
+        [
+            " LATE" if r["late"] else "",
+            f", {r['blocked']} blocked" if r["blocked"] else "",
+            f", {r['decisions']} decision(s)" if r["decisions"] else "",
+        ]
+    )
+    done = f"{r['progress']['done']}/{r['progress']['total']} done"
+    return f"{r['name']}  [{r['status']}]  {_release_date(r)}  {done}{extra}"
+
+
+def _release(a, k, board, as_json):
+    """`agent-kanban release ...`."""
+    if a.release_cmd == "list":
+        out = k.list_releases(board=board, status=a.status)
+        if as_json:
+            print(k.dumps(out))
+            return
+        star = board == "*" or os.environ.get("KANBAN_BOARD") == "*"
+        for r in out["releases"]:
+            print((f"[{r['board']}] " if star else "") + _release_line(r))
+        print(f"{len(out['releases'])} release(s)")
+    elif a.release_cmd == "show":
+        r = k.get_release(a.name, board=board)
+        if as_json:
+            print(k.dumps(r))
+            return
+        print(_release_line(r))
+        if r["goal"]:
+            print(r["goal"])
+        if r["doc"]:
+            print(f"doc: {r['doc']}")
+        if r["counts"]:
+            print(", ".join(f"{s}: {n}" for s, n in sorted(r["counts"].items())))
+        done = [c for c in r["cards"] if c["status"] in ("done", "cancelled")]
+        blocked = [c for c in r["cards"] if c["status"] == "blocked"]
+        other = [c for c in r["cards"] if c not in done and c not in blocked]
+        for title, cards in (("blocked", blocked), ("open", other), ("done", done)):
+            if cards:
+                print(f"{title}:")
+            for c in cards:
+                why = f": {c['blocker_kind']}" if c.get("blocker_kind") else ""
+                waits = c.get("waits_for")
+                outside = "  waits outside the release for " + " ".join(f"#{i}" for i in waits) if waits else ""
+                print(f"  #{c['id']:<4} [{c['status']}{why}] {c['title']}{outside}")
+    else:
+        agent = a.agent
+        if not agent:
+            from agent_kanban.client import worktree
+
+            agent = (worktree.find_binding(os.getcwd()) or {}).get("agent") or "MAIN"
+        fields = {
+            "name": getattr(a, "new_name", None),
+            "target_date": a.date,
+            "status": a.status,
+            "goal": a.goal,
+            "doc": a.doc,
+            "tasks": a.task,
+            "remove_tasks": getattr(a, "remove_task", None),
+        }
+        out = k.write_release(
+            a.name,
+            agent,
+            board=board,
+            op_id=a.op_id,
+            create=a.release_cmd == "add",
+            with_children=a.with_children,
+            force=a.force,
+            **{key: value for key, value in fields.items() if value is not None},
+        )
+        if as_json:
+            print(k.dumps(out))
+        else:
+            print(f"{'created' if out['created'] else 'updated'} release {out['release']} [{out['status']}]")
+        if out.get("release_offer"):
+            _offer_note(out["release"], out["release_offer"])
+
+
 def _hook(event):
     """Run a hook without ever failing the Claude tool call: always exit 0, and
     give up after hooks.timeout_secs (default 3) so a busy DB can't stall it."""
@@ -589,6 +720,9 @@ def main(argv=None):
         authz.set_current(authz.system())
     as_json = getattr(a, "json", False)
     board_arg = getattr(a, "board", None)
+    # `release` goes on the wire only when the user gave it: an older server refuses an argument it does not know.
+    release = getattr(a, "release", None)
+    release_kw = {} if release is None else {"release": release}
     try:
         if remote.configured():
             if a.cmd in remote.LOCAL_ONLY_COMMANDS:
@@ -612,10 +746,18 @@ def main(argv=None):
                 blocker_kind=a.blocker_kind,
                 limit=eff_limit,
                 offset=a.offset,
+                **release_kw,
             )
             total = (
                 k.count_tasks(
-                    a.status, a.lane, a.assignee, a.all, board=board_arg, q=a.query or None, blocker_kind=a.blocker_kind
+                    a.status,
+                    a.lane,
+                    a.assignee,
+                    a.all,
+                    board=board_arg,
+                    q=a.query or None,
+                    blocker_kind=a.blocker_kind,
+                    **release_kw,
                 )
                 if paged
                 else None
@@ -665,6 +807,7 @@ def main(argv=None):
                 depends_on=[int(i) for i in a.depends_on.split(",")] if a.depends_on else None,
                 parent_id=a.parent,
                 type=a.type,
+                **release_kw,
             )
             print(k.dumps(t) if as_json else f"created #{t['id']}")
         elif a.cmd == "claim":
@@ -716,12 +859,16 @@ def main(argv=None):
                 type=a.type,
                 worktree="" if a.clear_worktree else (wt_path or None),
                 blocker_kind=a.blocker_kind,
+                **release_kw,
+                **({"with_children": True} if a.with_children else {}),
             )
             if wt_path:
                 from agent_kanban.client import worktree as _wt
 
                 _wt.bind(wt_path, a.agent, a.id, board=board_arg, core=k)
             print(k.dumps(out) if as_json else "ok")
+            if out.get("release_offer"):
+                _offer_note(out["release"], out["release_offer"])
         elif a.cmd == "move":
             out = k.update(a.id, a.agent, op_id=a.op_id, lane=a.lane)
             print(k.dumps(out) if as_json else "ok")
@@ -822,6 +969,8 @@ def main(argv=None):
                     raise ValueError("give the description text, or --clear to remove it")
                 boards.update_board(a.name, description="" if a.clear else a.text)
                 print("ok")
+        elif a.cmd == "release":
+            _release(a, k, board_arg, as_json)
         elif a.cmd == "doc":
             code = _doc(a, k, board_arg, as_json)
             if code:

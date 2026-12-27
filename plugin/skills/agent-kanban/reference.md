@@ -124,11 +124,11 @@ real note at each phase change is still expected.
 | Tool | Use |
 | --- | --- |
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
-| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
+| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, release?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?, release?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?, release?, with_children?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
@@ -137,6 +137,9 @@ real note at each phase change is still expected.
 | `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
 | `kanban_doc_get {slug, section?, full?, rev?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title). With linked tasks: `progress` {done, total} and `work`, the open ones |
 | `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once |
+| `kanban_release_list {board?, status?}` | the roadmap: releases by target date with `progress`, `blocked`, `decisions`, `late`; `board:"*"` = all boards |
+| `kanban_release_show {release, board?, full?}` | one release: `counts` per status and its open `cards` (`full`: done ones too), each with `blocker_kind` and `waits_for` (dependencies outside the release) |
+| `kanban_release_write {release, agent, create?, name?, target_date?, status?, goal?, doc?, tasks?, remove_tasks?, with_children?, force?, op_id?, board?}` | create (`create:true`) or change a release; `name` renames; `''` clears the date, goal or doc |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
@@ -145,6 +148,11 @@ no children. Without `type`, a new task follows its parent: none or an epic give
 
 `kanban_get` and `kanban_claim` list `docs`: the active docs linked to the task, its parent or its epic, plans first
 (at most 20). A superseded doc is replaced by its successor. Link a plan to the epic once and every child shows it.
+
+**Releases** (roadmap). A card is in at most one release: `release` on `kanban_add`/`kanban_update` (`''` removes it)
+or `tasks` on `kanban_release_write`. Adding an epic does not add its children: the answer's `release_offer` lists the
+open ones that are in no release, and `with_children:true` adds them. `status:"released"` with open cards is refused,
+naming them, unless `force:true`: release only when the user or orchestrator asked for it.
 
 The MCP tools only appear in sessions where the `kanban` MCP server is registered (by the plugin, or
 `claude mcp add`) and that started after registration. If you don't see them, use the CLI; it's identical.
@@ -175,6 +183,9 @@ agent-kanban show 8                              # task + events
 agent-kanban agents                              # heartbeat ages, STALE flags
 agent-kanban context --json                      # resolved board, lanes, roles, db path, event_cursor
 agent-kanban board list | board show default | board add-lane default qa | board rename old new
+agent-kanban release add v1 --date 2026-03-31    # roadmap; also: release list | release show v1
+agent-kanban update 8 MAIN --release v1          # '' takes the card out; on an epic add --with-children
+agent-kanban release update v1 --status released # refused while cards are open, unless --force
 agent-kanban doctor                              # D01-D08 health checks (no D07) (read-only)
 agent-kanban migrate                             # apply pending schema migrations
 agent-kanban gc --dry-run                        # what retention would archive/trim

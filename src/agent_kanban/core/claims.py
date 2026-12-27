@@ -4,7 +4,7 @@ import json
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
-from agent_kanban.core import boards, hierarchy
+from agent_kanban.core import boards, hierarchy, releases
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
 from agent_kanban.core import repos as _repos
@@ -405,12 +405,16 @@ def update(
     type=None,
     worktree=None,
     blocker_kind=None,
+    release=None,
+    with_children=False,
 ):
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     if worktree is not None:
         worktree = _worktree_clean(worktree)
     blocker_kind = _blocker_kind(blocker_kind)
+    if release is not None:
+        release = releases.assign_value(release)
     note_only = (
         status is None
         and assignee is None
@@ -418,6 +422,7 @@ def update(
             x is None
             for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
         )
+        and release is None
     )
     with _session(write=True) as c:
         tid = int(task_id)
@@ -433,6 +438,9 @@ def update(
             # The hierarchy around the task: its parent's type and its children's types.
             stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
             stmts.append(("SELECT DISTINCT type FROM tasks WHERE parent_id=%s", (tid,)))
+        release_at = n + len(stmts)
+        if release is not None:
+            stmts += releases.assign_reads(tid, release)
         if mr or link:
             stmts.append(_repos.for_task_stmt(tid))  # always last: read as curs[-1]
         curs = c.batch(*pre, *stmts)
@@ -478,6 +486,7 @@ def update(
             or type_changed
             or repo_changed
             or paths_changed
+            or release is not None
         )
         check_update(
             dict(r), agent, status=status, assignee=assignee, lane=lane, other_fields=other_fields, role=_role(agent)
@@ -630,6 +639,12 @@ def update(
                 a.append(val)
         a.append(tid)
         writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a), *mr_writes]
+        offer = []
+        if release is not None:
+            release_writes, offer = releases.assign_writes(
+                curs[release_at : release_at + 3], tid, r["board"], release, with_children, agent
+            )
+            writes += release_writes
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would
@@ -679,6 +694,8 @@ def update(
         # Round trip 2: the writes and the response together.
         curs = c.batch(*writes, *_task_stmts(tid), last=not op_id)
         out = _task_from(curs[len(writes) :])
+        if offer:
+            out["release_offer"] = offer
         if op_id:
             c.batch(*_store_op_stmts(op_id, out, "update"), last=True)
         return out

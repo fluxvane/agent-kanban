@@ -35,6 +35,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `boards.py` | Board resolution (arg > env > `.agent-kanban.toml` > git repo > `default`) and board admin |
 | `links.py`, `pathglobs.py`, `redact.py` | Task links, glob overlap heuristic, secret redaction |
 | `docs.py` | Shared Markdown docs of a board: revisions, outline/sections, `write_doc` (body with `base_rev`, `edits` or `append`), task links. File format of `doc push`/`export`: `client/docfiles.py` |
+| `releases.py` | A board's releases (roadmap): dates, counts, `late`, one release per card, the open-cards gate |
 | `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
 
 **Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
