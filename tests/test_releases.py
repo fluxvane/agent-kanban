@@ -8,11 +8,12 @@ import sys
 import time
 import unittest
 from datetime import date, datetime, timedelta
+from unittest import mock
 
 from agent_kanban import core as k
 from agent_kanban.auth import authz
 from agent_kanban.client import remote
-from agent_kanban.core import boards
+from agent_kanban.core import boards, releases
 from agent_kanban.storage import gc
 from tests.authz_helpers import AuthzCase
 from tests.helpers import McpClient, McpToolError, TempDBTestCase, WebServer
@@ -225,6 +226,14 @@ class TestEpics(TempDBTestCase):
         self.assertEqual(self.in_release(), [self.epic, self.open, self.parked])
         self.assertEqual(self.in_release("v2"), [self.planned])
 
+    def test_confirming_an_offer_leaves_a_child_planned_elsewhere_meanwhile(self):
+        out = change("v1", tasks=[self.epic])
+        self.assertEqual(out["release_offer_of"], [self.epic])
+        change("v2", tasks=[self.open])  # a teammate, while the confirmation is open
+        change("v1", tasks=out["release_offer_of"], with_children=True)
+        self.assertEqual(self.in_release(), [self.epic, self.parked])
+        self.assertIn(self.open, self.in_release("v2"))
+
     def test_with_children_through_the_release_write(self):
         out = change("v1", tasks=[self.epic], with_children=True)
         self.assertEqual(out["added"], [self.epic, self.open, self.parked])
@@ -286,6 +295,25 @@ class TestBoards(TempDBTestCase):
             make("v1", board="a")
 
 
+class TestConcurrentMove(TempDBTestCase):
+    def test_removing_a_card_that_just_moved_leaves_it_where_it_went(self):
+        card = add()
+        make("v1", tasks=[card])
+        make("v2")
+        leave = releases._leave_stmt
+
+        def moved_first(ids, release_id):
+            change("v2", tasks=[card])  # commits on its own connection, after the removal read the membership
+            return leave(ids, release_id)
+
+        with mock.patch.object(releases, "_leave_stmt", moved_first):
+            out = change("v1", remove_tasks=[card])
+        self.assertEqual(out["removed"], [])
+        self.assertEqual([c["id"] for c in k.get_release("v2")["cards"]], [card])
+        events = [e["message"] for e in k.get_task(card)["events"] if e["kind"] == "release"]
+        self.assertNotIn("removed from v1", events)
+
+
 class TestAccess(AuthzCase):
     def setUp(self):
         super().setUp()
@@ -311,6 +339,20 @@ class TestAccess(AuthzCase):
             self.assertEqual(k.list_releases(board="*")["releases"], [])
         with self.assertRaises(authz.AuthRequired):
             k.list_releases(board="alpha")
+
+    def test_a_hidden_dependency_does_not_tell_whether_it_is_in_the_release(self):
+        with authz.use(self.principals["viewer"]):
+            inside = k.add_task("private, in the release", board="alpha")["id"]
+            outside = k.add_task("private, not in it", board="alpha")["id"]
+            k.write_release("v1", "W1", board="alpha", tasks=[inside])
+        with self.as_system():
+            card = k.add_task("shared", board="alpha")["id"]
+            k.update(card, "OWNER", add_depends_on=[inside, outside])
+            self.sql("UPDATE tasks SET user_id=%s WHERE id=%s", (self.users["editor"]["id"], card))
+            k.write_release("v1", "OWNER", board="alpha", tasks=[card])
+        with authz.use(self.principals["editor"]):
+            (row,) = k.get_release("v1", board="alpha")["cards"]
+        self.assertEqual(row["waits_for"], [inside, outside])
 
     def test_cards_another_user_may_not_see_are_left_out(self):
         with authz.use(self.principals["viewer"]):

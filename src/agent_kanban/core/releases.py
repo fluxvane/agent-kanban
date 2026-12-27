@@ -142,6 +142,9 @@ def get_release(release, board=None):
     board, release = _board(board), _name(release)
     authz.require(board, "read")
     scope, scope_args = authz.task_scope()
+    # A dependency the caller cannot see counts as outside the release wherever it is: saying otherwise would tell
+    # its membership.
+    other_scope, other_args = authz.task_scope(alias="other")
     with _session(write=False) as c:
         row_cur, card_cur, wait_cur = c.batch(
             (f"SELECT {_META} {_FROM} WHERE {_BY_NAME}", (board, release)),
@@ -151,9 +154,9 @@ def get_release(release, board=None):
                 "JOIN tasks ON tasks.id = rt.task_id JOIN task_deps dep ON dep.task_id = tasks.id "
                 f"JOIN tasks other ON other.id = dep.depends_on WHERE {_BY_NAME} "
                 f"AND tasks.status NOT IN {_CLOSED_SQL} AND other.status != 'done' AND NOT EXISTS "
-                "(SELECT 1 FROM release_tasks o WHERE o.task_id = dep.depends_on AND o.release_id = r.id)"
+                f"(SELECT 1 FROM release_tasks o WHERE o.task_id = dep.depends_on AND o.release_id = r.id{other_scope})"
                 f"{scope} ORDER BY dep.task_id, dep.depends_on",
-                (board, release, *scope_args),
+                (board, release, *other_args, *scope_args),
             ),
             last=True,
         )
@@ -184,6 +187,13 @@ def lookup_stmt(board, release):
     return (f"SELECT r.id, r.name FROM releases r WHERE {_BY_NAME} FOR SHARE", (board, release))
 
 
+def _leave_stmt(task_ids, release_id):
+    return (
+        "DELETE FROM release_tasks WHERE task_id = ANY(%s::bigint[]) AND release_id=%s RETURNING task_id",
+        (task_ids, release_id),
+    )
+
+
 def member_stmt(task_ids, release_id):
     """Put cards into a release, taking them out of any other one."""
     return (
@@ -198,7 +208,8 @@ def _children_stmt(parents, board_sql, board_args):
     already planned elsewhere is left where it is, and so is one of another board."""
     scope, scope_args = authz.task_scope()
     return (
-        "SELECT id FROM tasks WHERE parent_id IN (SELECT id FROM tasks WHERE id = ANY(%s::bigint[]) AND type='epic') "
+        "SELECT id, parent_id FROM tasks WHERE parent_id IN "
+        "(SELECT id FROM tasks WHERE id = ANY(%s::bigint[]) AND type='epic') "
         f"AND board={board_sql} AND status NOT IN {_CLOSED_SQL} "
         f"AND NOT EXISTS (SELECT 1 FROM release_tasks rt WHERE rt.task_id = tasks.id){scope} ORDER BY id",
         (parents, *board_args, *scope_args),
@@ -369,7 +380,8 @@ def write_release(
             raise ValueError(f"doc {doc!r} not found on board {board!r}")
         if lost := set(ids) - set(live):
             raise ValueError(f"task {min(lost)} not found on board {board!r}")
-        kids = [r["id"] for r in curs[4] if r["id"] not in ids]
+        children = [r for r in curs[4] if r["id"] not in ids]
+        kids = [r["id"] for r in children]
         if with_children:
             link += kids
 
@@ -431,7 +443,9 @@ def write_release(
             writes.append(member_stmt(joined, rid))
             writes += _joined_events([t for t in joined if live.get(t, True)], before, final_name, agent)
         if left:
-            writes.append(("DELETE FROM release_tasks WHERE task_id = ANY(%s::bigint[])", (left,)))
+            # Only what is still in this release: another writer may have moved a card since it was read.
+            gone = {r["task_id"] for r in c.execute(*_leave_stmt(left, rid))}
+            left = [t for t in left if t in gone]
             writes += [_event_stmt(t, agent, "release", f"removed from {final_name}") for t in left if live[t]]
         cards = c.batch(*writes, _cards_stmt("r.id=%s", [rid]))[-1]
         if final_status == "released" and old_status != "released" and not force:
@@ -448,6 +462,8 @@ def write_release(
         }
         if kids and not with_children:
             out["release_offer"] = kids
+            # the epics offering them: confirming with these and with_children adds only cards still in no release
+            out["release_offer_of"] = sorted({r["parent_id"] for r in children})
         if op_id:
             c.batch(*_store_op_stmts(op_id, out, "write_release"), last=True)
     if new_board:

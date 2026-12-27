@@ -50,10 +50,12 @@ async function loadReleases() {
 // An epic does not bring its children: offer to add the open ones.
 async function assignRelease(board, release, ids) {
   const out = await post("/api/releases", { board, release, tasks: ids });
+  // confirmed with the epics, not the listed ids: a child planned elsewhere while the dialog is open stays there
+  const epics = out.release_offer_of || [];
   const offer = out.release_offer || [];
   if (!offer.length) return;
   const text = `${plural(offer.length, "open task")} under the epic ${offer.length === 1 ? "is" : "are"} in no release: ${hashes(offer)}.`;
-  if (await confirmDialog("Add the epic's open tasks too?", text, `Add to ${release}`)) await post("/api/releases", { board, release, tasks: offer });
+  if (await confirmDialog("Add the epic's open tasks too?", text, `Add to ${release}`)) await post("/api/releases", { board, release, tasks: epics, with_children: true });
 }
 
 // The drawer's "Release" property of a task.
@@ -214,7 +216,9 @@ function renderRoadmap() {
 
 // ---------------------------------------------------------------- create + edit
 function releaseDialog(r) {
-  const choices = visibleBoards();
+  // an existing release keeps its own board, also when the picker does not list it (archived): an empty board
+  // would be resolved to the server's default and edit a namesake there
+  const choices = r ? [{ name: r.board }] : visibleBoards();
   if (!choices.length) return fail(new Error("No boards yet"));
   const board = el("select", { class: "input" }, choices.map((b) => el("option", { value: b.name, text: b.name })));
   board.value = r ? r.board : state.board !== "*" ? state.board : choices[0].name;
@@ -253,7 +257,7 @@ function releaseDialog(r) {
     e.preventDefault();
     const title = name.value.trim();
     if (!title) return name.focus();
-    const body = { board: board.value, release: r ? r.name : title, target_date: date.value, status: status.value, goal: goal.value, doc: doc.value };
+    const body = { board: r ? r.board : board.value, release: r ? r.name : title, target_date: date.value, status: status.value, goal: goal.value, doc: doc.value };
     if (!r) body.create = true;
     else if (title !== r.name) body.name = title;
     try {

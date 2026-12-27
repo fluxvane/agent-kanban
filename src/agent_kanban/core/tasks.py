@@ -21,6 +21,7 @@ from agent_kanban.core._base import (
     _priority,
     _stale,
 )
+from agent_kanban.core.deps import GRAPH_LOCK
 from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_stmts
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
@@ -68,6 +69,8 @@ def add_task(
         # Round trip 1: idempotency check, board bootstrap and every reference we must validate.
         refs = dep_ids + ([parent_id] if parent_id is not None else [])
         pre = _op_stmts(op_id)
+        if parent_id is not None:
+            pre.append(GRAPH_LOCK)  # a concurrent update() must not change the parent's type under this check
         curs = c.batch(
             *pre,
             boards.ensure_stmt(b),

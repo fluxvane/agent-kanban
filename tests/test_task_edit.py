@@ -12,6 +12,7 @@ from unittest import mock
 from agent_kanban import core as k
 from agent_kanban.auth import authz
 from agent_kanban.client import cli, mcp_server
+from agent_kanban.core import hierarchy
 from tests.helpers import HANG_GUARD_SECS, TempDBTestCase, WebServer
 from tests.test_remote_e2e import RemoteCase
 
@@ -341,6 +342,40 @@ class TestOlderServer(TempDBTestCase):
             self.assertEqual(code, 0, err)
             failed, text = mcp_call("kanban_update", id=tid, agent="MAIN", note="hi")
             self.assertFalse(failed, text)
+
+
+class TestParentRaces(TempDBTestCase):
+    def test_a_child_added_while_its_parent_becomes_a_subtask_is_refused(self):
+        story = k.add_task("story")["id"]
+        card = k.add_task("card")["id"]
+        refused = []
+
+        def add_child():
+            try:
+                k.add_task("child", parent_id=card)
+            except ValueError as e:
+                refused.append(str(e))
+
+        other = threading.Thread(target=add_child)
+        check = hierarchy.check_children
+
+        def with_a_concurrent_add(kind, child_types):
+            check(kind, child_types)  # the edit has read the children; it has not committed yet
+            other.start()
+            other.join(1)  # without the lock the child is in by now
+
+        with mock.patch.object(hierarchy, "check_children", with_a_concurrent_add):
+            k.update(card, "OWNER", type="subtask", parent_id=story)
+        other.join(HANG_GUARD_SECS)
+        self.assertEqual(k.get_task(card)["children"], [])
+        self.assertEqual(len(refused), 1)
+
+    def test_a_fractional_id_names_no_task(self):
+        first = k.add_task("first")["id"]
+        card = k.add_task("card")["id"]
+        with self.assertRaisesRegex(ValueError, "must be an integer"):
+            k.update(card, "OWNER", add_depends_on=[first + 0.5])
+        self.assertEqual(k.get_task(card)["depends_on"], [])
 
 
 class TestEditWithRelease(TempDBTestCase):

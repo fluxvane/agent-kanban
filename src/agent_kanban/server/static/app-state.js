@@ -383,7 +383,9 @@ function renderFilters() {
   state.type = fillChipPairs("f-type", TYPES.map((t) => [t, TYPE_META[t].label]), state.type, "All");
   const epics = knownEpics();
   state.epic = fillChipPairs("f-epic", [...epics.map(([id, title]) => [String(id), `#${id} ${title}`]), [HIER.NO_EPIC, "No epic"]], state.epic, "All");
-  const releases = [...new Set(data.tasks.map((t) => t.release).filter(Boolean))].sort();
+  // the selected release stays an option with no card on the board: dropping it would show every other card
+  const chosen = state.release === NO_RELEASE ? "" : state.release;
+  const releases = [...new Set([...data.tasks.map((t) => t.release), chosen].filter(Boolean))].sort();
   state.release = fillChipPairs("f-release", [...releases.map((r) => [r, r]), [NO_RELEASE, "No release"]], state.release, "All");
   // a board without releases has nothing to filter by
   $("#f-release").closest(".chip-select").hidden = !releases.length && !state.release;

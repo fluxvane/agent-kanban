@@ -62,6 +62,14 @@ class TestReleasesApi(TempDBTestCase):
 
 
 class TestRoadmapTab(unittest.TestCase):
+    def test_writes_name_the_release_s_board_and_keep_a_chosen_empty_release(self):
+        src = read("app-roadmap.js")
+        self.assertIn("const choices = r ? [{ name: r.board }] : visibleBoards();", src)
+        self.assertIn("board: r ? r.board : board.value,", src)
+        self.assertIn("tasks: epics, with_children: true", src)
+        self.assertIn("data.tasks.map((t) => t.release), chosen]", read("app-state.js"))
+        self.assertIn('state.release = "";\n  leaveDoc();', read("app-board.js"))
+
     def test_the_tab_is_last_and_its_script_loads_before_the_app_starts(self):
         tabs = re.findall(r'^  \["([a-z]+)", "[A-Za-z]+", "[a-z-]+"\],$', read("app-state.js"), re.M)
         self.assertEqual(tabs[8:], ["roadmap"])

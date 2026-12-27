@@ -137,6 +137,8 @@ def _norm_task_ids(ids):
     """Normalize a list of task ids to unique ints, or raise (existence is checked by the caller)."""
     out = []
     for i in ids or []:
+        if isinstance(i, float) and not i.is_integer():  # int() would silently name another task
+            raise ValueError(f"task id must be an integer, got {i!r}")
         try:
             tid = int(i)
         except (TypeError, ValueError):

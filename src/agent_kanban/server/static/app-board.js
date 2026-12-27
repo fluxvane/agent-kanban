@@ -416,6 +416,7 @@ $("#f-board").addEventListener("change", (e) => {
 });
 function selectBoard(name) {
   state.board = name;
+  state.release = "";
   leaveDoc(); // a doc belongs to one board
   leaveReleases(); // and so does a release
   agentsData = null;
