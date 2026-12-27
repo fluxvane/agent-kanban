@@ -29,12 +29,14 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
 | `tasks.py` | `add_task`, hydration (links, deps, children and ancestors, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
 | `claims.py` | `claim` (WIP limits, deps, path-overlap warning), `update`, `pause` |
+| `deps.py` | Editing the dependencies of an existing task: the graph lock and circle detection |
 | `presence.py` | `heartbeat`, `add_event`, `agents`, presence upserts |
 | `views.py` | `board_view`, `needs_me`, `context` |
 | `transitions.py` | State machine and role rules (`check_update`, `role_of`) |
 | `boards.py` | Board resolution (arg > env > `.agent-kanban.toml` > git repo > `default`) and board admin |
 | `links.py`, `pathglobs.py`, `redact.py` | Task links, glob overlap heuristic, secret redaction |
 | `docs.py` | Shared Markdown docs of a board: revisions, outline/sections, `write_doc` (body with `base_rev`, `edits` or `append`), task links. File format of `doc push`/`export`: `client/docfiles.py` |
+| `releases.py` | A board's releases (roadmap): dates, counts, `late`, one release per card, the open-cards gate |
 | `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
 
 **Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
@@ -85,7 +87,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 3. `app-state.js`
 4. the views: `app-board.js`, `app-needs.js`, `app-backlog.js` (the Backlog tab: `backlog` tasks, kept off the
    board), `app-agents.js`, `app-metrics.js`, `app-history.js`
-5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`)
+5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`),
+   `app-roadmap.js` (the Roadmap tab and putting cards into releases; API in `routes/releases.py`)
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
 

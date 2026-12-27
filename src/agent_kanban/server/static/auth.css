@@ -1,8 +1,15 @@
-/* Agent Kanban — sign-in screen, user menu, board members. Uses the tokens from app.css. */
-.auth-gate { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg); padding: 16px; }
+/* Agent Kanban — sign-in screen, user menu, board members. */
+.auth-gate {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; overflow: auto;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border-strong) .8px, transparent 1px),
+    radial-gradient(ellipse at 35% 40%, var(--accent-soft), transparent 55%),
+    radial-gradient(ellipse at 68% 62%, color-mix(in srgb, var(--mint) 14%, transparent), transparent 45%);
+  background-size: 20px 20px, cover, cover;
+}
 .auth-card { width: min(400px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 32px 28px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-lg); text-align: center; }
-.auth-logo { width: 48px; height: 48px; border-radius: 13px; align-self: center; margin-bottom: 4px; }
-.auth-card h1 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
+.auth-logo { width: 56px; height: 56px; align-self: center; margin-bottom: 4px; }
+.auth-card h1 { margin: 0; font-size: 26px; font-weight: 750; letter-spacing: -.045em; }
 .auth-card p { margin: 0; }
 .auth-lead { color: var(--text-2); margin-bottom: 8px !important; }
 .auth-btn { height: 42px; justify-content: center; text-decoration: none; font-size: 14.5px; }

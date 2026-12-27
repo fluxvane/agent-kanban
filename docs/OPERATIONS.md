@@ -395,6 +395,39 @@ agent-kanban doc export ./docs-export                 # every doc as <slug>.md, 
 Anyone on the board can change text that other people's agents will follow. The history names the agent and the user of
 every change, but nothing is reviewed first: invite only people you trust.
 
+## Releases (roadmap)
+
+A release belongs to one board: a name (unique on the board, not `none`), a target date (`YYYY-MM-DD`, may be empty), a
+status (`planned`, `active`, `released`, `cancelled`), a short goal and optionally the slug of a doc of the board. A card
+is in at most one release. Releases are shared by the board's members; counts and card lists hold only the cards the
+reader may see.
+
+```bash
+agent-kanban release add v1 --date 2026-03-31 --goal "Album sharing" --doc sharing-plan
+agent-kanban add "Share links" --release v1          # a new card in the release
+agent-kanban update 12 MAIN --release v1             # move a card in; --release '' takes it out
+agent-kanban release update v1 --task 13 --task 14   # several at once; --remove-task 14
+agent-kanban list --release v1                       # its active tasks (add --all for closed and backlog)
+agent-kanban release list                            # by target date, undated last (--status all)
+agent-kanban release show v1                         # counts, blocked cards, cards waiting outside the release
+agent-kanban release update v1 --status released     # add --force when cards are still open
+```
+
+- Adding an epic does not add its children. The answer lists the open children that are in no release
+  (`release_offer`); `--with-children` adds them. A child already planned in another release stays there.
+- A release is **late** when its date has passed, cards are still open and it is neither released nor cancelled. Days
+  are counted on the calendar of the machine that runs the server (or the CLI, in local mode).
+- Marking a release `released` with open cards (anything but done or cancelled, the backlog included) is refused and
+  names them, unless forced.
+- `release show` names, per card, the unfinished dependencies that are not part of the release.
+- Progress is done cards over all cards; cancelled cards count toward the total. Cards archived by `gc` keep counting.
+- A renamed board keeps its releases. Releases do not stop an otherwise empty board from being deleted.
+
+In the web UI the **Roadmap** tab (`9`) lists the releases in date order with days left, progress, blocked cards, open
+decisions (blocker kind `decision`) and a late mark. Opening one shows its cards grouped into blocked, open and done;
+releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
+**Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).

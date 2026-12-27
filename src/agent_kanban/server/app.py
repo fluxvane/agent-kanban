@@ -47,6 +47,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
 from agent_kanban.server.routes import oauth as oauth_routes
+from agent_kanban.server.routes import releases as release_routes
 from agent_kanban.server.routes import repos as repo_routes
 from agent_kanban.server.routes import tokens as token_routes
 from agent_kanban.server.routes.attachments import UPLOAD_PATH, UPLOAD_TYPES, AttachmentRoutes  # noqa: F401
@@ -88,6 +89,8 @@ ROUTE_AUTH = {
     ("GET", "/api/metrics"): "read",
     ("GET", "/api/docs"): "read",
     ("GET", "/api/docs/*"): "read",
+    ("GET", "/api/releases"): "read",
+    ("GET", "/api/release"): "read",
     ("GET", "/api/history"): "read",
     ("GET", "/api/agent-log"): "read",
     ("GET", "/api/task/*"): "read",
@@ -106,9 +109,11 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/connect"): "admin",
     ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/docs/*"): "write",
+    ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
+    ("POST", "/api/blocker-kind"): "write",
     ("POST", "/api/pause"): "write",
     ("POST", "/api/s3-upload"): "write",
     ("PUT", "/api/boards/*/members/*"): "admin",
@@ -503,6 +508,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         q = parse_qs(qs)
         if repo_routes.handle_get(self, path, q) or doc_routes.handle_get(self, path, q):
             return
+        if release_routes.handle_get(self, path, q):
+            return
         if path.startswith("/auth/"):
             return auth_routes.handle_get(self, path, q)
         if oauth_routes.handle_get(self, path, q):
@@ -607,6 +614,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             if auth_routes.dispatch_write(self, method, path, a) or repo_routes.dispatch_write(self, method, path, a):
                 return
             if doc_routes.dispatch_write(self, method, path, a) or self._boards_write(method, path, a):
+                return
+            if release_routes.dispatch_write(self, method, path, a):
                 return
             if method != "POST":
                 return self._members_write(method, a)

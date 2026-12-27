@@ -14,6 +14,7 @@ const state = {
   q: "",
   type: "", // issue type filter
   epic: "", // epic filter: an epic id, "none" (no epic) or "" (any)
+  release: "", // release filter: a release name, "none" (no release) or "" (any)
   group: "", // "epic": one swimlane per epic
   closed: false,
   task: null,
@@ -42,6 +43,7 @@ function readURL() {
   state.q = p.get("q") || "";
   state.type = TYPES.includes(p.get("type")) ? p.get("type") : "";
   state.epic = p.get("epic") || "";
+  state.release = p.get("release") || "";
   state.group = p.get("group") === "epic" ? "epic" : "";
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
@@ -70,6 +72,7 @@ function writeURL() {
   if (state.q) p.set("q", state.q);
   if (state.type) p.set("type", state.type);
   if (state.epic) p.set("epic", state.epic);
+  if (state.release) p.set("release", state.release);
   if (state.group) p.set("group", state.group);
   if (state.closed) p.set("closed", "1");
   if (state.task) p.set("task", state.task);
@@ -269,7 +272,7 @@ async function refresh() {
       await loadBoards();
       // one failing sub-request must not freeze the whole board: settle them all
       // and render whatever came back.
-      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, loadQMatch().catch(() => {})]);
+      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, loadQMatch().catch(() => {})]);
       if (liveState === "off" || liveState === "connecting") setLive(sse && sse.readyState === 1 ? "live" : pollTimer ? "poll" : "live");
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
@@ -330,8 +333,14 @@ function filteredTasks() {
       (!state.assignee || t.assignee === state.assignee) &&
       (!state.type || typeOf(t) === state.type) &&
       matchesEpic(t, state.epic) &&
+      matchesRelease(t, state.release) &&
       matchesQuery(t, state.q)
   );
+}
+const NO_RELEASE = "none"; // reserved: no release can have this name
+function matchesRelease(t, release) {
+  if (!release) return true;
+  return release === NO_RELEASE ? !t.release : t.release === release;
 }
 function matchesEpic(t, epic) {
   if (!epic) return true;
@@ -374,9 +383,15 @@ function renderFilters() {
   state.type = fillChipPairs("f-type", TYPES.map((t) => [t, TYPE_META[t].label]), state.type, "All");
   const epics = knownEpics();
   state.epic = fillChipPairs("f-epic", [...epics.map(([id, title]) => [String(id), `#${id} ${title}`]), [HIER.NO_EPIC, "No epic"]], state.epic, "All");
+  // the selected release stays an option with no card on the board: dropping it would show every other card
+  const chosen = state.release === NO_RELEASE ? "" : state.release;
+  const releases = [...new Set([...data.tasks.map((t) => t.release), chosen].filter(Boolean))].sort();
+  state.release = fillChipPairs("f-release", [...releases.map((r) => [r, r]), [NO_RELEASE, "No release"]], state.release, "All");
+  // a board without releases has nothing to filter by
+  $("#f-release").closest(".chip-select").hidden = !releases.length && !state.release;
   fillChipPairs("f-group", [["epic", "Epic"]], state.group, "None");
   $("#f-closed").checked = state.closed;
-  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic);
+  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic || state.release);
 
   const ts = filteredTasks();
   const planned = ts.filter((t) => t.status === BACKLOG).length;
@@ -418,7 +433,10 @@ const TABS = [
   ["history", "History", "rotate"],
   ["boards", "Boards", "layers"],
   ["docs", "Docs", "file"],
+  ["roadmap", "Roadmap", "flag"],
 ];
+// the tabs that show releases: they reload them with every refresh
+const RELEASE_TABS = new Set(["roadmap", "backlog"]);
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
 function renderTabs() {
   const n = needs ? needs.total : 0;
@@ -458,6 +476,7 @@ function switchTab(tab) {
   if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
   if (tab === "boards") openBoardsManager();
   if (tab === "docs") loadDocs();
+  if (RELEASE_TABS.has(tab)) loadReleases().then(render).catch(fail);
   closeSide();
   render();
 }
@@ -491,5 +510,6 @@ function render() {
   else if (state.tab === "metrics") renderMetrics();
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
   else if (state.tab === "docs") renderDocs();
+  else if (state.tab === "roadmap") renderRoadmap();
   else renderHistory();
 }

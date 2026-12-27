@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>Agent Kanban</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/brand.css">
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/auth.css">
 <link rel="stylesheet" href="/static/tokens.css">
@@ -71,6 +72,7 @@
         <label class="chip-select"><span class="chip-label">Assignee</span><select id="f-assignee"></select></label>
         <label class="chip-select"><span class="chip-label">Type</span><select id="f-type"></select></label>
         <label class="chip-select"><span class="chip-label">Epic</span><select id="f-epic"></select></label>
+        <label class="chip-select"><span class="chip-label">Release</span><select id="f-release"></select></label>
         <label class="chip-select board-only"><span class="chip-label">Group by</span><select id="f-group"></select></label>
         <label class="toggle board-only"><input type="checkbox" id="f-closed"><span class="toggle-track"></span><span>Show closed</span></label>
         <button class="btn btn-ghost btn-sm" id="clear-filters" type="button" hidden>Clear filters</button>
@@ -87,6 +89,7 @@
       <section id="view-history" class="view view-history" hidden></section>
       <section id="view-boards" class="view view-boards" hidden aria-label="Boards"></section>
       <section id="view-docs" class="view view-docs" hidden aria-label="Docs"></section>
+      <section id="view-roadmap" class="view view-roadmap" hidden aria-label="Roadmap"></section>
       <section id="view-board-details" class="view view-boards view-bdetails" hidden aria-label="Board details"></section>
     </main>
 
@@ -115,6 +118,7 @@
 <script src="/static/app-boards.js"></script>
 <script src="/static/app-repos.js"></script>
 <script src="/static/app-docs.js"></script>
+<script src="/static/app-roadmap.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/tokens.js"></script>
 </body>

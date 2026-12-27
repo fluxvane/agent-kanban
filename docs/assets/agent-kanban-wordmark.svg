@@ -1,103 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 260">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 389 64" role="img" aria-label="Agent Kanban">
+  <style>@media (prefers-color-scheme: dark) { #name { fill: #f2f6ff; } }</style>
+  <rect width="64" height="64" rx="15" fill="#254de4"/>
+  <rect x="12" y="12" width="11" height="40" rx="3" fill="#fff"/>
+  <path fill="#78f5cf" d="M27 27 38 14Q39.7 12 42 12H52Q54 12 52.7 13.6L39 30H27Z"/>
+  <path fill="#fff" d="M27 34H39L52.7 50.4Q54 52 52 52H42Q39.7 52 38 50L27 37Z"/>
   <defs>
-    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1c3a5e"/>
-      <stop offset="1" stop-color="#142647"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#22d3ee"/>
-      <stop offset="1" stop-color="#a78bfa"/>
-    </linearGradient>
-    <linearGradient id="desk" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b4a6b"/>
-      <stop offset="1" stop-color="#232f4d"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="bot" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f4f7fd"/>
-      <stop offset="1" stop-color="#c6d0e4"/>
-    </linearGradient>
+    <path id="bowl" d="M18.5 24V21.5H25V46H18.5V43.3C17 45.4 14.5 46.6 11.3 46.6 4.7 46.6 0 41.1 0 33.8S4.7 21 11.3 21Q16 21 18.5 24ZM6.7 33.8C6.7 43 18.7 43 18.7 33.8S6.7 24.6 6.7 33.8Z"/>
+    <path id="arch" d="M0 46V21.5H6.5V24.5Q9 21 14 21C20 21 23 25 23 31V46H16.3V32C16.3 25 6.7 25 6.7 32.5V46Z"/>
   </defs>
-  <rect width="980" height="260" rx="48" fill="#0d1526"/>
-  <g transform="translate(18,10) scale(0.47)">
-    <ellipse cx="256" cy="392" rx="180" ry="26" fill="url(#glow)"/>
-
-  <!-- floating task card -->
-  <g>
-    <rect x="150" y="86" width="92" height="52" rx="10" fill="#10233d" stroke="#22d3ee" stroke-width="3"/>
-    <circle cx="168" cy="103" r="6" fill="#22d3ee"/>
-    <rect x="182" y="98" width="46" height="7" rx="3.5" fill="#7dd3fc" opacity="0.85"/>
-    <rect x="160" y="116" width="66" height="6" rx="3" fill="#5b8dd9" opacity="0.6"/>
-    <rect x="160" y="126" width="40" height="6" rx="3" fill="#5b8dd9" opacity="0.4"/>
-    <circle cx="248" cy="80" r="3" fill="#22d3ee"/>
-    <circle cx="256" cy="94" r="2" fill="#22d3ee" opacity="0.6"/>
+  <g id="name" fill="#101e39" fill-rule="evenodd">
+    <path transform="translate(78)" d="M0 46 12 13H20L32 46H24.5L22.3 39.4H9.5L7.3 46ZM11.5 33.4H20.3L16 20Z"/>
+    <use xlink:href="#bowl" x="111"/>
+    <path d="M136 46C136 57.5 121 60 112 53L115.4 48.2C121.5 52.5 129.5 52.1 129.5 45.9V45H136Z"/>
+    <path transform="translate(139)" d="M24.5 36H6.7C7.7 41.7 15.1 42.6 19.1 38.4L23.3 42.1C16 51.1 0 46.1 0 33.8 0 26.5 5.3 21 12.6 21 20.5 21 25.4 27 24.5 36ZM6.7 31.4H18.2C17.4 24.6 7.8 24.8 6.7 31.4Z"/>
+    <use xlink:href="#arch" x="167"/>
+    <path d="M196 15H202.7V21.5H209V27H202.7V37.5Q202.7 41.7 209 40V45.7Q196 49.1 196 38V27H192.5V21.5H196Z"/>
+    <path d="M223 13H230V27.6L242 13H250.5L237 29 251.5 46H242.5L230 31V46H223Z"/>
+    <use xlink:href="#bowl" x="251"/>
+    <use xlink:href="#arch" x="280"/>
+    <use xlink:href="#bowl" transform="translate(332) scale(-1 1)"/>
+    <path d="M307 12H313.5V22H307Z"/>
+    <use xlink:href="#bowl" x="334.5"/>
+    <use xlink:href="#arch" x="363.5"/>
   </g>
-
-  <!-- monitor -->
-  <g>
-    <rect x="118" y="160" width="178" height="122" rx="14" fill="url(#screen)" stroke="url(#edge)" stroke-width="4"/>
-    <!-- code lines -->
-    <g fill="#22d3ee">
-      <circle cx="140" cy="188" r="4" opacity="0.9"/>
-      <rect x="152" y="185" width="58" height="6" rx="3" opacity="0.9"/>
-      <rect x="216" y="185" width="34" height="6" rx="3" fill="#a78bfa" opacity="0.9"/>
-      <circle cx="140" cy="208" r="4" opacity="0.55"/>
-      <rect x="152" y="205" width="86" height="6" rx="3" opacity="0.55"/>
-      <rect x="244" y="205" width="28" height="6" rx="3" fill="#34d399" opacity="0.7"/>
-      <circle cx="140" cy="228" r="4" opacity="0.35"/>
-      <rect x="152" y="225" width="44" height="6" rx="3" opacity="0.35"/>
-      <rect x="202" y="225" width="60" height="6" rx="3" fill="#a78bfa" opacity="0.4"/>
-      <circle cx="140" cy="248" r="4" opacity="0.55"/>
-      <rect x="152" y="245" width="70" height="6" rx="3" opacity="0.55"/>
-    </g>
-    <!-- stand -->
-    <rect x="198" y="282" width="18" height="20" fill="#2b3a5c"/>
-    <rect x="172" y="300" width="70" height="10" rx="5" fill="#2b3a5c"/>
-    <rect x="160" y="304" width="94" height="8" rx="4" fill="#1c2a47"/>
-  </g>
-
-  <!-- desk -->
-  <g>
-    <polygon points="96,318 320,318 344,342 72,342" fill="url(#desk)"/>
-    <polygon points="96,318 320,318 344,342 72,342" fill="none" stroke="#22d3ee" stroke-width="2" opacity="0.35"/>
-    <rect x="88" y="342" width="14" height="64" rx="4" fill="#232f4d"/>
-    <rect x="316" y="342" width="14" height="64" rx="4" fill="#232f4d"/>
-  </g>
-
-  <!-- keyboard -->
-  <g>
-    <rect x="222" y="326" width="66" height="10" rx="5" fill="#101d36" stroke="#22d3ee" stroke-width="1.5" opacity="0.9"/>
-    <rect x="230" y="329" width="50" height="3" rx="1.5" fill="#22d3ee" opacity="0.5"/>
-  </g>
-
-  <!-- robot -->
-  <g>
-    <!-- chair -->
-    <rect x="352" y="296" width="46" height="98" rx="20" fill="#232f4d"/>
-    <rect x="368" y="392" width="10" height="20" rx="5" fill="#232f4d"/>
-    <ellipse cx="373" cy="416" rx="30" ry="7" fill="#232f4d"/>
-    <!-- body -->
-    <rect x="312" y="282" width="54" height="82" rx="24" fill="url(#bot)"/>
-    <rect x="312" y="322" width="54" height="10" fill="#1c2a47" opacity="0.2"/>
-    <!-- arm reaching the keyboard -->
-    <path d="M320 312 q-24 6 -34 20" stroke="#dde6f4" stroke-width="15" fill="none" stroke-linecap="round"/>
-    <!-- head -->
-    <circle cx="344" cy="240" r="44" fill="url(#bot)"/>
-    <!-- ears -->
-    <rect x="296" y="232" width="12" height="22" rx="6" fill="#22d3ee"/>
-    <rect x="380" y="232" width="12" height="22" rx="6" fill="#22d3ee"/>
-    <!-- visor -->
-    <rect x="314" y="220" width="60" height="34" rx="17" fill="#0d1526"/>
-    <path d="M328 242 q6 -8 12 0" stroke="#22d3ee" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <path d="M350 242 q6 -8 12 0" stroke="#22d3ee" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <!-- antenna -->
-    <line x1="344" y1="196" x2="344" y2="178" stroke="#c6d0e4" stroke-width="5" stroke-linecap="round"/>
-    <circle cx="344" cy="172" r="8" fill="#22d3ee"/>
-    <circle cx="344" cy="172" r="14" fill="#22d3ee" opacity="0.25"/>
-  </g>
-</g>
-  <text x="286" y="152" font-family="'JetBrains Mono','SF Mono',Consolas,monospace" font-size="86" font-weight="700" letter-spacing="1" fill="#e8eef7">agent-<tspan fill="#22d3ee">kanban</tspan></text>
 </svg>

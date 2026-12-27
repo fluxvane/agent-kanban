@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0d1526"/><line x1="16" y1="9" x2="16" y2="6" stroke="#c6d0e4" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="4.6" r="1.8" fill="#22d3ee"/><rect x="5" y="14.5" width="2.6" height="5" rx="1.3" fill="#22d3ee"/><rect x="24.4" y="14.5" width="2.6" height="5" rx="1.3" fill="#22d3ee"/><circle cx="16" cy="17.5" r="9.5" fill="#e8eef7"/><rect x="8.8" y="14" width="14.4" height="7.6" rx="3.8" fill="#0d1526"/><path d="M11.6 19.4 q1.6 -2.2 3.2 0" stroke="#22d3ee" stroke-width="1.5" fill="none" stroke-linecap="round"/><path d="M17.2 19.4 q1.6 -2.2 3.2 0" stroke="#22d3ee" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agent Kanban">
+  <rect width="64" height="64" rx="15" fill="#254de4"/>
+  <rect x="12" y="12" width="11" height="40" rx="3" fill="#fff"/>
+  <path fill="#78f5cf" d="M27 27 38 14Q39.7 12 42 12H52Q54 12 52.7 13.6L39 30H27Z"/>
+  <path fill="#fff" d="M27 34H39L52.7 50.4Q54 52 52 52H42Q39.7 52 38 50L27 37Z"/>
+</svg>

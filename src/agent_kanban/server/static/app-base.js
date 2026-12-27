@@ -60,6 +60,7 @@ const ICONS = {
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
   home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
   calendar: [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18")],
+  flag: [P("M4 22V3"), P("M4 4h13l-2.5 4L17 12H4")],
   // issue types
   bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
   bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],

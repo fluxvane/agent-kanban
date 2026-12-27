@@ -1,0 +1,62 @@
+/* Shared by the board, sign-in, setup guide and OAuth consent. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --bg: #f4f7fc;
+  --surface: #fff;
+  --surface-2: #eff3fa;
+  --surface-3: #e5ebf5;
+  --border: #dde4f0;
+  --border-strong: #c7d2e4;
+  --text: #101e39;
+  --text-2: #485772;
+  --text-3: #606f88;
+  --accent: #254de4;
+  --accent-hover: #183bbe;
+  --accent-soft: #e8efff;
+  --accent-text: #193fc3;
+  --on-accent: #fff;
+  --mint: #78f5cf;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a1020;
+    --surface: #101a2e;
+    --surface-2: #18243b;
+    --surface-3: #22314b;
+    --border: #263650;
+    --border-strong: #394c6a;
+    --text: #f2f6ff;
+    --text-2: #b1bfd8;
+    --text-3: #94a6c4;
+    --accent: #8eacff;
+    --accent-hover: #a8bfff;
+    --accent-soft: #1b3060;
+    --accent-text: #b6cbff;
+    --on-accent: #0a1020;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a1020;
+  --surface: #101a2e;
+  --surface-2: #18243b;
+  --surface-3: #22314b;
+  --border: #263650;
+  --border-strong: #394c6a;
+  --text: #f2f6ff;
+  --text-2: #b1bfd8;
+  --text-3: #94a6c4;
+  --accent: #8eacff;
+  --accent-hover: #a8bfff;
+  --accent-soft: #1b3060;
+  --accent-text: #b6cbff;
+  --on-accent: #0a1020;
+  color-scheme: dark;
+}
+.brand, .g-brand {
+  align-items: center; gap: 9px; color: var(--text); font-size: 17px;
+  font-weight: 750; letter-spacing: -.045em; text-decoration: none;
+}
+.logo, .g-logo { width: 30px; height: 30px; flex: none; }

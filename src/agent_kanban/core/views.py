@@ -4,7 +4,7 @@ from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards
-from agent_kanban.core._base import ACTIVE, OPEN, STALE_SECS, STATUSES
+from agent_kanban.core._base import ACTIVE, NOT_A_NOTE_SQL, OPEN, STALE_SECS, STATUSES
 from agent_kanban.core.presence import agents
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.tasks import HYDRATE_STMTS, _hydrate, _hydrate_stmts, _Hydration, _task_filter, list_tasks
@@ -114,7 +114,8 @@ def needs_me(board="*"):
                 # a blocked task's last non-empty note
                 (
                     "SELECT DISTINCT ON (task_id) task_id, message FROM events "
-                    "WHERE task_id = ANY(%s::bigint[]) AND message != '' ORDER BY task_id, id DESC",
+                    "WHERE task_id = ANY(%s::bigint[]) AND message != '' "
+                    f"AND kind NOT IN {NOT_A_NOTE_SQL} ORDER BY task_id, id DESC",
                     (blocked_ids,),
                 ),
                 last=True,
@@ -130,6 +131,7 @@ def needs_me(board="*"):
         blocked = []
         for t in blocked_rows:
             t["stale"] = False
+            t["blocked_by"] = hyd.deps[t["id"]][2]  # unfinished dependencies: a card waiting on another card
             t["last_note"] = last_note.get(t["id"], "")
             blocked.append(t)
         # reaped_at recency alone isn't enough: a plain note/update by the
@@ -167,19 +169,25 @@ def board():
 
 
 def context(board=None):
-    """Server/CLI context snapshot: version, db, schema, resolved board, lanes, roles, and
-    event_cursor (current max events.id: where a `list_tasks(since=...)` monitor starts)."""
+    """Server/CLI context snapshot: version, db, schema, resolved board, lanes, roles,
+    event_cursor (current max events.id: where a `list_tasks(since=...)` monitor starts) and
+    open_tasks (how many tasks `list_tasks()` would return for this board and caller)."""
     from agent_kanban import __version__
 
     principal = authz.effective()
     b, source = boards.resolve(board)
     readable = b == "*" or authz.board_role(b, principal) is not None
     with _session(write=False) as c:
-        lanes_cur, cursor_cur = c.batch(
-            boards.lanes_stmt(b), ("SELECT COALESCE(MAX(id), 0) AS n FROM events", None), last=True
+        fsql, fa = _task_filter(b, None, None, None)
+        lanes_cur, cursor_cur, open_cur = c.batch(
+            boards.lanes_stmt(b),
+            ("SELECT COALESCE(MAX(id), 0) AS n FROM events", None),
+            (f"SELECT COUNT(*) AS n FROM tasks WHERE status = ANY(%s::text[]){fsql}", [list(ACTIVE), *fa]),
+            last=True,
         )
         lanes = boards.parse_lanes(lanes_cur) if readable and b != "*" else list(boards.DEFAULT_LANES)
         event_cursor = cursor_cur.fetchone()["n"]
+        open_tasks = open_cur.fetchone()["n"]
     return {
         "version": __version__,
         "db": _db.describe() if principal.kind == "system" else "",  # the DB host is for operators only
@@ -188,6 +196,7 @@ def context(board=None):
         "board_source": source,
         "lanes": lanes,
         "event_cursor": event_cursor,
+        "open_tasks": open_tasks,
         "roles": {
             "orchestrator": config.setting("roles", "orchestrator", ["MAIN"], cast=None),
             "owner": config.setting("roles", "owner", ["OWNER"], cast=None),

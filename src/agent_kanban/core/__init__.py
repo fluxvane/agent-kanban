@@ -65,6 +65,7 @@ from agent_kanban.core.claims import (  # noqa: F401
     _validate_paths,
     claim,
     pause,
+    set_blocker_kind,
     update,
 )
 from agent_kanban.core.docs import DOC_KINDS, DOC_STATUSES, get_doc, list_docs, write_doc  # noqa: F401
@@ -100,6 +101,12 @@ from agent_kanban.core.reaper import (  # noqa: F401
     reap,
 )
 from agent_kanban.core.redact import _SECRET_PATTERNS, redact  # noqa: F401  (re-export)
+from agent_kanban.core.releases import (  # noqa: F401
+    RELEASE_STATUSES,
+    get_release,
+    list_releases,
+    write_release,
+)
 from agent_kanban.core.tasks import (  # noqa: F401
     _TABLE_OPTIONAL,
     HYDRATE_STMTS,
