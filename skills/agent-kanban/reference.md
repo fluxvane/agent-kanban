@@ -29,6 +29,8 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   than `since`. Pass the returned `cursor` as the next `since`; start with `since=0`. Closed tasks follow the
   usual filters: add `include_closed=true` (or `status="done"`) to also see tasks that closed since the
   cursor, which a monitoring loop normally wants. Unchanged board → `{"cursor":N,"tasks":[]}` (~30 B).
+- **`open_tasks`.** `kanban_context` / `agent-kanban context --json` include `open_tasks`: how many tasks the
+  default `kanban_list` of the resolved board returns (backlog and closed left out), without listing them.
 - **`event_cursor`.** `kanban_context` / `agent-kanban context --json` include `event_cursor`: the highest event
   id right now (0 on an empty board). Use it as the first `since` instead of `since=0` (which returns every task
   that ever had an event). The Claude Code plugin's SessionStart line carries it as `cursor=N`.
@@ -140,7 +142,7 @@ real note at each phase change is still expected.
 
 | Tool | Use |
 | --- | --- |
-| `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
+| `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`), `open_tasks` |
 | `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, release?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
 | `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?, release?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |

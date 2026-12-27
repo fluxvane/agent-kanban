@@ -29,6 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refused ones are listed, and every change is recorded on the card.
 - The agent skill now says that blocking needs `blocker_kind`, what `waiting_ci` is for, and that an expired lease
   keeps its assignee.
+- `kanban_context` and `agent-kanban context --json` report `open_tasks`, the number of open tasks on the board.
+
+### Fixed
+- The Claude Code SessionStart line no longer says "unknown open tasks" on a large hosted board: it takes the count
+  from the one `context` call instead of listing every card. With an older server the line carries no count.
 
 ## [0.8.0] - 2026-12-24
 
