@@ -65,6 +65,7 @@ from agent_kanban.core.claims import (  # noqa: F401
     _validate_paths,
     claim,
     pause,
+    set_blocker_kind,
     update,
 )
 from agent_kanban.core.docs import DOC_KINDS, DOC_STATUSES, get_doc, list_docs, write_doc  # noqa: F401

@@ -8,6 +8,8 @@ enforced byte-for-byte here. To refresh it after editing the skill:
 import unittest
 from pathlib import Path
 
+from agent_kanban import core as k
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "skills" / "agent-kanban"
 PLUGIN = ROOT / "plugin" / "skills" / "agent-kanban"
@@ -28,6 +30,11 @@ class TestSkillFiles(unittest.TestCase):
         self.assertTrue(text.startswith("---\nname: agent-kanban\n"))
         self.assertIn("reference.md", text)
         self.assertTrue((SRC / "reference.md").is_file())
+
+    def test_core_skill_names_every_status_and_blocker_reason(self):
+        text = (SRC / "SKILL.md").read_text()
+        for word in (*k.STATUSES, *k.BLOCKER_KINDS, "blocker_kind"):
+            self.assertIn(word, text)
 
 
 if __name__ == "__main__":

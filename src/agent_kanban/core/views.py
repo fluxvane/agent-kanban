@@ -131,6 +131,7 @@ def needs_me(board="*"):
         blocked = []
         for t in blocked_rows:
             t["stale"] = False
+            t["blocked_by"] = hyd.deps[t["id"]][2]  # unfinished dependencies: a card waiting on another card
             t["last_note"] = last_note.get(t["id"], "")
             blocked.append(t)
         # reaped_at recency alone isn't enough: a plain note/update by the

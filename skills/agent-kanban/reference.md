@@ -59,6 +59,11 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   within 7 days. The reaper returns the task to `todo` then, keeping you as `resume_hint` so MAIN can hand it
   back to you.
 - **op_id.** Accepted by add, claim, update, pause: a retry with the same token returns the original result.
+- **Blocker reason.** `status="blocked"` needs `blocker_kind` (`decision`, `credential`, `external`, `upstream`,
+  `infra`) unless `force=true`; leaving `blocked` clears it. The web Inbox groups blocked cards by it, cards
+  without one apart. To set it on many blocked cards at once, tick them in the Inbox or run
+  `agent-kanban blocker-kind <agent> <kind> <id>...`: each card follows the rules of a single update (workers:
+  only their own), refused cards are listed (exit status 1) and the others are still written.
 
 ## Overview
 
@@ -69,7 +74,7 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 
 | Piece | Where |
 | --- | --- |
-| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human), **Board** (drag & drop), **Agents** (alive/stale) |
+| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human; blocked cards grouped by reason), **Board** (drag & drop), **Agents** (alive/stale) |
 | MCP server | `agent-kanban mcp` (stdio), registered as `kanban` |
 | CLI (always works) | `agent-kanban …` |
 | Data | PostgreSQL, named by `KANBAN_DATABASE_URL` (or `[storage] database_url = "…"` in `~/.agent-kanban/config.toml`). CLI, MCP and web connect to it directly (transitional, until the HTTP client mode lands) |
@@ -83,8 +88,9 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 - **Lanes:** kinds of work on a board. Default: `worker` (code tasks) and `owner` (decisions only a
   human can take). Add more with `agent-kanban board add-lane <board> <lane>` (e.g. `standin` for a
   second agent's heavy QA/e2e work).
-- **Statuses:** `todo → claimed → in_progress → review → done`. Also `blocked`, `paused`,
-  `cancelled`. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
+- **Statuses:** `todo → claimed → in_progress → review → done`. Also `waiting_ci`, `blocked`, `paused`,
+  `cancelled`. `waiting_ci` is polling a pipeline or deploy (2 h lease, `defaults.waiting_lease_secs` /
+  `KANBAN_WAITING_LEASE_SECS`). `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
   quota/429 backoff with a known resume time. `backlog` sits before `todo`: planned work that is not
   ready to start (see Backlog above).
 - **Agent name:** use exactly the name you were given (`W97`, `MAIN`, …). The same name must be used
@@ -93,10 +99,11 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   `worker`. Names come from `roles.orchestrator` / `roles.owner` in `~/.agent-kanban/config.toml`
   (defaults `["MAIN"]` / `["OWNER"]`; a configured list **replaces** the default).
 - **Stale:** no heartbeat for 15 min (`defaults.stale_secs`). Treat a stale agent as dead.
-- **Lease:** every `claimed`/`in_progress` task held by a worker has a lease (default 20 min,
+- **Lease:** every `claimed`/`in_progress`/`waiting_ci` task held by a worker has a lease (default 20 min,
   `defaults.lease_secs` / `KANBAN_LEASE_SECS`, or `lease_secs`/`--lease` per claim). Every heartbeat
-  or update by the assignee extends it. On expiry the reaper returns the task to `todo`, clears the
-  assignee, and logs `lease_expired` with the last note. Privileged assignees hold no lease.
+  or update by the assignee extends it. On expiry the task keeps its status and assignee, shows as stale and
+  logs `lease_expired` with the last note; another agent takes it with `force=true`. Privileged assignees hold
+  no lease.
 - **op_id:** idempotency token on add/claim/update/pause — a retry with the same token returns the
   original result without a second effect. It is scoped to the operation: reusing one token for a
   different operation is an error, so make it unique per logical step (`"<agent>-<task>-<phase>"`).
@@ -108,8 +115,9 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 | --- | --- | --- |
 | `backlog` | — | planned for later; only privileged roles move it to `todo` (or park a task here) |
 | `todo` | — (claim it first) | `claim` only works on `todo`; claim-by-id works across boards |
-| `claimed` | `in_progress`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
-| `in_progress` | `review`, `blocked`, `done`, `todo` | |
+| `claimed` | `in_progress`, `waiting_ci`, `review`, `blocked`, `done`, `todo` | reclaiming your own task keeps status, refreshes lease |
+| `in_progress` | `waiting_ci`, `review`, `blocked`, `done`, `todo` | |
+| `waiting_ci` | `in_progress`, `review`, `blocked`, `done`, `todo` | 2 h lease |
 | `review` | `in_progress`, `done`, `blocked` | safe to sit here; never reaped |
 | `blocked` | `in_progress`, `todo` | |
 | `paused` | — | only `pause()` enters; reaper exits at `paused_until` |
@@ -188,7 +196,8 @@ agent-kanban update 8 MAIN --depends-on 5 --remove-depends-on 6
 agent-kanban update 8 MAIN --title "Fix the claim endpoint" --parent 3   # --desc TEXT, --clear-parent
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
-agent-kanban block 8 W97 --note "needs owner decision: X"
+agent-kanban block 8 W97 --blocker-kind decision --note "needs owner decision: X"
+agent-kanban blocker-kind MAIN external 8 9 12   # why several blocked tasks are blocked
 agent-kanban add "e2e smoke of /support" --lane worker --desc "steps…" --by W97
 agent-kanban show 8                              # task + events
 agent-kanban agents                              # heartbeat ages, STALE flags

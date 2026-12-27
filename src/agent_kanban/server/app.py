@@ -113,6 +113,7 @@ ROUTE_AUTH = {
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
+    ("POST", "/api/blocker-kind"): "write",
     ("POST", "/api/pause"): "write",
     ("POST", "/api/s3-upload"): "write",
     ("PUT", "/api/boards/*/members/*"): "admin",

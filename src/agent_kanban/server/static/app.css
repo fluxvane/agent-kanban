@@ -502,6 +502,13 @@ button.lane-title:hover { background: var(--surface-3); }
 .row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 12.5px; color: var(--text-3); }
 .row-quote { margin-top: 7px; padding: 6px 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); font-size: 12.5px; background: var(--surface-2); border-radius: 0 6px 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-actions { display: flex; gap: 6px; flex: none; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bulk-bar .input { flex: 0 1 220px; min-width: 0; height: 32px; }
+.bulk-bar .hint { font-size: 13px; color: var(--text-3); }
+.subgroup { margin-top: 14px; }
+.subgroup-head { display: flex; align-items: center; gap: 12px; padding: 0 15px; margin-bottom: 6px; }
+.subgroup-head h3 { margin: 0; font-size: 13px; color: var(--text-2); }
+.pick { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
 .empty {
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
   padding: 56px 20px; color: var(--text-2);
@@ -745,6 +752,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   .row { flex-wrap: wrap; }
   .row-actions { width: 100%; justify-content: flex-end; }
   .row-actions .btn { height: 40px; }
+  .bulk-bar .input, .bulk-bar .btn { height: 40px; }
+  .pick { width: 22px; height: 22px; }
   .drawer { width: 100%; border-left: 0; }
   .props { grid-template-columns: 92px 1fr; }
   .toasts { left: 12px; right: 12px; bottom: calc(70px + env(safe-area-inset-bottom)); align-items: stretch; }

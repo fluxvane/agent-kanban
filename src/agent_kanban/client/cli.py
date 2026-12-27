@@ -232,6 +232,11 @@ def _parser():
                 help="why it is blocked: decision, credential, external, upstream or infra (required unless --force)",
             )
             x.add_argument("--force", action="store_true", help="block without --blocker-kind when urgent")
+    x = s.add_parser("blocker-kind", help="record why several blocked tasks are blocked")
+    _globals(x, suppress=True)
+    x.add_argument("agent")
+    x.add_argument("kind", choices=list(_BLOCKER_KINDS))
+    x.add_argument("ids", type=int, nargs="+", metavar="id")
     x = s.add_parser("pause")
     _globals(x, suppress=True)
     x.add_argument("id")
@@ -917,6 +922,16 @@ def main(argv=None):
                 force=a.force,
             )
             print(k.dumps(out) if as_json else "ok")
+        elif a.cmd == "blocker-kind":
+            out = k.set_blocker_kind(a.ids, a.agent, a.kind)
+            if as_json:
+                print(k.dumps(out))
+            else:
+                for f in out["failed"]:
+                    print(f"#{f['id']}: {f['error']}", file=sys.stderr)
+                print(f"{len(out['updated'])} updated, {len(out['failed'])} refused")
+            if out["failed"]:
+                sys.exit(1)
         elif a.cmd == "pause":
             out = k.pause(a.id, a.agent, a.until, a.note, op_id=a.op_id)
             print(k.dumps(out) if as_json else "ok")

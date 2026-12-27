@@ -14,6 +14,7 @@ const EVENT = {
   lease_expired: ["alert", "bad", "lease expired — still held, needs a heartbeat or a force-claim"],
   stolen: ["play", "warn", "force-claimed from another agent"],
   resumed_from_pause: ["pause", "warn", "pause ended — task returned to To do"],
+  blocker_kind: ["alert", "warn", "set the blocker reason"],
   redacted: ["shield", "warn", "had secrets redacted"],
   release: ["flag", "accent", "changed the release"],
   session_end: ["x", "", "ended their session"],

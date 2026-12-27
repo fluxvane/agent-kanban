@@ -23,6 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Title, description and parent can be corrected from the CLI and MCP.** `agent-kanban update --title`, `--desc`,
   `--parent` / `--clear-parent` and `kanban_update title` / `description` / `parent_id` (`0` detaches). Replaced text
   stays in the card's history, also for edits made in the web UI.
+- **Blocked cards by reason.** The web Inbox groups blocked cards by their blocker reason, shows the cards without one
+  as their own group, and names the cards a blocked card still waits for. Tick several cards to set their reason at
+  once, or run `agent-kanban blocker-kind <agent> <kind> <id>...`: each card follows the usual permission rules,
+  refused ones are listed, and every change is recorded on the card.
+- The agent skill now says that blocking needs `blocker_kind`, what `waiting_ci` is for, and that an expired lease
+  keeps its assignee.
 
 ## [0.8.0] - 2026-12-24
 

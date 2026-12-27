@@ -12,6 +12,7 @@ from agent_kanban.core import repos as _repos
 from agent_kanban.core._base import (
     BLOCKER_KINDS,
     LEASE_SECS_DEFAULT,
+    LIST_PAGE_MAX,
     STATUSES,
     WAITING_LEASE_SECS_DEFAULT,
     _agent_role,
@@ -774,6 +775,10 @@ def update(
                 if ids
             )
             writes.append(_event_stmt(tid, agent, "deps", msg))
+        # A change of reason alone has no other event; with a status or note, that event tells it.
+        if not has_primary and blocker_kind is not None and blocker_kind != r["blocker_kind"]:
+            change = f"{r['blocker_kind'] or 'none'} -> {blocker_kind or 'none'}"
+            writes.append(_event_stmt(tid, agent, "blocker_kind", change))
         if blocking_mrs and force:
             writes.append(_event_stmt(tid, agent, "done_forced", f"reason={note_clean}; mrs={','.join(blocking_mrs)}"))
         redacted_fields = [
@@ -801,6 +806,29 @@ def update(
         if op_id:
             c.batch(*_store_op_stmts(op_id, out, "update"), last=True)
         return out
+
+
+def set_blocker_kind(task_ids, agent, blocker_kind):
+    """Record why several blocked cards are blocked. Each card goes through update(), so authorization, role
+    rules and the blocked-only check are those of a single write; a refused card is reported and does not stop
+    the others. -> {"updated": [id], "failed": [{"id": id, "error": text}]}"""
+    authz.effective()  # fail closed before looking at the arguments
+    if blocker_kind not in BLOCKER_KINDS:
+        raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
+    ids = _norm_task_ids(task_ids)
+    if not ids:
+        raise ValueError("no task ids given")
+    if len(ids) > LIST_PAGE_MAX:
+        raise ValueError(f"at most {LIST_PAGE_MAX} tasks per call")
+    updated, failed = [], []
+    for tid in ids:
+        try:
+            update(tid, agent, blocker_kind=blocker_kind)
+        except ValueError as e:  # not found, hidden, not yours, not blocked
+            failed.append({"id": tid, "error": str(e)})
+        else:
+            updated.append(tid)
+    return {"updated": updated, "failed": failed}
 
 
 def pause(task_id, agent, until, note=None, op_id=None):

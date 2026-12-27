@@ -28,6 +28,7 @@ CORE = (
     "add_task",
     "claim",
     "update",
+    "set_blocker_kind",
     "pause",
     "heartbeat",
     "add_event",
