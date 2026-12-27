@@ -6,11 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-- Agent Kanban has a new card-shaped K logo and a shared cobalt and mint palette across the board, sign-in,
-  setup guide and consent screen, in both light and dark mode.
-
-## [0.9.0] - 2026-12-27
+## [0.9.0] - 2026-12-28
 
 ### Upgrade notes
 
@@ -46,7 +42,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Claude Code SessionStart line no longer says "unknown open tasks" on a large hosted board: it takes the count
   from the one `context` call instead of listing every card. With an older server the line carries no count.
 
-## [0.8.0] - 2026-12-24
+### Changed
+- Agent Kanban has a new card-shaped K logo and a shared cobalt and mint palette across the board, sign-in,
+  setup guide and consent screen, in both light and dark mode.
+ - 2026-12-24
 
 ### Added
 - **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
