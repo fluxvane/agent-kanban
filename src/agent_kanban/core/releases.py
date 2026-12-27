@@ -194,6 +194,18 @@ def _leave_stmt(task_ids, release_id):
     )
 
 
+def _adopt_stmt(task_ids, release_id, release_name, agent):
+    """Put an epic's open children into the release, leaving any that joined one since they were picked, and record
+    it on the ones that did join. Returns their ids."""
+    return (
+        "WITH joined AS (INSERT INTO release_tasks(task_id, release_id) SELECT unnest(%s::bigint[]), %s "
+        "ON CONFLICT (task_id) DO NOTHING RETURNING task_id) "
+        "INSERT INTO events(task_id, agent, kind, message, ts, user_id) "
+        "SELECT task_id, %s, 'release', %s, %s, %s FROM joined RETURNING task_id",
+        (task_ids, release_id, agent, f"added to {release_name}", _k._now(), authz.stamp()),
+    )
+
+
 def member_stmt(task_ids, release_id):
     """Put cards into a release, taking them out of any other one."""
     return (
@@ -267,12 +279,12 @@ def assign_writes(curs, task_id, board, release, with_children, agent):
     if target is None:
         raise _missing(release, board)
     joined = [] if current and current["release_id"] == target["id"] else [tid]
-    if with_children:
-        joined += kids
     before = {tid: current} if current else {}
     writes = []
     if joined:
         writes = [member_stmt(joined, target["id"]), *_joined_events(joined, before, target["name"], agent)]
+    if with_children and kids:
+        writes.append(_adopt_stmt(kids, target["id"], target["name"], agent))
     return writes, [] if with_children else kids
 
 
@@ -315,6 +327,7 @@ def write_release(
     release, board = _name(release), _board(board)
     if not isinstance(agent, str) or not agent.strip() or len(agent) > 100:
         raise ValueError("agent is required (at most 100 characters)")
+    agent = redact(agent)[0]
     new_name = None if name is None else _name(name)
     if create and new_name is not None:
         raise ValueError("`name` renames a release: not with create")
@@ -382,8 +395,6 @@ def write_release(
             raise ValueError(f"task {min(lost)} not found on board {board!r}")
         children = [r for r in curs[4] if r["id"] not in ids]
         kids = [r["id"] for r in children]
-        if with_children:
-            link += kids
 
         old_status = row["status"] if row else None
         final_status = status or old_status or "planned"
@@ -442,6 +453,18 @@ def write_release(
         if joined:
             writes.append(member_stmt(joined, rid))
             writes += _joined_events([t for t in joined if live.get(t, True)], before, final_name, agent)
+        if with_children and kids:
+            joined = joined + sorted(r["task_id"] for r in c.execute(*_adopt_stmt(kids, rid, final_name, agent)))
+        if row is not None and final_name != row["name"]:
+            # task polling follows card events: without one, a poller keeps the old name
+            writes.append(
+                (
+                    "INSERT INTO events(task_id, agent, kind, message, ts, user_id) "
+                    "SELECT rt.task_id, %s, 'release', %s, %s, %s FROM release_tasks rt "
+                    "JOIN tasks ON tasks.id = rt.task_id WHERE rt.release_id=%s",
+                    (agent, f"renamed {row['name']} to {final_name}", now, user, rid),
+                )
+            )
         if left:
             # Only what is still in this release: another writer may have moved a card since it was read.
             gone = {r["task_id"] for r in c.execute(*_leave_stmt(left, rid))}

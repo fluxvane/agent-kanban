@@ -137,7 +137,8 @@ function releaseBody(r, detail) {
     "div",
     { class: "release-actions" },
     fk("edit:" + key, docBtn("edit", "Edit", () => releaseDialog(r))),
-    fk("board:" + key, docBtn("board", "Show on board", onBoard)),
+    // the Board cannot select an archived board: it would fall back to all boards and mix namesake releases
+    visibleBoards().some((b) => b.name === r.board) ? fk("board:" + key, docBtn("board", "Show on board", onBoard)) : null,
     r.doc ? fk("doc:" + key, docBtn("file", r.doc, () => openDoc(r.board, r.doc))) : null
   );
   if (!detail) return el("div", { class: "release-body" }, actions, skEl("div", "doc-sk", [1.2, 1]));

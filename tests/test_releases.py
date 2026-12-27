@@ -234,6 +234,24 @@ class TestEpics(TempDBTestCase):
         self.assertEqual(self.in_release(), [self.epic, self.parked])
         self.assertIn(self.open, self.in_release("v2"))
 
+    def test_a_child_planned_between_the_pick_and_the_insert_stays_there(self):
+        adopt = releases._adopt_stmt
+
+        def planned_first(ids, *rest):
+            change("v2", tasks=[self.open])
+            return adopt(ids, *rest)
+
+        with mock.patch.object(releases, "_adopt_stmt", planned_first):
+            out = change("v1", tasks=[self.epic], with_children=True)
+        self.assertEqual(out["added"], [self.epic, self.parked])
+        self.assertIn(self.open, self.in_release("v2"))
+
+    def test_a_rename_is_seen_by_task_polling(self):
+        change("v1", tasks=[self.open])
+        cursor = k.last_event_id()
+        change("v1", name="spring")
+        self.assertEqual([t["id"] for t in k.list_tasks(since=cursor)], [self.open])
+
     def test_with_children_through_the_release_write(self):
         out = change("v1", tasks=[self.epic], with_children=True)
         self.assertEqual(out["added"], [self.epic, self.open, self.parked])

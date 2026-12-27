@@ -741,6 +741,10 @@ def update(
         if parent_changed:
             old, new = (f"#{i}" if i else "none" for i in (r["parent_id"], parent_id))
             writes.append(_event_stmt(tid, agent, "parent", f"{old} -> {new}"))
+        # Its own event, before the primary one so a status or note stays newest: neither of those names the reason.
+        if blocker_kind is not None and blocker_kind != r["blocker_kind"]:
+            change = f"{r['blocker_kind'] or 'none'} -> {blocker_kind or 'none'}"
+            writes.append(_event_stmt(tid, agent, "blocker_kind", change))
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would
@@ -775,10 +779,6 @@ def update(
                 if ids
             )
             writes.append(_event_stmt(tid, agent, "deps", msg))
-        # A change of reason alone has no other event; with a status or note, that event tells it.
-        if not has_primary and blocker_kind is not None and blocker_kind != r["blocker_kind"]:
-            change = f"{r['blocker_kind'] or 'none'} -> {blocker_kind or 'none'}"
-            writes.append(_event_stmt(tid, agent, "blocker_kind", change))
         if blocking_mrs and force:
             writes.append(_event_stmt(tid, agent, "done_forced", f"reason={note_clean}; mrs={','.join(blocking_mrs)}"))
         redacted_fields = [
