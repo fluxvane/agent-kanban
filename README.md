@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/agent-kanban-wordmark.svg" alt="agent-kanban" width="460">
+  <img src="docs/assets/agent-kanban-wordmark.svg" alt="Agent Kanban" width="420">
 </p>
 
 # agent-kanban
