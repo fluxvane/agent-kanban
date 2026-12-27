@@ -86,7 +86,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 3. `app-state.js`
 4. the views: `app-board.js`, `app-needs.js`, `app-backlog.js` (the Backlog tab: `backlog` tasks, kept off the
    board), `app-agents.js`, `app-metrics.js`, `app-history.js`
-5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`)
+5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`),
+   `app-roadmap.js` (the Roadmap tab and putting cards into releases; API in `routes/releases.py`)
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
 

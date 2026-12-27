@@ -423,6 +423,11 @@ agent-kanban release update v1 --status released     # add --force when cards ar
 - Progress is done cards over all cards; cancelled cards count toward the total. Cards archived by `gc` keep counting.
 - A renamed board keeps its releases. Releases do not stop an otherwise empty board from being deleted.
 
+In the web UI the **Roadmap** tab (`9`) lists the releases in date order with days left, progress, blocked cards, open
+decisions (blocker kind `decision`) and a late mark. Opening one shows its cards grouped into blocked, open and done;
+releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
+**Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).

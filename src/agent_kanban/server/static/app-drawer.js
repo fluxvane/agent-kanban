@@ -15,6 +15,7 @@ const EVENT = {
   stolen: ["play", "warn", "force-claimed from another agent"],
   resumed_from_pause: ["pause", "warn", "pause ended — task returned to To do"],
   redacted: ["shield", "warn", "had secrets redacted"],
+  release: ["flag", "accent", "changed the release"],
   session_end: ["x", "", "ended their session"],
 };
 const linkIcon = (kind) =>
@@ -277,6 +278,8 @@ async function renderDrawer(id, quiet) {
   typeSel.value = typeOf(t);
   typeSel.addEventListener("change", () => save(id, { type: typeSel.value }, `#${id} is now a ${TYPE_META[typeSel.value].label.toLowerCase()}`));
 
+  const releaseSel = releaseSelect(t);
+
   const props = el(
     "dl",
     { class: "props" },
@@ -292,6 +295,8 @@ async function renderDrawer(id, quiet) {
     el("dd", {}, laneSel),
     el("dt", { text: "Board" }),
     el("dd", { text: t.board }),
+    el("dt", { text: "Release" }),
+    el("dd", {}, releaseSel),
     t.repo ? el("dt", { text: "Repo" }) : null,
     t.repo ? el("dd", {}, el("span", { class: "tag repo", text: t.repo })) : null,
     t.blocker_kind ? el("dt", { text: "Blocker" }) : null,

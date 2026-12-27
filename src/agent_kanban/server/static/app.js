@@ -150,6 +150,7 @@ function helpModal() {
     ["New task", ["n"]],
     ["Inbox · Board · Backlog · Agents", ["1", "2", "3", "4"]],
     ["Docs", ["8"]],
+    ["Roadmap", ["9"]],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
     ["Save description / note", ["⌘", "↵"]],
@@ -196,7 +197,7 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();
-  } else if (["1", "2", "3", "4", "8"].includes(e.key)) {
+  } else if (["1", "2", "3", "4", "8", "9"].includes(e.key)) {
     switchTab(TABS[+e.key - 1][0]);
   }
 });

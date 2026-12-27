@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `kanban_release_write` tools. An epic comes alone: you are told which open children are left and add them with
   `--with-children`. Marking a release as released while cards are open needs `--force`. Archived cards keep counting.
   See "Releases" in `docs/OPERATIONS.md`. Migration v31.
+- **Roadmap tab in the web UI** (key `9`): releases by target date with days left, progress, blocked cards, open
+  decisions and a late mark; open one to see its cards grouped into blocked, open and done; create and edit releases.
+  Cards go into a release from the task drawer or in bulk from the Backlog, and the Board filters by release. On narrow
+  phones the bottom bar labels are smaller so that all nine fit.
 
 ## [0.8.0] - 2026-12-24
 

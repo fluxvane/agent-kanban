@@ -391,6 +391,9 @@ class TestMcpUnderPrincipals(AuthzCase):
             "kanban_doc_write": {"slug": "plan", "agent": "W1", "body": "# Plan", "board": "alpha"},
             "kanban_doc_list": {"board": "alpha"},
             "kanban_doc_get": {"slug": "plan", "board": "alpha"},
+            "kanban_release_write": {"release": "v1", "agent": "W1", "create": True, "board": "alpha"},
+            "kanban_release_list": {"board": "alpha"},
+            "kanban_release_show": {"release": "v1", "board": "alpha"},
             "kanban_attach": {"id": tid, "data_base64": base64.b64encode(PNG).decode()},
         }
         self.assertEqual(set(calls), set(mcp_server.TOOLS))

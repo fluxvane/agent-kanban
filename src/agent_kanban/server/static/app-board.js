@@ -233,7 +233,7 @@ function renderBoard() {
   setBusy($("#board"), false);
   const grouped = state.group === "epic";
   $("#board").classList.toggle("grouped", grouped);
-  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.group].join("|");
+  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.release, state.group].join("|");
   const live = !!paintedData && paintedData !== data && paintedScope === scope && motionOK();
   const before = new Map();
   if (live) for (const [id, c] of cardCache) if (c.node.isConnected) before.set(id, { rect: c.node.getBoundingClientRect(), node: c.node, u: c.u, s: c.s });
@@ -393,6 +393,7 @@ for (const [id, key] of [
   ["f-assignee", "assignee"],
   ["f-type", "type"],
   ["f-epic", "epic"],
+  ["f-release", "release"],
   ["f-group", "group"],
 ]) {
   $("#" + id).addEventListener("change", (e) => {
@@ -416,6 +417,7 @@ $("#f-board").addEventListener("change", (e) => {
 function selectBoard(name) {
   state.board = name;
   leaveDoc(); // a doc belongs to one board
+  leaveReleases(); // and so does a release
   agentsData = null;
   metricsData = null;
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
@@ -437,7 +439,7 @@ $("#f-q").addEventListener("input", (e) => {
   }, 250);
 });
 $("#clear-filters").addEventListener("click", () => {
-  Object.assign(state, { lane: "", repo: "", assignee: "", q: "", type: "", epic: "" });
+  Object.assign(state, { lane: "", repo: "", assignee: "", q: "", type: "", epic: "", release: "" });
   $("#f-q").value = "";
   syncSearchOpen();
   writeURL();
