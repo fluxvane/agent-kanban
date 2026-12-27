@@ -353,11 +353,43 @@ const fail = (e) => {
   if (!e.authRequired) toast(e.message || String(e), "err");
 };
 
+const FOCUSABLE_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+function focusableIn(root) {
+  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)].filter(
+    (n) => !n.disabled && !n.hidden && n.getClientRects().length > 0
+  );
+}
+function trapFocus(e, root) {
+  if (e.key !== "Tab") return;
+  const items = focusableIn(root);
+  if (!items.length) return e.preventDefault();
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 let modalOnClose = null;
 let modalReturnFocus = null;
+let modalInert = [];
 function openModal(node, onClose) {
   const m = $("#modal");
   modalReturnFocus = document.activeElement;
+  if (m.hidden) {
+    modalInert = [...document.body.children]
+      .filter((n) => n !== m && n.id !== "toasts" && n.tagName !== "SCRIPT")
+      .map((n) => [n, n.inert]);
+    for (const [n] of modalInert) n.inert = true;
+  }
   m.replaceChildren(node);
   m.hidden = false;
   modalOnClose = onClose || null;
@@ -369,6 +401,8 @@ function closeModal(result) {
   if (m.hidden) return;
   m.hidden = true;
   m.replaceChildren();
+  for (const [n, wasInert] of modalInert) n.inert = wasInert;
+  modalInert = [];
   const cb = modalOnClose;
   modalOnClose = null;
   if (cb) cb(result);
@@ -377,6 +411,7 @@ function closeModal(result) {
 $("#modal").addEventListener("mousedown", (e) => {
   if (e.target === e.currentTarget) closeModal(false);
 });
+$("#modal").addEventListener("keydown", (e) => trapFocus(e, $("#modal")));
 
 const BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"];
 // Blocking needs a reason (core refuses the transition without one): ask for it before the write.

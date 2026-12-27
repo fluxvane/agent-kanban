@@ -33,7 +33,10 @@ function inboxRow(t, metaBits, quote, actions) {
   );
   main.addEventListener("click", () => openDrawer(t.id));
   main.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") openDrawer(t.id);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openDrawer(t.id);
+    }
   });
   return el("div", { class: "row", "data-id": t.id }, main, el("div", { class: "row-actions" }, actions));
 }

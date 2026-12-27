@@ -29,6 +29,10 @@ function onAuthRequired() {
   const guide = el("p", { class: "auth-note" }, el("a", { href: "/guide", text: "How to connect your agents (MCP setup)" }));
   const privacy = el("p", { class: "auth-note" }, el("a", { href: "/privacy", text: "Privacy Policy" }));
   document.body.append(gate);
+  for (const node of document.body.children) {
+    if (node !== gate && node.id !== "toasts" && node.tagName !== "SCRIPT") node.inert = true;
+  }
+  gate.addEventListener("keydown", (e) => trapFocus(e, gate));
   const next = encodeURIComponent(location.pathname + location.search);
   fetch("/auth/providers")
     .then((r) => r.json())
