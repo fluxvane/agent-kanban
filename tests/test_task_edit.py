@@ -343,5 +343,33 @@ class TestOlderServer(TempDBTestCase):
             self.assertFalse(failed, text)
 
 
+class TestEditWithRelease(TempDBTestCase):
+    """One update() carries both features: their query results are read by position."""
+
+    def test_release_dependencies_parent_and_lane_in_one_update(self):
+        k.write_release("v1", "OWNER", board="b1", create=True)
+        epic = k.add_task("epic", type="epic", board="b1")["id"]
+        first = k.add_task("first", board="b1")["id"]
+        second = k.add_task("second", board="b1")["id"]
+        card = k.add_task("card", board="b1", depends_on=[first])["id"]
+        k.update(
+            card,
+            "OWNER",
+            release="v1",
+            add_depends_on=[second],
+            remove_depends_on=[first],
+            parent_id=epic,
+            type="task",
+            lane="owner",
+        )
+        task = k.get_task(card)
+        self.assertEqual(task["depends_on"], [second])
+        self.assertEqual((task["parent_id"], task["lane"]), (epic, "owner"))
+        release = k.get_release("v1", board="b1")
+        self.assertEqual([(c["id"], c["waits_for"]) for c in release["cards"]], [(card, [second])])
+        self.assertEqual(events(card, "release"), ["added to v1"])
+        self.assertEqual(events(card, "deps")[-1], f"added=#{second}; removed=#{first}")
+
+
 if __name__ == "__main__":
     unittest.main()
