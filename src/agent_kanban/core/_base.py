@@ -79,6 +79,10 @@ def _agent_role(agent):
     return role_of(agent)
 
 
+# Event kinds that record card bookkeeping, not what an agent said: never a card's "last note".
+NOT_A_NOTE_SQL = "('title','description','parent','deps','release','blocker_kind')"
+
+
 def _event_stmt(task_id, agent, kind, message=""):
     return (
         "INSERT INTO events(task_id,agent,kind,message,ts,user_id) VALUES(%s,%s,%s,%s,%s,%s)",

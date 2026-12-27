@@ -46,6 +46,14 @@ class TestNeedsMe(TempDBTestCase):
         self.assertEqual([t["id"] for t in body["stale_holders"][0]["tasks"]], [ids["held"]])
         self.assertEqual(body["total"], 2 + 1 + 1 + 1)
 
+    def test_blocked_last_note_ignores_card_bookkeeping(self):
+        ids = self._seed()
+        k.write_release("v1", "OWNER", board="b1", create=True, tasks=[ids["blocked"]])
+        k.set_blocker_kind([ids["blocked"]], "OWNER", "upstream")
+        with WebServer() as web:
+            _, _, body = web.request("GET", "/api/needs-me?board=b1")
+        self.assertEqual(body["blocked"][0]["last_note"], "waiting on API key")
+
     def test_reaped_excludes_reclaimed(self):
         ids = self._seed()
         # a different agent has to force-steal a stale lease now; either way

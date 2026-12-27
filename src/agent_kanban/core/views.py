@@ -4,7 +4,7 @@ from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards
-from agent_kanban.core._base import ACTIVE, OPEN, STALE_SECS, STATUSES
+from agent_kanban.core._base import ACTIVE, NOT_A_NOTE_SQL, OPEN, STALE_SECS, STATUSES
 from agent_kanban.core.presence import agents
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.tasks import HYDRATE_STMTS, _hydrate, _hydrate_stmts, _Hydration, _task_filter, list_tasks
@@ -115,7 +115,7 @@ def needs_me(board="*"):
                 (
                     "SELECT DISTINCT ON (task_id) task_id, message FROM events "
                     "WHERE task_id = ANY(%s::bigint[]) AND message != '' "
-                    "AND kind NOT IN ('title','description','parent','deps') ORDER BY task_id, id DESC",
+                    f"AND kind NOT IN {NOT_A_NOTE_SQL} ORDER BY task_id, id DESC",
                     (blocked_ids,),
                 ),
                 last=True,
