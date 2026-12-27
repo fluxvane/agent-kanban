@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
+### Upgrade notes
+
+- Migration v31 adds the `releases` and `release_tasks` tables. A production release with this migration is not
+  rolled back automatically if its deploy fails.
+
 ### Added
 - **Releases: a roadmap for each board.** A release has a name, a target date, a status, a short goal and optionally a
   doc of the board; a card is in at most one release. `agent-kanban release add|list|show|update`, `add --release`,
