@@ -45,7 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Agent Kanban has a new card-shaped K logo and a shared cobalt and mint palette across the board, sign-in,
   setup guide and consent screen, in both light and dark mode.
- - 2026-12-24
+
+## [0.8.0] - 2026-12-24
 
 ### Added
 - **Docs: plans, decisions and notes on the board.** Every member of a board shares its Markdown docs, with history
