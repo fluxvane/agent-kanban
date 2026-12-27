@@ -8,6 +8,7 @@ SIGTERM drains and exits 0. Stdlib only."""
 
 import fnmatch
 import gzip
+import hashlib
 import html
 import json
 import mimetypes
@@ -365,16 +366,36 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return
         self._send(200, build(), etag=etag)
 
-    def _send_file(self, path, csp=False, fill=None, cache="no-cache"):
+    def _send_file(self, path, csp=False, fill=None, cache="no-cache", compress=False):
         with open(path, "rb") as f:
             b = f.read()
         for marker, value in (fill or {}).items():
             b = b.replace(marker.encode(), html.escape(value).encode())
+        ctype = _ctype_for(path)
+        compressible = compress and ctype in ("text/css", "text/javascript", "image/svg+xml")
+        gz = compressible and len(b) > GZIP_MIN_BYTES and _accepts_gzip(self)
+        etag = '"' + hashlib.sha1(b).hexdigest()[:20] + ("-gzip" if gz else "") + '"'
+        if _if_none_match(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", cache)
+            if compressible:
+                self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+        if gz:
+            b = gzip.compress(b, 6, mtime=0)
         self.send_response(200)
-        self.send_header("Content-Type", _ctype_for(path) + "; charset=utf-8")
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache)
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("ETag", etag)
         if csp:
             self.send_header("Content-Security-Policy", CSP)
             self.send_header("X-Frame-Options", "DENY")
@@ -525,7 +546,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             p = _static_path(path[len("/static/") :])
             if p is None:
                 return self._send(404, '{"error":"not found"}')
-            return self._send_file(p)
+            return self._send_file(p, compress=True)
         if path == "/api/health":
             p = authz.effective()
             out = {"ok": True, "version": __version__, "db": _db.describe() if p.kind == "system" else ""}
