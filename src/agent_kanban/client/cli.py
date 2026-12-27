@@ -170,6 +170,10 @@ def _parser():
     x.add_argument("--report")
     x.add_argument("--assignee")
     x.add_argument("--prio", type=int)
+    x.add_argument("--title", help="replace the title (the old one stays in the history)")
+    x.add_argument("--desc", help='replace the description; "" clears it (the old one stays in the history)')
+    x.add_argument("--parent", type=int, help="move under another task (epic > story/task/bug > subtask)")
+    x.add_argument("--clear-parent", action="store_true", help="detach the task from its parent")
     x.add_argument("--lane", help="move to another lane; only orchestrator/owner roles may do this")
     x.add_argument("--repo", help="repo this task touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this task touches, for the overlap warning")
@@ -847,12 +851,18 @@ def main(argv=None):
             wt_path = os.path.abspath(a.worktree) if a.worktree else ""
             if wt_path and not os.path.isdir(wt_path):
                 raise ValueError(f"not a directory: {a.worktree}")
+            if a.clear_parent and a.parent is not None:
+                raise ValueError("give --parent or --clear-parent, not both")
             # Only what the user set: a server that predates a field refuses the unknown argument.
             edits = {
                 name: [i for value in given for i in value.split(",")]
                 for name, given in (("add_depends_on", a.depends_on), ("remove_depends_on", a.remove_depends_on))
                 if given
             }
+            parent_id = 0 if a.clear_parent else a.parent
+            for name, value in (("title", a.title), ("description", a.desc), ("parent_id", parent_id)):
+                if value is not None:
+                    edits[name] = value
             out = k.update(
                 a.id,
                 a.agent,

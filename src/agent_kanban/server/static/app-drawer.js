@@ -18,6 +18,9 @@ const EVENT = {
   release: ["flag", "accent", "changed the release"],
   session_end: ["x", "", "ended their session"],
   deps: ["link", "", "changed the dependencies"],
+  title: ["file", "", "renamed the task, which was"],
+  description: ["file", "", "edited the description"],
+  parent: ["link", "", "changed the parent"],
 };
 const linkIcon = (kind) =>
   kind === "pr" || kind === "mr" ? "pr" : kind === "file" ? "file" : "link";
@@ -44,7 +47,7 @@ function eventNode(e, task) {
       "div",
       {},
       el("div", { class: "ev-line" }, el("b", { text: e.agent || "system" }), " " + text, el("span", { class: "ev-time", title: absTime(e.ts), text: ago(e.ts) })),
-      msg ? md(msg, "ev-msg") : null
+      msg && e.kind === "description" ? el("details", {}, el("summary", { text: "Previous text" }), md(msg, "ev-msg")) : msg ? md(msg, "ev-msg") : null
     )
   );
 }

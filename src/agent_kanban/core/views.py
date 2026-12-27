@@ -114,7 +114,8 @@ def needs_me(board="*"):
                 # a blocked task's last non-empty note
                 (
                     "SELECT DISTINCT ON (task_id) task_id, message FROM events "
-                    "WHERE task_id = ANY(%s::bigint[]) AND message != '' ORDER BY task_id, id DESC",
+                    "WHERE task_id = ANY(%s::bigint[]) AND message != '' "
+                    "AND kind NOT IN ('title','description','parent','deps') ORDER BY task_id, id DESC",
                     (blocked_ids,),
                 ),
                 last=True,

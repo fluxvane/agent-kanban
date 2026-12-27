@@ -16,6 +16,7 @@ from agent_kanban.core._base import (
     WAITING_LEASE_SECS_DEFAULT,
     _agent_role,
     _event_stmt,
+    _norm_task_ids,
     _parse_until,
     _priority,
     _role,
@@ -410,9 +411,11 @@ def update(
     with_children=False,
     add_depends_on=None,
     remove_depends_on=None,
+    parent_id=None,
 ):
     """Change a task. `add_depends_on` / `remove_depends_on` are task ids: an added one must be visible to the
-    caller and must not close a circle."""
+    caller and must not close a circle. `parent_id` moves the task under another one (0 detaches it); the
+    hierarchy rules apply to the resulting type and parent. A replaced title or description is kept in an event."""
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     if worktree is not None:
@@ -425,18 +428,24 @@ def update(
         raise ValueError(f"task #{both[0]} is in both add_depends_on and remove_depends_on")
     if release is not None:
         release = releases.assign_value(release)
+    if parent_id is not None:
+        parent_id = _norm_task_ids([parent_id])[0]
+    if title is not None and not str(title).strip():
+        raise ValueError("title must not be empty")
     note_only = (
         status is None
         and assignee is None
         and not add_ids
         and not drop_ids
+        and parent_id is None
         and all(
             x is None
             for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
         )
         and release is None
     )
-    if add_ids:  # an added dependency must be visible to the caller, as in add_task
+    ref_filter, ref_args = "", []
+    if add_ids or parent_id:  # a new dependency or parent must be visible to the caller, as in add_task
         ref_filter, ref_args = authz.read_filter("board")
         scope_sql, scope_args = authz.task_scope()
         ref_filter += scope_sql
@@ -444,7 +453,7 @@ def update(
     with _session(write=True) as c:
         tid = int(task_id)
         pre = _op_stmts(op_id)
-        if add_ids or drop_ids:
+        if add_ids or drop_ids or parent_id is not None or type is not None:
             pre.append(_deps.GRAPH_LOCK)
         if add_ids:
             # The lock every claim on the task's board takes: a claim cannot pass the dependency check while the
@@ -457,18 +466,25 @@ def update(
             stmts.append(("SELECT ref, state, pipeline_status, pipeline_detail FROM mr_state WHERE task_id=%s", (tid,)))
         if lane is not None:
             stmts.append(("SELECT lanes FROM boards WHERE name=(SELECT board FROM tasks WHERE id=%s)", (tid,)))
+        if type is not None or parent_id is not None:
+            # The type of the parent the task will have: the current one, or a new one the caller can see.
+            stmts.append(
+                (
+                    "SELECT type FROM tasks WHERE id=COALESCE(%s::bigint, (SELECT parent_id FROM tasks WHERE id=%s)) "
+                    f"AND (id=(SELECT parent_id FROM tasks WHERE id=%s) OR (TRUE{ref_filter}))",
+                    (parent_id, tid, tid, *ref_args),
+                )
+            )
         if type is not None:
-            # The hierarchy around the task: its parent's type and its children's types.
-            stmts.append(("SELECT type FROM tasks WHERE id=(SELECT parent_id FROM tasks WHERE id=%s)", (tid,)))
             stmts.append(("SELECT DISTINCT type FROM tasks WHERE parent_id=%s", (tid,)))
-        release_at = n + len(stmts)
-        if release is not None:
-            stmts += releases.assign_reads(tid, release)
         if add_ids or drop_ids:
             stmts.append(("SELECT depends_on FROM task_deps WHERE task_id=%s", (tid,)))
         if add_ids:
             stmts.append((f"SELECT id FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (add_ids, *ref_args)))
             stmts.append(_deps.edges_stmt(add_ids))
+        release_at = n + len(stmts)
+        if release is not None:
+            stmts += releases.assign_reads(tid, release)
         if mr or link:
             stmts.append(_repos.for_task_stmt(tid))  # always last: read as curs[-1]
         curs = c.batch(*pre, *stmts)
@@ -498,11 +514,20 @@ def update(
         if status is not None and status not in STATUSES:
             raise ValueError(f"bad status {status}; one of {STATUSES}")
         type_changed = type is not None and type != r["type"]
-        if type is not None:
+        parent_changed = parent_id is not None and parent_id != (r["parent_id"] or 0)
+        if type is not None or parent_id is not None:
             parent = curs[nxt].fetchone()
-            hierarchy.check_parent(type, parent["type"] if parent else None)
-            hierarchy.check_children(type, [x["type"] for x in curs[nxt + 1]])
-            nxt += 2
+            nxt += 1
+            if parent_changed and parent_id:
+                if parent_id == tid:
+                    raise ValueError(f"task #{tid} cannot be its own parent")
+                if not parent:
+                    raise ValueError(f"task #{parent_id} not found")
+            if type is not None or parent_changed:
+                hierarchy.check_parent(type or r["type"], parent["type"] if parent else None)
+        if type is not None:
+            hierarchy.check_children(type, [x["type"] for x in curs[nxt]])
+            nxt += 1
 
         if priority is not None:
             priority = _priority(priority)
@@ -513,6 +538,7 @@ def update(
             any(x is not None for x in (mr, link, report, title, description, priority, worktree, blocker_kind))
             or lane_changed
             or type_changed
+            or parent_changed
             or repo_changed
             or paths_changed
             or release is not None
@@ -683,6 +709,9 @@ def update(
             if val is not None:
                 sets.append(f"{col}=%s")
                 a.append(val)
+        if parent_changed:
+            sets.append("parent_id=%s")
+            a.append(parent_id or None)
         a.append(tid)
         writes = [(f"UPDATE tasks SET {', '.join(sets)} WHERE id=%s", a), *mr_writes]
         offer = []
@@ -702,6 +731,15 @@ def update(
             writes.append(
                 ("DELETE FROM task_deps WHERE task_id=%s AND depends_on = ANY(%s::bigint[])", (tid, dropped_deps))
             )
+        # The replaced text stays readable in the history. Written before the note/status event, so that one stays
+        # the newest; scrubbed again, as the stored text may predate a secret pattern.
+        for col, new in (("title", title_clean), ("description", desc_clean)):
+            old = r[col] or ""
+            if new is not None and new != old:
+                writes.append(_event_stmt(tid, agent, col, redact(old)[0] if old else ""))
+        if parent_changed:
+            old, new = (f"#{i}" if i else "none" for i in (r["parent_id"], parent_id))
+            writes.append(_event_stmt(tid, agent, "parent", f"{old} -> {new}"))
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would

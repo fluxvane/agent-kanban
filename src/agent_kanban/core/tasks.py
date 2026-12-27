@@ -449,11 +449,12 @@ def compact(task):
 
     A `redacted` marker event (see redact()) is always the newest event right
     after the action it scrubbed, so it's skipped here: surfacing it as
-    last_event would hide the actual status/note/mr/etc. that just happened."""
+    last_event would hide the actual status/note/mr/etc. that just happened.
+    A `description` event carries the whole replaced text: history, not news, so it is skipped too."""
     if task is None:
         return None
     events = task.get("events") or []
-    last = next((e for e in events if e.get("kind") != "redacted"), events[0] if events else None)
+    last = next((e for e in events if e.get("kind") not in ("redacted", "description")), events[0] if events else None)
     out = {
         "id": task["id"],
         "status": task["status"],

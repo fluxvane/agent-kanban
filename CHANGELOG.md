@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Dependencies can be changed after a card is created.** `agent-kanban update <id> <agent> --depends-on ID` /
   `--remove-depends-on ID`, `kanban_update add_depends_on` / `remove_depends_on`, and the task drawer add and remove
   them. A change that would make a circle is refused with the circle named, and every change is an event on the card.
+- **Title, description and parent can be corrected from the CLI and MCP.** `agent-kanban update --title`, `--desc`,
+  `--parent` / `--clear-parent` and `kanban_update title` / `description` / `parent_id` (`0` detaches). Replaced text
+  stays in the card's history, also for edits made in the web UI.
 
 ## [0.8.0] - 2026-12-24
 

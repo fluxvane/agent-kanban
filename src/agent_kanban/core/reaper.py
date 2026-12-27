@@ -43,7 +43,8 @@ WITH expired AS (
 INSERT INTO events(task_id, agent, kind, message, ts)
 SELECT x.id, 'SYSTEM', 'lease_expired',
        left('agent=' || COALESCE(x.assignee, '') || '; last_note='
-            || COALESCE((SELECT e.message FROM events e WHERE e.task_id = x.id ORDER BY e.id DESC LIMIT 1), ''), 500),
+            || COALESCE((SELECT e.message FROM events e WHERE e.task_id = x.id
+                         AND e.kind NOT IN ('title','description','parent','deps') ORDER BY e.id DESC LIMIT 1), ''), 500),
        %s
 FROM expired x"""
 

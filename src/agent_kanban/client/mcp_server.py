@@ -396,7 +396,8 @@ TOOLS = {
         ),
     ),
     "kanban_update": (
-        "Update status/note/mr/link/report; lane (orchestrator/owner only). Assignee updates extend "
+        "Update status/note/mr/link/report/title/description; lane (orchestrator/owner only); parent_id=0 "
+        "detaches. Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
         "unless force=true + note; blocking needs blocker_kind unless force=true. op_id = safe retry. "
         "release: '' removes; an epic answers release_offer (with_children adds them).",
@@ -411,6 +412,9 @@ TOOLS = {
                 report=STR,
                 assignee=STR,
                 lane=STR,
+                title=STR,
+                description=STR,
+                parent_id=INT,
                 op_id=STR,
                 full={"type": "boolean"},
                 force={"type": "boolean"},
@@ -447,7 +451,11 @@ TOOLS = {
                 blocker_kind=a.get("blocker_kind"),
                 **({"release": a["release"]} if a.get("release") is not None else {}),
                 **({"with_children": True} if _flag(a, "with_children") else {}),
-                **{f: a[f] for f in ("add_depends_on", "remove_depends_on") if a.get(f) is not None},
+                **{
+                    f: a[f]
+                    for f in ("title", "description", "parent_id", "add_depends_on", "remove_depends_on")
+                    if a.get(f) is not None
+                },
             ),
         ),
     ),

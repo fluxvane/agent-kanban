@@ -1,4 +1,5 @@
-"""Editing an existing card: dependencies (add, remove, no circles) through core, CLI, MCP, RPC and the web."""
+"""Editing an existing card: dependencies (add, remove, no circles), title, description and parent, through core,
+CLI, MCP, RPC and the web."""
 
 import contextlib
 import io
@@ -166,6 +167,110 @@ class TestEditDeps(TempDBTestCase):
             self.assertEqual((status, out["depends_on"]), (200, []))
 
 
+class TestEditText(TempDBTestCase):
+    def setUp(self):
+        super().setUp()
+        self.tid = k.add_task("Old title", "old text")["id"]
+
+    def test_the_old_text_stays_in_the_history(self):
+        out = k.update(self.tid, "MAIN", title="New title", description="new text")
+        self.assertEqual((out["title"], out["description"]), ("New title", "new text"))
+        k.update(self.tid, "MAIN", description="")
+        self.assertEqual(events(self.tid, "title"), ["Old title"])
+        self.assertEqual(events(self.tid, "description"), ["old text", "new text"])
+        self.assertEqual(k.get_task(self.tid)["description"], "")
+
+    def test_unchanged_text_records_nothing(self):
+        k.update(self.tid, "MAIN", title="Old title", description="old text")
+        self.assertEqual(events(self.tid, "title") + events(self.tid, "description"), [])
+
+    def test_new_text_is_redacted(self):
+        secret = "gh" + "p_" + "a" * 36
+        out = k.update(self.tid, "MAIN", title=f"use {secret}", description=f"token {secret}")
+        self.assertNotIn(secret, json.dumps(out))
+        self.assertEqual(events(self.tid, "redacted"), ["fields=title,description"])
+
+    def test_an_empty_title_is_refused(self):
+        for title in ("", "   "):
+            with self.assertRaisesRegex(ValueError, "title must not be empty"):
+                k.update(self.tid, "MAIN", title=title)
+
+    def test_only_the_assignee_or_a_privileged_role_may_edit(self):
+        epic = k.add_task("epic", type="epic")["id"]
+        for kwargs in ({"title": "x"}, {"description": "x"}, {"parent_id": epic}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "W2 is not the assignee"):
+                k.update(self.tid, "W2", **kwargs)
+        k.claim("W1", self.tid)
+        self.assertEqual(k.update(self.tid, "W1", title="mine now")["title"], "mine now")
+
+    def test_an_old_description_is_not_reported_as_the_latest_news(self):
+        k.update(self.tid, "MAIN", "blocked", "waiting for the key", blocker_kind="credential")
+        k.update(self.tid, "MAIN", description="clearer text")
+        self.assertNotEqual(k.compact(k.get_task(self.tid))["last_event"]["message"], "old text")
+        self.assertEqual(k.needs_me()["blocked"][0]["last_note"], "waiting for the key")
+
+
+class TestEditParent(TempDBTestCase):
+    def setUp(self):
+        super().setUp()
+        self.epic = k.add_task("epic", type="epic")["id"]
+        self.story = k.add_task("story", type="story")["id"]
+        self.task = k.add_task("task")["id"]
+
+    def move(self, task, parent, **kwargs):
+        return k.update(task, "MAIN", parent_id=parent, **kwargs)
+
+    def test_set_change_and_detach(self):
+        self.assertEqual(self.move(self.task, self.epic)["parent_id"], self.epic)
+        self.assertEqual(self.move(self.task, self.story, type="subtask")["parent_id"], self.story)
+        self.assertIsNone(self.move(self.task, 0, type="task")["parent_id"])
+        self.move(self.task, 0)  # already detached: nothing to record
+        self.assertEqual(
+            events(self.task, "parent"),
+            [f"none -> #{self.epic}", f"#{self.epic} -> #{self.story}", f"#{self.story} -> none"],
+        )
+
+    def test_hierarchy_rules(self):
+        sub = k.add_task("sub", parent_id=self.story)["id"]
+        for task, kwargs, message in (
+            (self.task, {"parent_id": self.story}, "a task can only sit under an epic"),
+            (self.task, {"parent_id": self.task}, "cannot be its own parent"),
+            (self.task, {"parent_id": self.task, "type": "subtask"}, "cannot be its own parent"),
+            (self.epic, {"parent_id": self.story}, "an epic cannot have a parent"),
+            (self.story, {"parent_id": sub, "type": "subtask"}, "cannot have children|cannot nest|cannot have a child"),
+            (sub, {"parent_id": 0}, "a subtask needs a parent"),
+            (self.task, {"parent_id": 999}, "task #999 not found"),
+        ):
+            with self.subTest(task=task, kwargs=kwargs), self.assertRaisesRegex(ValueError, message):
+                k.update(task, "MAIN", **kwargs)
+        self.assertEqual(k.get_task(sub)["parent_id"], self.story)
+        self.assertIsNone(k.get_task(self.task)["parent_id"])
+
+    def test_cli(self):
+        code, _, err = run_cli(
+            "update", str(self.task), "MAIN", "--title", "T2", "--desc", "D2", "--parent", str(self.epic)
+        )
+        self.assertEqual(code, 0, err)
+        t = k.get_task(self.task)
+        self.assertEqual((t["title"], t["description"], t["parent_id"]), ("T2", "D2", self.epic))
+        code, _, err = run_cli("update", str(self.task), "MAIN", "--clear-parent")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(k.get_task(self.task)["parent_id"])
+        code, _, err = run_cli("update", str(self.task), "MAIN", "--clear-parent", "--parent", str(self.epic))
+        self.assertNotEqual(code, 0)
+        self.assertIn("not both", err)
+
+    def test_mcp(self):
+        args = {"id": self.task, "agent": "MAIN", "full": True}
+        failed, text = mcp_call("kanban_update", **args, title="T2", description="D2", parent_id=self.epic)
+        self.assertFalse(failed, text)
+        t = json.loads(text)
+        self.assertEqual((t["title"], t["description"], t["parent_id"]), ("T2", "D2", self.epic))
+        failed, text = mcp_call("kanban_update", **args, parent_id=0)
+        self.assertFalse(failed, text)
+        self.assertIsNone(json.loads(text)["parent_id"])
+
+
 class TestEditDepsRemote(RemoteCase):
     def test_rpc_and_hidden_tasks(self):
         rc = self.rc()  # the editor's token
@@ -178,6 +283,22 @@ class TestEditDepsRemote(RemoteCase):
                 rc.update(mine, "MAIN", add_depends_on=[ref])
         self.assertEqual(rc.update(mine, "MAIN", add_depends_on=[other])["depends_on"], [other])
         self.assertEqual(rc.update(mine, "MAIN", remove_depends_on=[other])["depends_on"], [])
+
+    def test_rpc_edits_text_and_parent_under_the_same_visibility(self):
+        rc = self.rc()
+        mine = rc.add_task("mine", board="alpha")["id"]
+        epic = rc.add_task("epic", board="alpha", type="epic")["id"]
+        with authz.use(self.principals["admin"]):
+            hidden = k.add_task("admin only", board="alpha", type="epic")["id"]
+        with self.assertRaisesRegex(ValueError, f"^task #{hidden} not found$"):
+            rc.update(mine, "MAIN", parent_id=hidden)
+        out = rc.update(mine, "MAIN", title="renamed", description="d", parent_id=epic)
+        self.assertEqual((out["title"], out["description"], out["parent_id"]), ("renamed", "d", epic))
+        # a parent the caller cannot see stays put when only the type changes, and can be detached
+        with self.as_system():
+            k.update(mine, "MAIN", parent_id=hidden)
+        self.assertEqual(rc.update(mine, "MAIN", type="story")["type"], "story")
+        self.assertIsNone(rc.update(mine, "MAIN", parent_id=0)["parent_id"])
 
     def test_a_circle_through_a_hidden_task_does_not_name_it(self):
         rc = self.rc()
@@ -207,7 +328,7 @@ class TestOlderServer(TempDBTestCase):
     def test_plain_update_sends_no_new_arguments(self):
         tid = k.add_task("t")["id"]
         real = k.update
-        new = {"add_depends_on", "remove_depends_on"}
+        new = {"add_depends_on", "remove_depends_on", "parent_id"}
 
         def old_update(*args, **kwargs):
             unknown = new & set(kwargs)
