@@ -66,6 +66,12 @@ class TestJobPermissionsKeepCheckout(unittest.TestCase):
                     offenders.append(f"{path.name}: job {name}")
         self.assertEqual(offenders, [])
 
+    def test_ci_runs_the_oldest_supported_python_and_latest(self):
+        text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        self.assertRegex(text, r'python-version:\s*\["3\.11", "3\.14"\]')
+        pyproject = (WORKFLOWS.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('requires-python = ">=3.11"', pyproject)
+
     def test_parser_sees_the_release_job(self):
         jobs = dict(_jobs((WORKFLOWS / "release.yml").read_text(encoding="utf-8")))
         self.assertIn("build-and-publish", jobs)
