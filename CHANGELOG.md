@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Releases: a roadmap for each board.** A release has a name, a target date, a status, a short goal and optionally a
+  doc of the board; a card is in at most one release. `agent-kanban release add|list|show|update`, `add --release`,
+  `update --release` and `list --release`, or the `kanban_release_list`, `kanban_release_show` and
+  `kanban_release_write` tools. An epic comes alone: you are told which open children are left and add them with
+  `--with-children`. Marking a release as released while cards are open needs `--force`. Archived cards keep counting.
+  See "Releases" in `docs/OPERATIONS.md`. Migration v31.
+- **Roadmap tab in the web UI** (key `9`): releases by target date with days left, progress, blocked cards, open
+  decisions and a late mark; open one to see its cards grouped into blocked, open and done; create and edit releases.
+  Cards go into a release from the task drawer or in bulk from the Backlog, and the Board filters by release. On narrow
+  phones the bottom bar labels are smaller so that all nine fit.
+- **Dependencies can be changed after a card is created.** `agent-kanban update <id> <agent> --depends-on ID` /
+  `--remove-depends-on ID`, `kanban_update add_depends_on` / `remove_depends_on`, and the task drawer add and remove
+  them. A change that would make a circle is refused with the circle named, and every change is an event on the card.
+- **Title, description and parent can be corrected from the CLI and MCP.** `agent-kanban update --title`, `--desc`,
+  `--parent` / `--clear-parent` and `kanban_update title` / `description` / `parent_id` (`0` detaches). Replaced text
+  stays in the card's history, also for edits made in the web UI.
+- **Blocked cards by reason.** The web Inbox groups blocked cards by their blocker reason, shows the cards without one
+  as their own group, and names the cards a blocked card still waits for. Tick several cards to set their reason at
+  once, or run `agent-kanban blocker-kind <agent> <kind> <id>...`: each card follows the usual permission rules,
+  refused ones are listed, and every change is recorded on the card.
+- The agent skill now says that blocking needs `blocker_kind`, what `waiting_ci` is for, and that an expired lease
+  keeps its assignee.
+- `kanban_context` and `agent-kanban context --json` report `open_tasks`, the number of open tasks on the board.
+
+### Fixed
+- The Claude Code SessionStart line no longer says "unknown open tasks" on a large hosted board: it takes the count
+  from the one `context` call instead of listing every card. With an older server the line carries no count.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

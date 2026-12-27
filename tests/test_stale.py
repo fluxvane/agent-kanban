@@ -34,6 +34,17 @@ class TestStaleKeepsAssignee(TempDBTestCase):
         self.assertEqual(after["status"], "claimed")
         self.assertEqual(after["assignee"], "W1")
 
+    def test_lease_expiry_note_skips_card_bookkeeping(self):
+        clock = self.fake_clock()
+        t = k.add_task("x", board="b1")
+        k.claim("W1", t["id"], lease_secs=1)
+        k.update(t["id"], "W1", note="half way")
+        k.write_release("v1", "OWNER", board="b1", create=True, tasks=[t["id"]])
+        clock.advance(10_000)
+        k.reap()
+        expired = [e for e in k.get_task(t["id"])["events"] if e["kind"] == "lease_expired"]
+        self.assertEqual([e["message"] for e in expired], ["agent=W1; last_note=half way"])
+
     def test_list_tasks_reports_stale(self):
         clock = self.fake_clock()
         t = k.add_task("x")

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
+from agent_kanban.core._base import NOT_A_NOTE_SQL
 from agent_kanban.storage import db as _db
 
 # The lazy reap check at the start of a core call runs at most once per this many
@@ -34,7 +35,8 @@ def _session(write):
         yield c
 
 
-_REAP_EXPIRED = """
+_REAP_EXPIRED = (
+    """
 WITH expired AS (
   UPDATE tasks SET reaped_at=%s, updated_at=%s
   WHERE status IN ('claimed','in_progress','waiting_ci') AND lease_expires_at IS NOT NULL
@@ -43,9 +45,13 @@ WITH expired AS (
 INSERT INTO events(task_id, agent, kind, message, ts)
 SELECT x.id, 'SYSTEM', 'lease_expired',
        left('agent=' || COALESCE(x.assignee, '') || '; last_note='
-            || COALESCE((SELECT e.message FROM events e WHERE e.task_id = x.id ORDER BY e.id DESC LIMIT 1), ''), 500),
+            || COALESCE((SELECT e.message FROM events e WHERE e.task_id = x.id
+                         AND e.kind NOT IN """
+    + NOT_A_NOTE_SQL
+    + """ ORDER BY e.id DESC LIMIT 1), ''), 500),
        %s
 FROM expired x"""
+)
 
 
 _REAP_PAUSED = """

@@ -5,12 +5,15 @@ Prints one line of plain text — board, lanes, open-task count, and the board's
 one-line polling hint — which Claude Code adds to the session's context (plain stdout on exit 0 is
 injected for SessionStart hooks). Reads the hook's JSON input on stdin for `cwd`.
 
+Everything comes from one `agent-kanban context` call: listing the cards just to count them does not fit
+the budget on a large hosted board. A server too old to report `open_tasks` gets a line without a count.
+
 In remote mode (KANBAN_URL / [remote] url, see `agent-kanban login`) the CLI it calls talks to the hosted
 server over HTTPS, so this hook needs no database driver either.
 
 Never breaks the session: every failure is swallowed and the process exits 0.
 Total time is capped by `hooks.timeout_secs` in hooks.json; the script keeps
-its own tighter budget so both CLI calls finish well under it.
+its own tighter budget so the CLI call finishes well under it.
 
 `AGENT_KANBAN_BIN` overrides the binary name (tests, custom installs).
 """
@@ -21,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 BUDGET = 2.5  # seconds for the whole script
 
@@ -57,16 +59,11 @@ def _context(exe, cwd, deadline):
         return None
 
 
-def _open_count(exe, cwd, deadline):
-    """Number of open tasks on the resolved board, or None on any failure."""
-    try:
-        rows = _run_cli(exe, ["list", "--json"], cwd, deadline)
-        return len(rows) if isinstance(rows, list) else None
-    except Exception:
-        return None
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
-def build_context(stdin_text, now=None):
+def build_context(stdin_text):
     """The context line to inject, or '' when the board can't be reached."""
     try:
         data = json.loads(stdin_text or "{}")
@@ -76,20 +73,16 @@ def build_context(stdin_text, now=None):
     exe = os.environ.get("AGENT_KANBAN_BIN") or shutil.which("agent-kanban")
     if not exe:
         return ""
-    deadline = (now or time.monotonic()) + BUDGET
-    # Two independent CLI calls (each one DB session, or one HTTP request in remote mode): run them
-    # side by side so the hook costs the slower of the two, not their sum.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        ctx_job = pool.submit(_context, exe, cwd, deadline)
-        count_job = pool.submit(_open_count, exe, cwd, deadline)
-        ctx, n = ctx_job.result(), count_job.result()
+    ctx = _context(exe, cwd, time.monotonic() + BUDGET)
     if not ctx:
         return ""
-    open_txt = str(n) if n is not None else "unknown"
     lanes = ", ".join(str(x) for x in ctx.get("lanes") or [])
-    line = f"agent-kanban board '{ctx.get('board', '?')}' (lanes: {lanes}): {open_txt} open tasks"
+    line = f"agent-kanban board '{ctx.get('board', '?')}' (lanes: {lanes})"
+    count = ctx.get("open_tasks")
+    if _is_int(count):
+        line += f": {count} open tasks"
     cursor = ctx.get("event_cursor")
-    if isinstance(cursor, int) and not isinstance(cursor, bool):
+    if _is_int(cursor):
         line += f"; cursor={cursor}; poll cheaply: kanban_list since={cursor} include_closed=true"
     return line
 

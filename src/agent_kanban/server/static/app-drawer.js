@@ -14,8 +14,14 @@ const EVENT = {
   lease_expired: ["alert", "bad", "lease expired — still held, needs a heartbeat or a force-claim"],
   stolen: ["play", "warn", "force-claimed from another agent"],
   resumed_from_pause: ["pause", "warn", "pause ended — task returned to To do"],
+  blocker_kind: ["alert", "warn", "set the blocker reason"],
   redacted: ["shield", "warn", "had secrets redacted"],
+  release: ["flag", "accent", "changed the release"],
   session_end: ["x", "", "ended their session"],
+  deps: ["link", "", "changed the dependencies"],
+  title: ["file", "", "renamed the task, which was"],
+  description: ["file", "", "edited the description"],
+  parent: ["link", "", "changed the parent"],
 };
 const linkIcon = (kind) =>
   kind === "pr" || kind === "mr" ? "pr" : kind === "file" ? "file" : "link";
@@ -42,7 +48,7 @@ function eventNode(e, task) {
       "div",
       {},
       el("div", { class: "ev-line" }, el("b", { text: e.agent || "system" }), " " + text, el("span", { class: "ev-time", title: absTime(e.ts), text: ago(e.ts) })),
-      msg ? md(msg, "ev-msg") : null
+      msg && e.kind === "description" ? el("details", {}, el("summary", { text: "Previous text" }), md(msg, "ev-msg")) : msg ? md(msg, "ev-msg") : null
     )
   );
 }
@@ -277,6 +283,28 @@ async function renderDrawer(id, quiet) {
   typeSel.value = typeOf(t);
   typeSel.addEventListener("change", () => save(id, { type: typeSel.value }, `#${id} is now a ${TYPE_META[typeSel.value].label.toLowerCase()}`));
 
+  // dependencies: each one can be removed, more can be added by id
+  const depIds = t.depends_on || [];
+  const depIn = el("input", { class: "input dep-in", placeholder: "Task id", "aria-label": "Add dependency", inputmode: "numeric" });
+  const addDeps = async () => {
+    const ids = depIn.value.split(/[\s,#]+/).filter(Boolean).map(Number);
+    if (!ids.length) return;
+    depIn.blur(); // a focused input holds back the redraw that shows the new dependency
+    if (await save(id, { add_depends_on: ids }, "Dependency added")) depIn.value = "";
+  };
+  depIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addDeps();
+  });
+  const depList = depIds.map((d) =>
+    el(
+      "span",
+      { class: "dep" },
+      el("button", { class: "linkish", type: "button", text: "#" + d, title: `Open #${d}`, onclick: () => openDrawer(d) }),
+      el("button", { class: "icon-btn", type: "button", "aria-label": `Remove dependency #${d}`, title: `Remove dependency #${d}`, onclick: () => save(id, { remove_depends_on: [d] }, "Dependency removed") }, icon("x", "sm"))
+    )
+  );
+  const releaseSel = releaseSelect(t);
+
   const props = el(
     "dl",
     { class: "props" },
@@ -292,14 +320,16 @@ async function renderDrawer(id, quiet) {
     el("dd", {}, laneSel),
     el("dt", { text: "Board" }),
     el("dd", { text: t.board }),
+    el("dt", { text: "Release" }),
+    el("dd", {}, releaseSel),
     t.repo ? el("dt", { text: "Repo" }) : null,
     t.repo ? el("dd", {}, el("span", { class: "tag repo", text: t.repo })) : null,
     t.blocker_kind ? el("dt", { text: "Blocker" }) : null,
     t.blocker_kind ? el("dd", {}, el("span", { class: "tag", text: t.blocker_kind })) : null,
     t.worktree ? el("dt", { text: "Worktree" }) : null,
     t.worktree ? el("dd", { text: t.worktree }) : null,
-    (t.depends_on || []).length ? el("dt", { text: "Depends on" }) : null,
-    (t.depends_on || []).length ? el("dd", { text: t.depends_on.map((d) => "#" + d).join(", ") }) : null,
+    el("dt", { text: "Depends on" }),
+    el("dd", { class: "deps" }, depList, depIn, el("button", { class: "btn btn-sm", type: "button", text: "Add", onclick: addDeps })),
     (t.blocking || []).length ? el("dt", { text: "Blocking" }) : null,
     (t.blocking || []).length ? el("dd", { text: t.blocking.map((d) => "#" + d).join(", ") }) : null,
     el("dt", { text: "Created" }),

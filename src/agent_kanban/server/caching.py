@@ -37,6 +37,8 @@ _TAG_SQL = """SELECT
   (SELECT COALESCE(SUM(last_seen), 0) FROM presence) AS pl,
   (SELECT COUNT(*) FROM mr_state) AS mc,
   (SELECT COALESCE(SUM(checked_at), 0) FROM mr_state) AS ms,
+  (SELECT COALESCE(SUM(updated_at), 0) FROM releases) AS ru,
+  (SELECT COALESCE(SUM(hashtext(task_id || ':' || release_id)::bigint), 0) FROM release_tasks) AS rt,
   (SELECT md5(COALESCE(string_agg(name || lanes || wip_limits || description || COALESCE(archived_at::text, ''), ',' ORDER BY name), '')) FROM boards) AS bh"""
 
 
