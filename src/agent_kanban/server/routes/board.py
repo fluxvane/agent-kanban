@@ -198,6 +198,8 @@ class BoardRoutes:
                 lane=a.get("lane"),
                 type=a.get("type"),
                 blocker_kind=a.get("blocker_kind"),
+                add_depends_on=a.get("add_depends_on"),
+                remove_depends_on=a.get("remove_depends_on"),
             )
         elif self.path == "/api/note":
             out = k.update(a["id"], "OWNER", note=a["note"])

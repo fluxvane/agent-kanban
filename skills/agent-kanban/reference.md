@@ -46,6 +46,11 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   `mr` takes `repo!123` or a full GitHub/GitLab URL; `link` takes any URL. Moving to `done` is blocked while a
   linked GitLab MR (see mr-sync) is open or its head pipeline failed: pass `force=true` with a note giving
   the reason (recorded as a `done_forced` event). `repo`/`paths` are for the claim-time overlap warning only.
+- **Dependencies.** `add_depends_on` / `remove_depends_on` (arrays of task ids; CLI `--depends-on ID` /
+  `--remove-depends-on ID`, repeatable) change what a card waits for. A claim is refused while a dependency is not
+  `done`. A change that would close a circle is refused and the message names it (`#1 -> #2 -> #1`); a task you
+  cannot see is "not found". Removing a dependency the card does not have is an error. Workers edit only their
+  own card; the change is a `deps` event.
 - **Pause.** Only `claimed`/`in_progress` tasks, workers only their own. `until` must be in the future and
   within 7 days. The reaper returns the task to `todo` then, keeping you as `resume_hint` so MAIN can hand it
   back to you.
@@ -128,7 +133,7 @@ real note at each phase change is still expected.
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
 | `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?, release?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?, release?, with_children?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?, release?, with_children?, add_depends_on?, remove_depends_on?}` | progress / MR / link / close / retype / release / dependencies; extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
@@ -175,6 +180,7 @@ agent-kanban hb W97 --task 8 --note "running tests"
 agent-kanban update 8 W97 --mr be-app!1492
 agent-kanban update 8 W97 --link https://docs.example.com/spec
 agent-kanban update 8 W97 --status review
+agent-kanban update 8 MAIN --depends-on 5 --remove-depends-on 6
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
 agent-kanban block 8 W97 --note "needs owner decision: X"

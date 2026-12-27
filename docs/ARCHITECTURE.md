@@ -29,6 +29,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `hierarchy.py` | Issue types and the epic > story/task/bug > subtask rules (`resolve`, `check_parent`, `check_children`) |
 | `tasks.py` | `add_task`, hydration (links, deps, children and ancestors, MR state in one pipeline), `get_task`, `list_tasks`, compact views |
 | `claims.py` | `claim` (WIP limits, deps, path-overlap warning), `update`, `pause` |
+| `deps.py` | Editing the dependencies of an existing task: the graph lock and circle detection |
 | `presence.py` | `heartbeat`, `add_event`, `agents`, presence upserts |
 | `views.py` | `board_view`, `needs_me`, `context` |
 | `transitions.py` | State machine and role rules (`check_update`, `role_of`) |

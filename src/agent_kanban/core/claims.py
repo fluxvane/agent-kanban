@@ -5,6 +5,7 @@ import json
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards, hierarchy, releases
+from agent_kanban.core import deps as _deps
 from agent_kanban.core import links as _links
 from agent_kanban.core import pathglobs as _pathglobs
 from agent_kanban.core import repos as _repos
@@ -407,26 +408,48 @@ def update(
     blocker_kind=None,
     release=None,
     with_children=False,
+    add_depends_on=None,
+    remove_depends_on=None,
 ):
+    """Change a task. `add_depends_on` / `remove_depends_on` are task ids: an added one must be visible to the
+    caller and must not close a circle."""
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     if worktree is not None:
         worktree = _worktree_clean(worktree)
     blocker_kind = _blocker_kind(blocker_kind)
+    add_ids = _deps.id_list(add_depends_on, "add_depends_on")
+    drop_ids = _deps.id_list(remove_depends_on, "remove_depends_on")
+    both = [i for i in add_ids if i in drop_ids]
+    if both:
+        raise ValueError(f"task #{both[0]} is in both add_depends_on and remove_depends_on")
     if release is not None:
         release = releases.assign_value(release)
     note_only = (
         status is None
         and assignee is None
+        and not add_ids
+        and not drop_ids
         and all(
             x is None
             for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
         )
         and release is None
     )
+    if add_ids:  # an added dependency must be visible to the caller, as in add_task
+        ref_filter, ref_args = authz.read_filter("board")
+        scope_sql, scope_args = authz.task_scope()
+        ref_filter += scope_sql
+        ref_args = [*ref_args, *scope_args]
     with _session(write=True) as c:
         tid = int(task_id)
         pre = _op_stmts(op_id)
+        if add_ids or drop_ids:
+            pre.append(_deps.GRAPH_LOCK)
+        if add_ids:
+            # The lock every claim on the task's board takes: a claim cannot pass the dependency check while the
+            # new dependency is being written. Taken before the row lock, in the same order as claim.
+            pre.append(("SELECT pg_advisory_xact_lock(hashtextextended(board, 0)) FROM tasks WHERE id=%s", (tid,)))
         n = len(pre)
         # Round trip 1: the row under lock plus what the checks below may need.
         stmts = [("SELECT * FROM tasks WHERE id=%s FOR UPDATE", (tid,))]
@@ -441,6 +464,11 @@ def update(
         release_at = n + len(stmts)
         if release is not None:
             stmts += releases.assign_reads(tid, release)
+        if add_ids or drop_ids:
+            stmts.append(("SELECT depends_on FROM task_deps WHERE task_id=%s", (tid,)))
+        if add_ids:
+            stmts.append((f"SELECT id FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (add_ids, *ref_args)))
+            stmts.append(_deps.edges_stmt(add_ids))
         if mr or link:
             stmts.append(_repos.for_task_stmt(tid))  # always last: read as curs[-1]
         curs = c.batch(*pre, *stmts)
@@ -474,6 +502,7 @@ def update(
             parent = curs[nxt].fetchone()
             hierarchy.check_parent(type, parent["type"] if parent else None)
             hierarchy.check_children(type, [x["type"] for x in curs[nxt + 1]])
+            nxt += 2
 
         if priority is not None:
             priority = _priority(priority)
@@ -487,6 +516,7 @@ def update(
             or repo_changed
             or paths_changed
             or release is not None
+            or bool(add_ids or drop_ids)
         )
         check_update(
             dict(r), agent, status=status, assignee=assignee, lane=lane, other_fields=other_fields, role=_role(agent)
@@ -495,6 +525,22 @@ def update(
             board_lanes = boards.parse_lanes(lanes_cur)
             if lane not in board_lanes:
                 raise ValueError(f"lane {lane!r} is not a lane of board {r['board']!r} ({', '.join(board_lanes)})")
+        new_deps, dropped_deps = [], []
+        if add_ids or drop_ids:
+            current = {x["depends_on"] for x in curs[nxt]}
+            absent = [i for i in drop_ids if i not in current]
+            if absent:
+                raise ValueError(f"task #{tid} does not depend on #{absent[0]}")
+            dropped_deps = drop_ids
+        if add_ids:
+            visible = {x["id"] for x in curs[nxt + 1]}
+            missing = [i for i in add_ids if i not in visible]
+            if missing:
+                raise ValueError(f"task #{missing[0]} not found")
+            new_deps = [i for i in add_ids if i not in current]
+            circle = _deps.find_circle(tid, new_deps, curs[nxt + 2])
+            if circle:
+                raise _deps.circle_error(c, circle, ref_filter, ref_args)
 
         blocking_mrs = []
         if status == "done" and r["status"] != "done":
@@ -645,6 +691,17 @@ def update(
                 curs[release_at : release_at + 3], tid, r["board"], release, with_children, agent
             )
             writes += release_writes
+        if new_deps:
+            writes.append(
+                (
+                    "INSERT INTO task_deps(task_id, depends_on) SELECT %s, x FROM unnest(%s::bigint[]) AS x",
+                    (tid, new_deps),
+                )
+            )
+        if dropped_deps:
+            writes.append(
+                ("DELETE FROM task_deps WHERE task_id=%s AND depends_on = ANY(%s::bigint[])", (tid, dropped_deps))
+            )
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would
@@ -672,6 +729,13 @@ def update(
             writes.append(_event_stmt(tid, agent, "lane", f"{r['lane']} -> {lane}"))
         if type_changed:
             writes.append(_event_stmt(tid, agent, "type", f"{r['type']} -> {type}"))
+        if new_deps or dropped_deps:
+            msg = "; ".join(
+                f"{what}=" + ",".join(f"#{i}" for i in ids)
+                for what, ids in (("added", new_deps), ("removed", dropped_deps))
+                if ids
+            )
+            writes.append(_event_stmt(tid, agent, "deps", msg))
         if blocking_mrs and force:
             writes.append(_event_stmt(tid, agent, "done_forced", f"reason={note_clean}; mrs={','.join(blocking_mrs)}"))
         redacted_fields = [

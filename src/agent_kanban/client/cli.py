@@ -174,6 +174,12 @@ def _parser():
     x.add_argument("--repo", help="repo this task touches, for the overlap warning")
     x.add_argument("--paths", help="comma-separated glob list this task touches, for the overlap warning")
     x.add_argument("--type", help="change the issue type (must fit its parent and children)")
+    x.add_argument(
+        "--depends-on", action="append", metavar="ID", help="add a dependency (repeatable or comma-separated)"
+    )
+    x.add_argument(
+        "--remove-depends-on", action="append", metavar="ID", help="remove a dependency (repeatable or comma-separated)"
+    )
     x.add_argument("--blocker-kind", choices=list(_BLOCKER_KINDS), help="why the task is blocked (blocked tasks only)")
     x.add_argument(
         "--worktree", help="bind this directory (a git worktree) to the task and write its .agent-kanban.toml"
@@ -841,6 +847,12 @@ def main(argv=None):
             wt_path = os.path.abspath(a.worktree) if a.worktree else ""
             if wt_path and not os.path.isdir(wt_path):
                 raise ValueError(f"not a directory: {a.worktree}")
+            # Only what the user set: a server that predates a field refuses the unknown argument.
+            edits = {
+                name: [i for value in given for i in value.split(",")]
+                for name, given in (("add_depends_on", a.depends_on), ("remove_depends_on", a.remove_depends_on))
+                if given
+            }
             out = k.update(
                 a.id,
                 a.agent,
@@ -849,6 +861,7 @@ def main(argv=None):
                 a.mr,
                 a.report,
                 a.assignee,
+                **edits,
                 priority=a.prio,
                 op_id=a.op_id,
                 link=a.link,

@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   decisions and a late mark; open one to see its cards grouped into blocked, open and done; create and edit releases.
   Cards go into a release from the task drawer or in bulk from the Backlog, and the Board filters by release. On narrow
   phones the bottom bar labels are smaller so that all nine fit.
+- **Dependencies can be changed after a card is created.** `agent-kanban update <id> <agent> --depends-on ID` /
+  `--remove-depends-on ID`, `kanban_update add_depends_on` / `remove_depends_on`, and the task drawer add and remove
+  them. A change that would make a circle is refused with the circle named, and every change is an event on the card.
 
 ## [0.8.0] - 2026-12-24
 

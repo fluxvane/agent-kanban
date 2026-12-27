@@ -17,6 +17,7 @@ const EVENT = {
   redacted: ["shield", "warn", "had secrets redacted"],
   release: ["flag", "accent", "changed the release"],
   session_end: ["x", "", "ended their session"],
+  deps: ["link", "", "changed the dependencies"],
 };
 const linkIcon = (kind) =>
   kind === "pr" || kind === "mr" ? "pr" : kind === "file" ? "file" : "link";
@@ -278,6 +279,26 @@ async function renderDrawer(id, quiet) {
   typeSel.value = typeOf(t);
   typeSel.addEventListener("change", () => save(id, { type: typeSel.value }, `#${id} is now a ${TYPE_META[typeSel.value].label.toLowerCase()}`));
 
+  // dependencies: each one can be removed, more can be added by id
+  const depIds = t.depends_on || [];
+  const depIn = el("input", { class: "input dep-in", placeholder: "Task id", "aria-label": "Add dependency", inputmode: "numeric" });
+  const addDeps = async () => {
+    const ids = depIn.value.split(/[\s,#]+/).filter(Boolean).map(Number);
+    if (!ids.length) return;
+    depIn.blur(); // a focused input holds back the redraw that shows the new dependency
+    if (await save(id, { add_depends_on: ids }, "Dependency added")) depIn.value = "";
+  };
+  depIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addDeps();
+  });
+  const depList = depIds.map((d) =>
+    el(
+      "span",
+      { class: "dep" },
+      el("button", { class: "linkish", type: "button", text: "#" + d, title: `Open #${d}`, onclick: () => openDrawer(d) }),
+      el("button", { class: "icon-btn", type: "button", "aria-label": `Remove dependency #${d}`, title: `Remove dependency #${d}`, onclick: () => save(id, { remove_depends_on: [d] }, "Dependency removed") }, icon("x", "sm"))
+    )
+  );
   const releaseSel = releaseSelect(t);
 
   const props = el(
@@ -303,8 +324,8 @@ async function renderDrawer(id, quiet) {
     t.blocker_kind ? el("dd", {}, el("span", { class: "tag", text: t.blocker_kind })) : null,
     t.worktree ? el("dt", { text: "Worktree" }) : null,
     t.worktree ? el("dd", { text: t.worktree }) : null,
-    (t.depends_on || []).length ? el("dt", { text: "Depends on" }) : null,
-    (t.depends_on || []).length ? el("dd", { text: t.depends_on.map((d) => "#" + d).join(", ") }) : null,
+    el("dt", { text: "Depends on" }),
+    el("dd", { class: "deps" }, depList, depIn, el("button", { class: "btn btn-sm", type: "button", text: "Add", onclick: addDeps })),
     (t.blocking || []).length ? el("dt", { text: "Blocking" }) : null,
     (t.blocking || []).length ? el("dd", { text: t.blocking.map((d) => "#" + d).join(", ") }) : null,
     el("dt", { text: "Created" }),
