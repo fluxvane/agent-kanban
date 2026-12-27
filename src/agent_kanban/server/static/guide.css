@@ -36,6 +36,10 @@ li { margin: 4px 0; }
 }
 .g-table { table-layout: fixed; }
 .g-table td, .g-note, li, .g-lead { overflow-wrap: anywhere; }
+/* /privacy */
+.policy { max-width: 760px; }
+.policy section { margin-bottom: 26px; }
+.policy section p { margin: 0; }
 /* /oauth/consent */
 .c-wrap { max-width: 560px; }
 .c-card h1 { font-size: 24px; }

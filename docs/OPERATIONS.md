@@ -57,8 +57,9 @@ dir > `default`) and logs one line to stderr; stdout is JSON-RPC only.
 
 ## Remote mode (CLI, MCP, hooks against a hosted server)
 
-Every server serves a public setup page at **`/guide`** (no sign-in; the commands carry the server's own address):
-the plugin (`claude plugin marketplace add fluxvane/agent-kanban` +
+Every server serves a public setup page at **`/guide`** (no sign-in; the commands carry the server's own address)
+and a public privacy policy at **`/privacy`**. The guide covers installing the plugin
+(`claude plugin marketplace add fluxvane/agent-kanban` +
 `claude plugin install agent-kanban@agent-kanban`), MCP over HTTPS, or CLI + stdio proxy, checks and
 troubleshooting. `agent-kanban login` prints the same next steps. Point new users there.
 

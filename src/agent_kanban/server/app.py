@@ -143,8 +143,8 @@ EXTRA_WRITE = {
 MACHINE_PATHS = frozenset({"/mcp", "/api/rpc"})
 # Served without credentials: the static shell, and the paths other subsystems authenticate themselves
 # (health probes, signature-checked webhooks, the login flow).
-EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide"})
-# /guide: public client/MCP setup page
+EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide", "/privacy"})
+# /guide: public client/MCP setup page; /privacy: public privacy policy
 EXEMPT_PREFIXES = ("/static/", "/healthz", "/readyz", "/hooks/", "/auth/", *oauth_routes.PREFIXES)
 
 
@@ -405,7 +405,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         idp_return = self.command == "GET" and path in ("/auth/callback", repo_routes.CALLBACK)
         opens_shell = (
             self.command == "GET"
-            and path in ("/", "/index.html", "/guide", "/oauth/authorize", "/oauth/consent", "/auth/login")
+            and path in ("/", "/index.html", "/guide", "/privacy", "/oauth/authorize", "/oauth/consent", "/auth/login")
             and self.headers.get("Sec-Fetch-Mode") == "navigate"
             and self.headers.get("Sec-Fetch-Dest") == "document"
         )
@@ -518,8 +518,9 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return EXTRA_GET[path](self)
         if path in ("/", "/index.html"):
             return self._send_file(os.path.join(STATIC_DIR, "index.html"), csp=True)
-        if path == "/guide":  # the version is the only server-side value; guide.js fills in the address
-            return self._send_file(os.path.join(STATIC_DIR, "guide.html"), csp=True, fill={"{{VERSION}}": __version__})
+        if path in ("/guide", "/privacy"):  # guide.js fills in the address on /guide
+            page = "guide.html" if path == "/guide" else "privacy.html"
+            return self._send_file(os.path.join(STATIC_DIR, page), csp=True, fill={"{{VERSION}}": __version__})
         if path.startswith("/static/"):
             p = _static_path(path[len("/static/") :])
             if p is None:

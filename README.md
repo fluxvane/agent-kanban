@@ -91,6 +91,7 @@ uv run ruff check . && uv run ruff format --check .
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): code map and test seams
 - [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md): how to contribute (people and coding agents)
 - [`SECURITY.md`](SECURITY.md): threat model and how to report a vulnerability
+- Each server also serves a public privacy policy at **`<server>/privacy`**.
 - [`skills/agent-kanban/SKILL.md`](skills/agent-kanban/SKILL.md): the agent skill
 
 ## License

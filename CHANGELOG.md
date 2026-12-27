@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- A public `/privacy` page describing the data the application processes, linked from the sign-in screen, setup
+  guide and OAuth consent screen.
+
 ## [0.9.0] - 2026-12-28
 
 ### Upgrade notes
