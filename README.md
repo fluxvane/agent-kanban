@@ -33,7 +33,7 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
 ## Quick start: run a server
 
 ```bash
-uv tool install 'agent-kanban[server] @ git+https://github.com/fluxvane/agent-kanban'   # PyPI after the first release
+uv tool install 'agent-kanban[server]'
 export KANBAN_DATABASE_URL=postgresql://user:password@localhost:5432/agentkanban
 agent-kanban doctor                        # check the environment
 agent-kanban serve --port 18765            # web board at http://127.0.0.1:18765

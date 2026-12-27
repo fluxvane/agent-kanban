@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A public `/privacy` page describing the data the application processes, linked from the sign-in screen, setup
   guide and OAuth consent screen.
 
+### Changed
+- Static CSS, JavaScript and SVG assets now use ETag revalidation and gzip compression.
+- Modal dialogs trap keyboard focus and make background content inert; Inbox rows also open with Space.
+
 ## [0.9.0] - 2026-12-28
 
 ### Upgrade notes
