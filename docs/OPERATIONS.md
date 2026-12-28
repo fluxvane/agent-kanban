@@ -430,6 +430,26 @@ decisions (blocker kind `decision`) and a late mark. Opening one shows its cards
 releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
 **Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release.
 
+## Deadlines (calendar)
+
+A task may have a deadline, `due_date`: a calendar day (`YYYY-MM-DD`) without a time or time zone.
+
+```bash
+agent-kanban add "Renew the certificate" --due 2026-03-31
+agent-kanban update 12 MAIN --due 2026-04-02         # --due '' clears it
+```
+
+- MCP: `due_date` on `kanban_add` and `kanban_update`. Compact lists carry it only on tasks that have one.
+- Whoever may change a task's priority may change its deadline. Every change is an event in the task's history.
+- A deadline only informs: `claim` still goes by priority, and nothing happens to a task that passes it.
+- A task is **overdue** when its deadline is before today and it is neither done nor cancelled. The web UI takes "today"
+  from the viewer's own clock.
+
+In the web UI the **Calendar** tab (`c`) shows tasks on the day of their deadline, as **Today**, **Week** (from Monday) or
+**Month**; Today also lists everything overdue. It uses the Board's filters, and backlog tasks are included. "Show closed"
+adds finished tasks, limited to the same recent ones as on the Board (`KANBAN_CLOSED_DAYS`, `KANBAN_CLOSED_LIMIT`). Set a
+deadline in the task panel or the New task dialog.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).

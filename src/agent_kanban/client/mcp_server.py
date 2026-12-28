@@ -316,7 +316,7 @@ TOOLS = {
     "kanban_add": (
         "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
         "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask). "
-        "status=backlog: planned, not claimable until moved to todo.",
+        "status=backlog: planned, not claimable until moved to todo. due_date: YYYY-MM-DD.",
         {
             **S(
                 title=STR,
@@ -334,6 +334,7 @@ TOOLS = {
                 op_id=STR,
                 full={"type": "boolean"},
                 release=STR,
+                due_date=STR,
             ),
             "required": ["title"],
         },
@@ -354,6 +355,7 @@ TOOLS = {
                 parent_id=a.get("parent_id"),
                 type=a.get("type"),
                 **({"release": a["release"]} if a.get("release") else {}),
+                **({"due_date": a["due_date"]} if a.get("due_date") else {}),
             ),
         ),
     ),
@@ -400,7 +402,7 @@ TOOLS = {
         "detaches. Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
         "unless force=true + note; blocking needs blocker_kind unless force=true. op_id = safe retry. "
-        "release: '' removes; an epic answers release_offer (with_children adds them).",
+        "release: '' removes; an epic answers release_offer (with_children adds them). due_date: '' clears.",
         {
             **S(
                 id=INT,
@@ -427,6 +429,7 @@ TOOLS = {
                 blocker_kind={"type": "string", "enum": list(k.BLOCKER_KINDS)},
                 release=STR,
                 with_children={"type": "boolean"},
+                due_date=STR,
             ),
             "required": ["id", "agent"],
         },
@@ -453,7 +456,7 @@ TOOLS = {
                 **({"with_children": True} if _flag(a, "with_children") else {}),
                 **{
                     f: a[f]
-                    for f in ("title", "description", "parent_id", "add_depends_on", "remove_depends_on")
+                    for f in ("title", "description", "parent_id", "add_depends_on", "remove_depends_on", "due_date")
                     if a.get(f) is not None
                 },
             ),

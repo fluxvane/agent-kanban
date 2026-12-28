@@ -51,13 +51,14 @@ class TestBacklogTab(unittest.TestCase):
         self.assertIn('act(b, () => move(t.id, "todo")', src)
 
     def test_backlog_shares_the_filter_bar_without_the_board_only_controls(self):
-        self.assertIn('const taskView = state.tab === "board" || state.tab === "backlog";', read("app-state.js"))
+        self.assertIn('const TASK_TABS = new Set(["board", "backlog", "calendar"]);', read("app-state.js"))
+        self.assertIn("const taskView = TASK_TABS.has(state.tab);", read("app-state.js"))
         self.assertIn('$("#subbar").dataset.view = state.tab;', read("app-state.js"))
         self.assertIn('.subbar[data-view="backlog"] .board-only { display: none; }', read("app.css"))
         self.assertEqual(len(re.findall(r'class="[a-z-]+ board-only"', read("index.html"))), 2)  # group by, show closed
 
     def test_search_stays_on_the_backlog(self):
-        self.assertIn('if (state.tab !== "board" && state.tab !== "backlog") switchTab("board");', read("app-board.js"))
+        self.assertIn('if (!TASK_TABS.has(state.tab)) switchTab("board");', read("app-board.js"))
 
     def test_open_count_leaves_the_backlog_out_and_links_to_it(self):
         src = read("app-state.js")

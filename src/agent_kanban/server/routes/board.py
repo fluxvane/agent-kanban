@@ -172,6 +172,7 @@ class BoardRoutes:
                 depends_on=a.get("depends_on"),
                 parent_id=a.get("parent_id"),
                 type=a.get("type"),
+                due_date=a.get("due_date"),
             )
         elif self.path == "/api/update":
             prio = a.get("priority")
@@ -200,6 +201,7 @@ class BoardRoutes:
                 blocker_kind=a.get("blocker_kind"),
                 add_depends_on=a.get("add_depends_on"),
                 remove_depends_on=a.get("remove_depends_on"),
+                due_date=a.get("due_date"),
             )
         elif self.path == "/api/note":
             out = k.update(a["id"], "OWNER", note=a["note"])

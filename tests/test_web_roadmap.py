@@ -70,9 +70,9 @@ class TestRoadmapTab(unittest.TestCase):
         self.assertIn("data.tasks.map((t) => t.release), chosen]", read("app-state.js"))
         self.assertIn('state.release = "";\n  leaveDoc();', read("app-board.js"))
 
-    def test_the_tab_is_last_and_its_script_loads_before_the_app_starts(self):
+    def test_the_tab_is_ninth_and_its_script_loads_before_the_app_starts(self):
         tabs = re.findall(r'^  \["([a-z]+)", "[A-Za-z]+", "[a-z-]+"\],$', read("app-state.js"), re.M)
-        self.assertEqual(tabs[8:], ["roadmap"])
+        self.assertEqual(tabs[8], "roadmap")
         self.assertIn('["1", "2", "3", "4", "8", "9"].includes(e.key)', read("app.js"))
         page = read("index.html")
         self.assertIn('id="view-roadmap"', page)
@@ -131,7 +131,7 @@ class TestRoadmapTab(unittest.TestCase):
         self.assertIn('confirmDialog("Release with open cards?"', src)
         self.assertIn("body.force = true;", src)
 
-    def test_nine_tabs_fit_a_narrow_phone(self):
+    def test_the_tabs_fit_a_narrow_phone(self):
         self.assertRegex(
             read("app.css"),
             r"@media \(max-width: 500px\) \{\n  \.bottom-nav \{[^}]*\}\n  \.bottom-nav \.tab \{ flex: 1 1 auto; "

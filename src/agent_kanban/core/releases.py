@@ -6,13 +6,12 @@ lists hold what the caller may see. `release_tasks` has no foreign key to tasks:
 task_archive, and they keep counting.
 """
 
-import re
 from datetime import date
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
 from agent_kanban.core import boards
-from agent_kanban.core._base import CLOSED, _event_stmt, _norm_task_ids
+from agent_kanban.core._base import CLOSED, _event_stmt, _iso_date, _norm_task_ids
 from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_stmts
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
@@ -21,7 +20,6 @@ RELEASE_STATUSES = ("planned", "active", "released", "cancelled")
 NAME_MAX = 80
 GOAL_MAX = 500
 NO_RELEASE = "none"  # not a release name: the web board filters on it for "No release"
-_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CLOSED_SQL = "('done','cancelled')"
 _OPEN_LISTED = 20  # open cards named when releasing is refused
 _META = (
@@ -41,17 +39,6 @@ def _name(value):
     if not name or len(name) > NAME_MAX or name.lower() == NO_RELEASE or redact(name)[1]:
         raise ValueError(f"a release name is 1-{NAME_MAX} characters, not {NO_RELEASE!r}, and holds no secret")
     return name
-
-
-def _date(value):
-    if value != "":
-        try:
-            if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
-                raise ValueError
-            date.fromisoformat(value)
-        except ValueError:
-            raise ValueError(f"target_date must be YYYY-MM-DD or empty, got {value!r}") from None
-    return value
 
 
 def _board(board):
@@ -332,7 +319,7 @@ def write_release(
     if create and new_name is not None:
         raise ValueError("`name` renames a release: not with create")
     if target_date is not None:
-        _date(target_date)
+        _iso_date(target_date, "target_date")
     if status is not None and status not in RELEASE_STATUSES:
         raise ValueError(f"status must be one of {', '.join(RELEASE_STATUSES)}")
     if goal is not None:

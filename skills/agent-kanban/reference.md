@@ -145,9 +145,9 @@ real note at each phase change is still expected.
 | `kanban_context {}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`), `open_tasks` |
 | `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, release?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; `full`/`limit` page with a total |
 | `kanban_get {id, events_limit?}` | one task + its events (default 30) |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?, release?}` | new task (priority 1 = high); lane must exist on the board; `status:"backlog"` parks it; `type` below |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, parent_id?, type?, release?, due_date?}` | new task (priority 1 = high; `due_date` = the deadline, `YYYY-MM-DD`); lane must exist on the board; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?, title?, description?, parent_id?, release?, with_children?, add_depends_on?, remove_depends_on?}` | progress / MR / link / close / edit / release / dependencies; extends your lease if you're the assignee |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, op_id?, type?, title?, description?, parent_id?, release?, with_children?, add_depends_on?, remove_depends_on?, due_date?}` | progress / MR / link / close / edit / release / dependencies / deadline (`''` clears it); extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?}` | who's alive or stale; `board:"*"` = all boards |
@@ -196,6 +196,7 @@ agent-kanban update 8 W97 --link https://docs.example.com/spec
 agent-kanban update 8 W97 --status review
 agent-kanban update 8 MAIN --depends-on 5 --remove-depends-on 6
 agent-kanban update 8 MAIN --title "Fix the claim endpoint" --parent 3   # --desc TEXT, --clear-parent
+agent-kanban update 8 MAIN --due 2026-03-31     # the deadline; '' clears it (also: add --due)
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
 agent-kanban block 8 W97 --blocker-kind decision --note "needs owner decision: X"
