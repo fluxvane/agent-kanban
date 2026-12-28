@@ -3,6 +3,9 @@
    the app-*.js files (see app-base.js); auth.js loads before them, tokens.js after. */
 
 // ---------------------------------------------------------------- new task + help
+// The list of a select opens as wide as its longest option: a title is cut to what still tells tasks apart.
+const shortTitle = (title) => (title.length > 64 ? title.slice(0, 63).trimEnd() + "…" : title);
+
 // `parent`: a task row to create the new task under (the drawer's "Add child"); it fixes the board.
 function newTaskModal(parent) {
   const choices = visibleBoards();
@@ -63,7 +66,7 @@ function newTaskModal(parent) {
   const fillParents = () => {
     const keep = parentSel.value || (parent ? String(parent.id) : "");
     const rows = parents();
-    parentSel.replaceChildren(el("option", { value: "", text: "None" }), ...rows.map((t) => el("option", { value: t.id, text: `${TYPE_META[typeOf(t)].label} #${t.id} ${t.title}` })));
+    parentSel.replaceChildren(el("option", { value: "", text: "None" }), ...rows.map((t) => el("option", { value: t.id, title: t.title, text: `${TYPE_META[typeOf(t)].label} #${t.id} ${shortTitle(t.title)}` })));
     parentSel.value = rows.some((t) => String(t.id) === keep) ? keep : "";
     fillTypes();
   };
@@ -78,6 +81,7 @@ function newTaskModal(parent) {
   parentSel.addEventListener("change", fillTypes);
   fillParents();
   if (parent) boardSel.disabled = true;
+  const assist = smartCreate({ title, descField, typeSel, board: () => boardSel.value, onBusy: (on) => (submit.disabled = on) });
 
   const form = el(
     "form",
@@ -88,6 +92,7 @@ function newTaskModal(parent) {
       { class: "modal-body" },
       title,
       descField.root,
+      assist && assist.root,
       el(
         "div",
         { class: "modal-opts" },
@@ -106,6 +111,7 @@ function newTaskModal(parent) {
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (assist && assist.busy()) return; // ⌘↵ while the model writes
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
     let created = null; // set once /api/add answers: from then on the modal is spent, never resubmittable

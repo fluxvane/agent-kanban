@@ -62,6 +62,8 @@ const ICONS = {
   calendar: [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18")],
   "calendar-days": [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01")],
   flag: [P("M4 22V3"), P("M4 4h13l-2.5 4L17 12H4")],
+  sparkles: [P("M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8L12 3Z"), P("M19 15v4M21 17h-4M5 3v3M6.5 4.5h-3")],
+  translate: [P("M4 5h9M8.5 3v2M11 5c-.8 4-3.2 6.8-7 8.5M6 8.5c1.2 2.2 3 3.7 5.5 4.5"), P("m12.5 21 4-9.5 4 9.5M14 18h5")],
   // issue types
   bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
   bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],

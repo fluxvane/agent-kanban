@@ -541,6 +541,35 @@ In the web UI the **Calendar** tab (`c`) shows tasks on the day of their deadlin
 adds finished tasks, limited to the same recent ones as on the Board (`KANBAN_CLOSED_DAYS`, `KANBAN_CLOSED_LIMIT`). Set a
 deadline in the task panel or the New task dialog.
 
+## Smart create (AI writing help)
+
+With a language model configured, the web UI's New task dialog has a **Smart create** block:
+
+- **Write with AI** turns the title, the notes and the attached images into a title, a structured description and a type.
+- **Read image** does the same from a screenshot. With image storage the image is also attached to the task; without it,
+  the model reads it and it is not kept.
+- **Translate to English** changes the language and nothing else.
+- **Format Markdown** lays the description out (headings, lists, code blocks, tables) and keeps its words and language.
+
+The notes may be in any language; the result is English. It only fills in the form: a person checks it, can undo it, and
+creates the task. Agents have no access to it: an API token gets a 403.
+
+```bash
+KANBAN_LLM_BASE_URL=https://llm.example.com/v1   # POST <base>/chat/completions, OpenAI style
+KANBAN_LLM_MODEL=my-model
+KANBAN_LLM_VISION_MODEL=my-vision-model          # only if my-model takes text only; `none` = no images
+KANBAN_LLM_API_KEY=...                           # from your secret store
+```
+
+- **What leaves the server:** the title, the notes and the images of that draft, when somebody presses a button. Secrets
+  that the server recognizes are removed from the text, as when a task is stored; images are sent as they are. Say so to
+  your users: the `/privacy` page mentions it in general terms.
+- **Who may use it:** whoever may add tasks to the chosen board. Each user has 10 requests a minute and a server process
+  runs 4 at a time; more get a 429.
+- Up to 4 images, together within `KANBAN_MAX_UPLOAD_BYTES`; the page scales larger ones down.
+- The model is told to treat the draft as material and not as instructions, and to ask under "Open questions" instead of
+  inventing facts. It can still be wrong: that is why nothing is created without a person.
+
 ## Board management (web API)
 
 JSON in, JSON out; errors are `{"error": msg}` (400 bad input or refused, 403 not allowed, 404 missing or hidden).
@@ -608,6 +637,11 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_SESSION_MAX_AGE_SECS` | `2592000` (`[auth] session_max_age_secs`)   | absolute session lifetime from login (30 days); the 7-day expiry slides only inside it |
 | `KANBAN_LOGIN_MAX_PER_IP`   | `20` (`[auth] login_max_per_ip`)              | login starts (and OAuth registrations/authorizations) per client IP per 10 minutes, more get 429; `0` = no cap |
 | `KANBAN_OAUTH_REDIRECT_HOSTS` | `claude.ai,www.cursor.com,api.devin.ai` (`[oauth] redirect_hosts`) | https hosts an OAuth client may use as redirect URI (comma-separated); loopback http is always allowed |
+| `KANBAN_LLM_BASE_URL`       | (none) (`[llm] base_url`)                     | AI writing help (see Smart create): base URL of an OpenAI-style API, e.g. `https://llm.example.com/v1` (`http://` only for loopback) |
+| `KANBAN_LLM_MODEL`          | (none) (`[llm] model`)                        | the model to ask |
+| `KANBAN_LLM_VISION_MODEL`   | the model above (`[llm] vision_model`)        | the model for requests with images; `none` when no model reads images, which hides "Read image" |
+| `KANBAN_LLM_API_KEY`        | (none) (`[llm] api_key`)                      | sent as a bearer token to that URL only; never logged. Keep a config file that holds it at `0600` |
+| `KANBAN_LLM_TIMEOUT_SECS`   | `120` (`[llm] timeout_secs`)                   | how long to wait for an answer (keep at or below the ingress read timeout) |
 | `KANBAN_HOME_URL`           | (none) (`[server] home_url`)                  | the operator's own site (absolute http(s) URL), linked from the sign-in screen and the sidebar; public via `GET /auth/site` |
 | `KANBAN_HOME_LABEL`         | the URL's host (`[server] home_label`)        | text of that link ("Back to <label>" on the sign-in screen) |
 | `LOG_FORMAT`                | text                                          | `json` = one JSON object per log/access line |

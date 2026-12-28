@@ -45,6 +45,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
     public_url,
     require_ipv4_host,
 )
+from agent_kanban.server.routes import assist as assist_routes
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
 from agent_kanban.server.routes import oauth as oauth_routes
@@ -118,6 +119,7 @@ ROUTE_AUTH = {
     ("DELETE", "/api/docs/*"): "admin",
     ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
+    ("POST", "/api/assist"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
     ("POST", "/api/blocker-kind"): "write",
@@ -186,6 +188,7 @@ def meta_payload():
             "bucket": cfg["bucket"],
             "upload_max_bytes": MAX_UPLOAD_BYTES,
         },
+        "llm": assist_routes.meta(),
     }
 
 
@@ -511,7 +514,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             self.close_connection = True
             self._send(400, '{"error":"bad content-length"}')
             return False
-        if n > (MAX_UPLOAD_BYTES if self.path.partition("?")[0] == UPLOAD_PATH else MAX_BODY_BYTES):
+        carries_images = self.path.partition("?")[0] in (UPLOAD_PATH, assist_routes.PATH)
+        if n > (MAX_UPLOAD_BYTES if carries_images else MAX_BODY_BYTES):
             self.close_connection = True
             self._send(413, '{"error":"body too large"}')
             return False
@@ -653,7 +657,9 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
                 return
             if doc_routes.dispatch_write(self, method, path, a) or self._boards_write(method, path, a):
                 return
-            if release_routes.dispatch_write(self, method, path, a):
+            if release_routes.dispatch_write(self, method, path, a) or assist_routes.dispatch_write(
+                self, method, path, a
+            ):
                 return
             if method != "POST":
                 return self._members_write(method, a)
