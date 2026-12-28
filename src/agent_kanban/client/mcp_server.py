@@ -297,7 +297,7 @@ def _doc_write(a):
 _DOC_FIELDS = (
     "title kind body edits append base_rev summary status superseded_by tasks remove_tasks".split()  # write_doc's own
 )
-_RELEASE_FIELDS = "name target_date status goal doc tasks remove_tasks".split()  # write_release's own
+_RELEASE_FIELDS = "name start_date target_date status goal doc tasks remove_tasks".split()  # write_release's own
 
 
 def _release_get(a):
@@ -583,7 +583,7 @@ TOOLS = {
         _release_get,
     ),
     "kanban_release_write": (
-        "Create (create=true) or change a release. name renames; target_date YYYY-MM-DD; tasks/remove_tasks move "
+        "Create (create=true) or change a release. name renames; dates YYYY-MM-DD; tasks/remove_tasks move "
         "cards (one release each). released with open cards needs force.",
         {
             **S(
@@ -592,6 +592,7 @@ TOOLS = {
                 board=STR,
                 create={"type": "boolean"},
                 name=STR,
+                start_date=STR,
                 target_date=STR,
                 status={"type": "string", "enum": list(k.RELEASE_STATUSES)},
                 goal=STR,

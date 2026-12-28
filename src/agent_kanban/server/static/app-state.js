@@ -21,6 +21,7 @@ const state = {
   panel: null, // name of the board whose details page is open (tab "boards")
   section: "overview", // the open section of that page, see BD_SECTIONS
   doc: null, // slug of the open doc (tab "docs")
+  plan: { view: "plan", span: "quarter", day: "" }, // tab "roadmap": see PLAN_VIEWS; quarter or year, and a day in it ("" = now)
   cal: { view: "month", day: "" }, // tab "calendar": today, week or month, and the day it is on ("" = the current one)
   agentFilter: "all",
   showIdle: false,
@@ -57,10 +58,16 @@ function readURL() {
   state.section = BD_SECTIONS.some(([key]) => key === section) ? section : BD_SECTIONS[0][0];
   state.doc = state.tab === "docs" ? p.get("doc") : null;
   const calView = p.get("cal") || store.get("ak-calendar", "");
-  const calDay = p.get("day") || "";
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(p.get("day") || "") && isoDay(dayDate(p.get("day"))) === p.get("day") ? p.get("day") : "";
   state.cal = {
     view: CAL_VIEWS.some(([key]) => key === calView) ? calView : "month",
-    day: /^\d{4}-\d{2}-\d{2}$/.test(calDay) && isoDay(dayDate(calDay)) === calDay ? calDay : "",
+    day: state.tab === "calendar" ? day : "",
+  };
+  const planView = p.get("plan") || store.get("ak-roadmap", "");
+  state.plan = {
+    view: PLAN_VIEWS.some(([key]) => key === planView) ? planView : "plan",
+    span: p.get("span") === "year" ? "year" : "quarter",
+    day: state.tab === "roadmap" ? day : "",
   };
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
@@ -97,6 +104,11 @@ function writeURL() {
   if (state.tab === "calendar") {
     p.set("cal", state.cal.view);
     if (state.cal.day) p.set("day", state.cal.day);
+  }
+  if (state.tab === "roadmap") {
+    p.set("plan", state.plan.view);
+    if (state.plan.span !== "quarter") p.set("span", state.plan.span);
+    if (state.plan.day) p.set("day", state.plan.day);
   }
   if (state.tab === "history") {
     const h = state.history;
@@ -288,7 +300,7 @@ async function refresh() {
       await loadBoards();
       // one failing sub-request must not freeze the whole board: settle them all
       // and render whatever came back.
-      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, loadQMatch().catch(() => {})]);
+      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, state.tab === "roadmap" ? loadPlan() : null, loadQMatch().catch(() => {})]);
       if (liveState === "off" || liveState === "connecting") setLive(sse && sse.readyState === 1 ? "live" : pollTimer ? "poll" : "live");
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
@@ -496,6 +508,7 @@ function switchTab(tab) {
   if (tab === "boards") openBoardsManager();
   if (tab === "docs") loadDocs();
   if (RELEASE_TABS.has(tab)) loadReleases().then(render).catch(fail);
+  if (tab === "roadmap") loadPlan().then(render).catch(fail);
   closeSide();
   render();
 }

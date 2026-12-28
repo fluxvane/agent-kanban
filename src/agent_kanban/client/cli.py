@@ -352,6 +352,7 @@ def _parser():
         if name == "update":
             y.add_argument("--name", dest="new_name", help="rename the release")
             y.add_argument("--remove-task", type=int, action="append", help="take this task out (repeatable)")
+        y.add_argument("--start", help="first day YYYY-MM-DD, for its bar on the roadmap; '' clears it")
         y.add_argument("--date", help="target date YYYY-MM-DD; '' clears it")
         y.add_argument("--status", help="planned, active, released or cancelled")
         y.add_argument("--goal", help="a short goal")
@@ -690,6 +691,7 @@ def _release(a, k, board, as_json):
             agent = (worktree.find_binding(os.getcwd()) or {}).get("agent") or "MAIN"
         fields = {
             "name": getattr(a, "new_name", None),
+            "start_date": a.start,
             "target_date": a.date,
             "status": a.status,
             "goal": a.goal,

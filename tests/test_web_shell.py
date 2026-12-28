@@ -44,6 +44,20 @@ class TestShell(unittest.TestCase):
         src = (STATIC / "app.js").read_text()
         self.assertIn('if (state.tab === "history" && !historyData) loadHistory().then(render).catch(fail);', src)
 
+    def test_no_two_scripts_declare_the_same_global_name(self):
+        """The scripts share one global scope: a second `const x` stops its whole file from loading."""
+        page = (STATIC / "index.html").read_text()
+        owner = {}
+        for name in re.findall(r'<script src="/static/([a-z0-9_-]+\.js)"></script>', page):
+            src = (STATIC / name).read_text(encoding="utf-8")
+            names = re.findall(r"^(?:const|let|var|class|(?:async )?function\*?) (\w+)", src, re.M)
+            for group in re.findall(r"^(?:const|let|var) \{([^}]*)\} =", src, re.M):
+                names += [part.split(":")[-1].strip() for part in group.split(",") if part.strip()]
+            for declared in names:
+                self.assertIsNone(owner.get(declared), f"{declared} is declared in {owner.get(declared)} and {name}")
+                owner[declared] = name
+        self.assertGreater(len(owner), 200)
+
     def test_number_keys_follow_the_tab_order(self):
         """The first nine tabs open with the number of their place, and the help dialog lists them from the same table."""
         tabs = re.search(r"const TABS = \[\n(.*?)\n\];", (STATIC / "app-state.js").read_text(), re.S)[1]

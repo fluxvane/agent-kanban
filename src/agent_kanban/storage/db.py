@@ -513,6 +513,12 @@ CREATE TRIGGER docs_deleted_notify AFTER DELETE ON docs
   FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc_deleted();
 """
 
+# v34: the first day of a release, for its bar on the roadmap; and the archived tasks by deadline (core/roadmap.py).
+_V34_ROADMAP = """
+ALTER TABLE releases ADD COLUMN start_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no date
+CREATE INDEX idx_task_archive_due ON task_archive ((payload::jsonb #>> '{task,due_date}'));
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -538,6 +544,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (31, _V31_RELEASES),
     (32, _V32_TASK_DUE_DATE),
     (33, _V33_DOC_DELETE_NOTIFY),
+    (34, _V34_ROADMAP),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

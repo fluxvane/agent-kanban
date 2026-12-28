@@ -23,7 +23,8 @@ NO_RELEASE = "none"  # not a release name: the web board filters on it for "No r
 _CLOSED_SQL = "('done','cancelled')"
 _OPEN_LISTED = 20  # open cards named when releasing is refused
 _META = (
-    "r.id, r.board, r.name, r.target_date, r.status, r.goal, d.slug AS doc, r.created_at, r.updated_at, r.updated_by"
+    "r.id, r.board, r.name, r.start_date, r.target_date, r.status, r.goal, d.slug AS doc, r.created_at, r.updated_at, "
+    "r.updated_by"
 )
 _FROM = "FROM releases r LEFT JOIN docs d ON d.id = r.doc_id"
 _BY_NAME = "r.board=%s AND lower(r.name)=lower(%s)"
@@ -63,9 +64,10 @@ def _cards_stmt(where, args):
     old = "payload::jsonb #>> '{task,"
     return (
         "SELECT rt.release_id, tasks.id, tasks.title, tasks.status, tasks.type, tasks.priority, tasks.assignee, "
-        f"tasks.blocker_kind {joined} JOIN tasks ON tasks.id = rt.task_id WHERE {where}{scope} "
+        f"tasks.blocker_kind, tasks.due_date {joined} JOIN tasks ON tasks.id = rt.task_id WHERE {where}{scope} "
         f"UNION ALL SELECT rt.release_id, a.task_id, {old}title}}', {old}status}}', COALESCE({old}type}}', 'task'), "
-        f"({old}priority}}')::int, COALESCE({old}assignee}}', ''), COALESCE({old}blocker_kind}}', '') "
+        f"({old}priority}}')::int, COALESCE({old}assignee}}', ''), COALESCE({old}blocker_kind}}', ''), "
+        f"COALESCE({old}due_date}}', '') "
         f"{joined} JOIN task_archive a ON a.task_id = rt.task_id WHERE {where}{old_scope} "
         "ORDER BY priority, id",
         [*args, *scope_args, *args, *old_args],
@@ -80,6 +82,8 @@ def _summary(row, cards):
     if row["target_date"]:
         days = (date.fromisoformat(row["target_date"]) - date.fromtimestamp(_k._now())).days
     out = {key: row[key] for key in ("board", "name", "status", "target_date", "goal", "doc", "updated_at")}
+    if row["start_date"]:
+        out["start_date"] = row["start_date"]
     out.update(
         days_left=days,
         late=days is not None and days < 0 and bool(open_cards) and row["status"] not in ("released", "cancelled"),
@@ -158,7 +162,7 @@ def get_release(release, board=None):
     for card in cards:
         counts[card["status"]] = counts.get(card["status"], 0) + 1
         item = {key: card[key] for key in ("id", "title", "status", "type", "priority")}
-        item.update({key: card[key] for key in ("assignee", "blocker_kind") if card[key]})
+        item.update({key: card[key] for key in ("assignee", "blocker_kind", "due_date") if card[key]})
         if card["id"] in waits:
             item["waits_for"] = waits[card["id"]]
         out["cards"].append(item)
@@ -306,9 +310,10 @@ def write_release(
     remove_tasks=None,
     with_children=False,
     force=False,
+    start_date=None,
 ):
     """Create (`create`) or change a release, found by its name on the board. `name` renames it; '' clears
-    `target_date`, `goal` or `doc` (the slug of a doc of the board). `tasks` moves cards of the board in,
+    `start_date`, `target_date`, `goal` or `doc` (the slug of a doc of the board). `tasks` moves cards of the board in,
     `remove_tasks` takes them out; with an epic among `tasks`, `release_offer` in the result lists its open children
     that are in no release, and `with_children` adds them. Marking it released while cards are open needs `force`."""
     release, board = _name(release), _board(board)
@@ -320,6 +325,8 @@ def write_release(
         raise ValueError("`name` renames a release: not with create")
     if target_date is not None:
         _iso_date(target_date, "target_date")
+    if start_date is not None:
+        _iso_date(start_date, "start_date")
     if status is not None and status not in RELEASE_STATUSES:
         raise ValueError(f"status must be one of {', '.join(RELEASE_STATUSES)}")
     if goal is not None:
@@ -331,7 +338,11 @@ def write_release(
     link, unlink = _norm_task_ids(tasks), _norm_task_ids(remove_tasks)
     if both := set(link) & set(unlink):
         raise ValueError(f"task {min(both)} is both added and removed")
-    if not create and not (link or unlink) and all(v is None for v in (new_name, target_date, status, goal, doc)):
+    if (
+        not create
+        and not (link or unlink)
+        and all(v is None for v in (new_name, start_date, target_date, status, goal, doc))
+    ):
         raise ValueError("nothing to change")
 
     op_id = _scope_op(op_id)
@@ -385,16 +396,21 @@ def write_release(
 
         old_status = row["status"] if row else None
         final_status = status or old_status or "planned"
+        first = (row["start_date"] if row else "") if start_date is None else start_date
+        target = (row["target_date"] if row else "") if target_date is None else target_date
+        if first and target and first > target:
+            raise ValueError(f"start_date {first} is after target_date {target}")
         if row is None:
             final_name = release
             made = c.execute(
-                "INSERT INTO releases(board, name, target_date, status, goal, doc_id, created_at, updated_at, "
-                "updated_by, user_id) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                "INSERT INTO releases(board, name, start_date, target_date, status, goal, doc_id, created_at, updated_at, "
+                "updated_by, user_id) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (board, lower(name)) DO NOTHING RETURNING id",
                 (
                     board,
                     release,
-                    target_date or "",
+                    first,
+                    target,
                     final_status,
                     goal or "",
                     doc_row["id"] if doc_row else None,
@@ -411,11 +427,12 @@ def write_release(
             rid, final_name = row["id"], new_name or row["name"]
             writes = [
                 (
-                    "UPDATE releases SET name=%s, target_date=%s, status=%s, goal=%s, doc_id=%s, updated_at=%s, "
+                    "UPDATE releases SET name=%s, start_date=%s, target_date=%s, status=%s, goal=%s, doc_id=%s, updated_at=%s, "
                     "updated_by=%s, user_id=%s WHERE id=%s",
                     (
                         final_name,
-                        row["target_date"] if target_date is None else target_date,
+                        first,
+                        target,
                         final_status,
                         row["goal"] if goal is None else goal,
                         row["doc_id"] if doc is None else doc_row["id"] if doc_row else None,

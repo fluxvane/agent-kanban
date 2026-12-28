@@ -92,6 +92,7 @@ ROUTE_AUTH = {
     ("GET", "/api/docs/*"): "read",
     ("GET", "/api/releases"): "read",
     ("GET", "/api/release"): "read",
+    ("GET", "/api/roadmap"): "read",
     ("GET", "/api/history"): "read",
     ("GET", "/api/agent-log"): "read",
     ("GET", "/api/task/*"): "read",

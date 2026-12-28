@@ -172,7 +172,7 @@ real note at each phase change is still expected.
 | `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once. `linked` / `unlinked` in the answer: the task links that changed |
 | `kanban_release_list {board?, status?}` | the roadmap: releases by target date with `progress`, `blocked`, `decisions`, `late`; `board:"*"` = all boards |
 | `kanban_release_show {release, board?, full?}` | one release: `counts` per status and its open `cards` (`full`: done ones too), each with `blocker_kind` and `waits_for` (dependencies outside the release) |
-| `kanban_release_write {release, agent, create?, name?, target_date?, status?, goal?, doc?, tasks?, remove_tasks?, with_children?, force?, op_id?, board?}` | create (`create:true`) or change a release; `name` renames; `''` clears the date, goal or doc |
+| `kanban_release_write {release, agent, create?, name?, start_date?, target_date?, status?, goal?, doc?, tasks?, remove_tasks?, with_children?, force?, op_id?, board?}` | create (`create:true`) or change a release; `name` renames; `''` clears a date, the goal or the doc |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has

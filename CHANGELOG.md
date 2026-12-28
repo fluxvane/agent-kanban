@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Migration v33 adds a notify trigger for deleted docs. No existing data is changed.
 - `kanban_list` and `agent-kanban list` answer in the paged form above 100 matches, and `add` refuses some statuses (see
   *Changed*). Files written by `doc export` now have a `base` line: `agent-kanban` 0.9.0 and older cannot push them.
+- Migration v34 adds the `start_date` column to `releases` and an index on the archived tasks.
 
 ### Added
 - **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
@@ -27,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Tasks can have a deadline**, a calendar day: `agent-kanban add|update --due YYYY-MM-DD` (`''` clears it), `due_date`
   on `kanban_add` and `kanban_update`, and the web UI's task panel and New task dialog. Lists and cards show it, and every
   change is an event on the task.
+- **The Roadmap shows the plan of a quarter or a year.** *Plan*: how much is done against how much time has gone, what is
+  overdue, due soon, blocked or a bug, and every task under its release with its status, assignee and deadline.
+  *Timeline*: the releases as bars with their progress, the deadlines of their tasks and today. Each release is on
+  track, at risk or off track, computed from its tasks, and says why. The list of all releases stays as *Releases*.
+- **Releases can have a start date**: `agent-kanban release add|update --start`, `start_date` on `kanban_release_write`,
+  and the release dialog.
 - **Calendar tab in the web UI** (key `c`): tasks on the day of their deadline, as Today, Week or Month. Open tasks past
   their deadline are marked overdue and listed first under Today. It shares the filters of the Board.
 - A public `/privacy` page describing the data the application processes, linked from the sign-in screen, setup

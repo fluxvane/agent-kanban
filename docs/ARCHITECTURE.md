@@ -39,6 +39,7 @@ are imported lazily (`storage/db.py`, `server/sentry_init.py`).
 | `markdown.py` | Python port of `static/md.js` `parse()` plus the lint behind `kanban_render` |
 | `docs.py` | Shared Markdown docs of a board: revisions, outline/sections, `write_doc` (body with `base_rev`, `edits` or `append`), task links. File format of `doc push`/`export`: `client/docfiles.py` |
 | `releases.py` | A board's releases (roadmap): dates, counts, `late`, one release per card, the open-cards gate |
+| `roadmap.py` | The plan of a period: releases with their cards, other cards due in it, unplanned bugs, health and percentages |
 | `history.py`, `metrics.py` | Closed-task history (live + `task_archive`), board metrics |
 
 **Test seams:** tests patch `_now`, `_touch_stmts`, `_reap_at` and `REAP_THROTTLE_SECS` on the `core` package.
@@ -95,7 +96,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
    board), `app-agents.js`, `app-metrics.js`, `app-history.js`
 5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`),
    `app-roadmap.js` (the Roadmap tab and putting cards into releases; API in `routes/releases.py`),
-   `app-calendar.js` (the Calendar tab and the deadline tag and field; draws the `/api/board` payload)
+   `app-calendar.js` (the Calendar tab and the deadline tag and field; draws the `/api/board` payload),
+   `app-plan.js` (the Roadmap's Plan and Timeline views; `GET /api/roadmap`)
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
 
