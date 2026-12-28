@@ -14,11 +14,14 @@ const state = {
   q: "",
   type: "", // issue type filter
   epic: "", // epic filter: an epic id, "none" (no epic) or "" (any)
+  release: "", // release filter: a release name, "none" (no release) or "" (any)
   group: "", // "epic": one swimlane per epic
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
+  section: "overview", // the open section of that page, see BD_SECTIONS
   doc: null, // slug of the open doc (tab "docs")
+  cal: { view: "month", day: "" }, // tab "calendar": today, week or month, and the day it is on ("" = the current one)
   agentFilter: "all",
   showIdle: false,
   history: defaultHistoryFilters(),
@@ -42,13 +45,23 @@ function readURL() {
   state.q = p.get("q") || "";
   state.type = TYPES.includes(p.get("type")) ? p.get("type") : "";
   state.epic = p.get("epic") || "";
+  state.release = p.get("release") || "";
   state.group = p.get("group") === "epic" ? "epic" : "";
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
+  // back from connecting a provider: the picker opens over the repositories
+  const section = p.has("connect") ? "repos" : p.get("section");
+  state.section = BD_SECTIONS.some(([key]) => key === section) ? section : BD_SECTIONS[0][0];
   state.doc = state.tab === "docs" ? p.get("doc") : null;
+  const calView = p.get("cal") || store.get("ak-calendar", "");
+  const calDay = p.get("day") || "";
+  state.cal = {
+    view: CAL_VIEWS.some(([key]) => key === calView) ? calView : "month",
+    day: /^\d{4}-\d{2}-\d{2}$/.test(calDay) && isoDay(dayDate(calDay)) === calDay ? calDay : "",
+  };
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
   if (p.get("hlane")) state.history.lane = p.get("hlane");
@@ -70,6 +83,7 @@ function writeURL() {
   if (state.q) p.set("q", state.q);
   if (state.type) p.set("type", state.type);
   if (state.epic) p.set("epic", state.epic);
+  if (state.release) p.set("release", state.release);
   if (state.group) p.set("group", state.group);
   if (state.closed) p.set("closed", "1");
   if (state.task) p.set("task", state.task);
@@ -77,8 +91,13 @@ function writeURL() {
     p.set("tab", "boards");
     p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
     p.set("panel", "details");
+    if (state.section !== BD_SECTIONS[0][0]) p.set("section", state.section);
   }
   if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
+  if (state.tab === "calendar") {
+    p.set("cal", state.cal.view);
+    if (state.cal.day) p.set("day", state.cal.day);
+  }
   if (state.tab === "history") {
     const h = state.history;
     if (h.assignee) p.set("hassignee", h.assignee);
@@ -269,7 +288,7 @@ async function refresh() {
       await loadBoards();
       // one failing sub-request must not freeze the whole board: settle them all
       // and render whatever came back.
-      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, loadQMatch().catch(() => {})]);
+      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, loadQMatch().catch(() => {})]);
       if (liveState === "off" || liveState === "connecting") setLive(sse && sse.readyState === 1 ? "live" : pollTimer ? "poll" : "live");
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
@@ -330,8 +349,14 @@ function filteredTasks() {
       (!state.assignee || t.assignee === state.assignee) &&
       (!state.type || typeOf(t) === state.type) &&
       matchesEpic(t, state.epic) &&
+      matchesRelease(t, state.release) &&
       matchesQuery(t, state.q)
   );
+}
+const NO_RELEASE = "none"; // reserved: no release can have this name
+function matchesRelease(t, release) {
+  if (!release) return true;
+  return release === NO_RELEASE ? !t.release : t.release === release;
 }
 function matchesEpic(t, epic) {
   if (!epic) return true;
@@ -374,9 +399,15 @@ function renderFilters() {
   state.type = fillChipPairs("f-type", TYPES.map((t) => [t, TYPE_META[t].label]), state.type, "All");
   const epics = knownEpics();
   state.epic = fillChipPairs("f-epic", [...epics.map(([id, title]) => [String(id), `#${id} ${title}`]), [HIER.NO_EPIC, "No epic"]], state.epic, "All");
+  // the selected release stays an option with no card on the board: dropping it would show every other card
+  const chosen = state.release === NO_RELEASE ? "" : state.release;
+  const releases = [...new Set([...data.tasks.map((t) => t.release), chosen].filter(Boolean))].sort();
+  state.release = fillChipPairs("f-release", [...releases.map((r) => [r, r]), [NO_RELEASE, "No release"]], state.release, "All");
+  // a board without releases has nothing to filter by
+  $("#f-release").closest(".chip-select").hidden = !releases.length && !state.release;
   fillChipPairs("f-group", [["epic", "Epic"]], state.group, "None");
   $("#f-closed").checked = state.closed;
-  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic);
+  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic || state.release);
 
   const ts = filteredTasks();
   const planned = ts.filter((t) => t.status === BACKLOG).length;
@@ -418,7 +449,13 @@ const TABS = [
   ["history", "History", "rotate"],
   ["boards", "Boards", "layers"],
   ["docs", "Docs", "file"],
+  ["roadmap", "Roadmap", "flag"],
+  ["calendar", "Calendar", "calendar-days"],
 ];
+// the tabs that show the tasks of the board payload through the shared filter bar (CSS hides what a tab has no use for)
+const TASK_TABS = new Set(["board", "backlog", "calendar"]);
+// the tabs that show releases: they reload them with every refresh
+const RELEASE_TABS = new Set(["roadmap", "backlog"]);
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
 function renderTabs() {
   const n = needs ? needs.total : 0;
@@ -458,6 +495,7 @@ function switchTab(tab) {
   if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
   if (tab === "boards") openBoardsManager();
   if (tab === "docs") loadDocs();
+  if (RELEASE_TABS.has(tab)) loadReleases().then(render).catch(fail);
   closeSide();
   render();
 }
@@ -478,8 +516,7 @@ function openHistoryForAgent(name) {
 
 function render() {
   renderTabs();
-  // the board and the backlog share the filter bar; the backlog hides the board-only controls (CSS)
-  const taskView = state.tab === "board" || state.tab === "backlog";
+  const taskView = TASK_TABS.has(state.tab);
   $("#subbar").hidden = !taskView;
   $("#subbar").dataset.view = state.tab;
   for (const [v] of TABS) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
@@ -491,5 +528,6 @@ function render() {
   else if (state.tab === "metrics") renderMetrics();
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
   else if (state.tab === "docs") renderDocs();
+  else if (state.tab === "roadmap") renderRoadmap();
   else renderHistory();
 }

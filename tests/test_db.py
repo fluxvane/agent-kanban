@@ -62,6 +62,8 @@ class TestSchema(TempDBTestCase):
                 "docs",
                 "doc_revisions",
                 "doc_tasks",
+                "releases",
+                "release_tasks",
                 "tasks",
                 "events",
                 "presence",

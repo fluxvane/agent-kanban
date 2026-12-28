@@ -1,7 +1,7 @@
 """Hermetic test for the Claude Code plugin's SessionStart hook
 (plugin/scripts/session_start.py).
 
-A fake `agent-kanban` binary on a temp PATH answers `context`/`list`; the real
+A fake `agent-kanban` binary on a temp PATH answers `context`; the real
 board is never touched (KANBAN_DATABASE_URL/KANBAN_HOME point into the tempdir and the
 real binary is not on PATH).
 """
@@ -19,11 +19,21 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "plugin" / "scripts" / "session_start.py"
 
+# Every stub logs its subcommand, so a test can tell which calls the hook made.
 STUB_OK = """#!/bin/sh
+echo "$1" >> "$0.calls"
 case "$1" in
-  context) echo '{"version":"9.9.9","db":"/tmp/x.db","schema_version":5,"board":"myrepo","board_source":"git","lanes":["worker","owner"],"event_cursor":1234,"roles":{"orchestrator":["MAIN"],"owner":["OWNER"]}}' ;;
-  list) echo '[{"id":1},{"id":2},{"id":3}]' ;;
-  *) exit 1 ;;
+  context) echo '{"version":"9.9.9","db":"/tmp/x.db","schema_version":5,"board":"myrepo","board_source":"git","lanes":["worker","owner"],"event_cursor":1234,"open_tasks":3,"roles":{"orchestrator":["MAIN"],"owner":["OWNER"]}}' ;;
+  *) exec sleep 10 ;;
+esac
+"""
+
+# A server from before `open_tasks` (and before `event_cursor`).
+STUB_OLD_SERVER = """#!/bin/sh
+echo "$1" >> "$0.calls"
+case "$1" in
+  context) echo '{"version":"0.8.0","db":"/tmp/x.db","schema_version":5,"board":"myrepo","board_source":"git","lanes":["worker"],"roles":{}}' ;;
+  *) exec sleep 10 ;;
 esac
 """
 
@@ -31,15 +41,8 @@ STUB_BAD_JSON = """#!/bin/sh
 echo 'this is not json'
 """
 
-STUB_LIST_FAILS = """#!/bin/sh
-case "$1" in
-  context) echo '{"version":"9.9.9","db":"/tmp/x.db","schema_version":5,"board":"myrepo","board_source":"git","lanes":["worker"],"roles":{}}' ;;
-  *) exit 1 ;;
-esac
-"""
-
 STUB_SLOW = """#!/bin/sh
-sleep 10
+exec sleep 10
 """
 
 
@@ -73,6 +76,9 @@ class SessionStartHookTest(unittest.TestCase):
             timeout=15,
         )
 
+    def _calls(self):
+        return (self.bindir / "agent-kanban.calls").read_text().split()
+
     def test_injects_board_and_open_count(self):
         self._stub(STUB_OK)
         r = self._run('{"cwd": "/tmp/proj", "source": "startup"}')
@@ -80,14 +86,13 @@ class SessionStartHookTest(unittest.TestCase):
         self.assertIn("myrepo", r.stdout)
         self.assertIn("worker", r.stdout)
         self.assertIn("3 open tasks", r.stdout)
+        self.assertEqual(self._calls(), ["context"])  # the count needs no card list
 
-    def test_open_count_of_a_capped_list_is_its_total(self):
-        # Above one page `list --json` answers {tasks,total,limit,offset}, not a bare list.
-        capped = '{"tasks":[{"id":1}],"total":769,"limit":100,"offset":0}'
-        self._stub(STUB_OK.replace('[{"id":1},{"id":2},{"id":3}]', capped))
-        r = self._run('{"cwd": "/tmp/proj"}')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("769 open tasks", r.stdout)
+    def test_non_integer_count_is_not_injected(self):
+        self._stub(STUB_OK.replace('"open_tasks":3', '"open_tasks":"3; rm -rf /"'))
+        r = self._run()
+        self.assertIn("myrepo", r.stdout)
+        self.assertNotIn("open tasks", r.stdout)
 
     def test_line_carries_cursor_and_polling_hint_in_under_300_bytes(self):
         self._stub(STUB_OK)
@@ -99,7 +104,7 @@ class SessionStartHookTest(unittest.TestCase):
         self.assertLess(len(r.stdout.encode()), 300)
 
     def test_no_cursor_from_older_cli_means_no_hint(self):
-        self._stub(STUB_LIST_FAILS)  # its context has no event_cursor
+        self._stub(STUB_OLD_SERVER)  # its context has no event_cursor
         r = self._run()
         self.assertIn("myrepo", r.stdout)
         self.assertNotIn("cursor", r.stdout)
@@ -126,12 +131,12 @@ class SessionStartHookTest(unittest.TestCase):
         r = self._run()
         self.assertEqual(r.returncode, 0)
 
-    def test_list_failure_keeps_context_line(self):
-        self._stub(STUB_LIST_FAILS)
+    def test_old_server_gets_a_line_without_a_count_and_no_second_request(self):
+        self._stub(STUB_OLD_SERVER)
         r = self._run()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("myrepo", r.stdout)
-        self.assertIn("unknown open tasks", r.stdout)
+        self.assertEqual(r.stdout.strip(), "agent-kanban board 'myrepo' (lanes: worker)")
+        self.assertEqual(self._calls(), ["context"])
 
     def test_binary_env_override(self):
         self._stub(STUB_OK)
@@ -148,6 +153,7 @@ class SessionStartHookTest(unittest.TestCase):
         r = self._run()
         elapsed = time.monotonic() - t0
         self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
         self.assertLess(elapsed, 8, f"hook took {elapsed:.1f}s; must stay under its time budget")
 
 

@@ -45,6 +45,7 @@ function newTaskModal(parent) {
   const prioSel = el("select", { "aria-label": "Priority" }, [1, 2, 3].map((n) => el("option", { value: n, text: PRIO_LABEL[n] })));
   prioSel.value = "2";
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
+  const due = el("input", { type: "date", "aria-label": "Deadline" });
   // Where the task starts: To do (agents may claim it now), Human (for a person) or the backlog (later). Opened from the
   // Backlog tab, the dialog parks by default.
   const statusSel = el("select", { "aria-label": "Add to" }, ["todo", HUMAN, BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
@@ -97,6 +98,7 @@ function newTaskModal(parent) {
         el("label", { class: "opt" }, "Board", boardSel),
         el("label", { class: "opt" }, "Lane", laneSel),
         el("label", { class: "opt" }, "Priority", prioSel),
+        el("label", { class: "opt" }, "Deadline", due),
         el("label", { class: "opt" }, "Repo", repo)
       )
     ),
@@ -110,6 +112,7 @@ function newTaskModal(parent) {
     try {
       // staged image marks can't persist: the create stores the text without them, the flush patches it back in
       const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value, status: statusSel.value };
+      if (due.value) body.due_date = due.value;
       if (parentSel.value) body.parent_id = +parentSel.value;
       created = await post("/api/add", body);
       const t = created;
@@ -148,7 +151,8 @@ function helpModal() {
   const rows = [
     ["Search tasks", ["/"]],
     ["New task", ["n"]],
-    [TABS.map(([, text]) => text).join(" · "), TABS.map((_, i) => i + 1)],
+    [TABS.slice(0, 9).map(([, text]) => text).join(" · "), TABS.slice(0, 9).map((_, i) => i + 1)],
+    ["Calendar", ["c"]],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
     ["Save description / note", ["⌘", "↵"]],
@@ -192,6 +196,9 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "b") {
     e.preventDefault();
     switchTab("boards");
+  } else if (e.key === "c") {
+    e.preventDefault();
+    switchTab("calendar");
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();

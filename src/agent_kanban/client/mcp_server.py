@@ -149,6 +149,9 @@ def _add(a):
         depends_on=a.get("depends_on"),
         parent_id=a.get("parent_id"),
         type=a.get("type"),
+        # only when set: an older server refuses an argument it does not know
+        **({"release": a["release"]} if a.get("release") else {}),
+        **({"due_date": a["due_date"]} if a.get("due_date") else {}),
     )
 
 
@@ -223,6 +226,8 @@ def _list(a):
         "board": a.get("board") or BOARD,
         "q": a.get("query") or None,
         "blocker_kind": a.get("blocker_kind") or None,
+        # only when set: an older server refuses an argument it does not know
+        **({"release": a["release"]} if a.get("release") else {}),
     }
     tasks = k.list_tasks(**filters, since=since, limit=fetch, offset=offset)
     if not paged and eff_limit is not None and len(tasks) > eff_limit:
@@ -292,6 +297,28 @@ def _doc_write(a):
 _DOC_FIELDS = (
     "title kind body edits append base_rev summary status superseded_by tasks remove_tasks".split()  # write_doc's own
 )
+_RELEASE_FIELDS = "name target_date status goal doc tasks remove_tasks".split()  # write_release's own
+
+
+def _release_get(a):
+    r = k.get_release(a["release"], board=a.get("board") or BOARD)
+    if not _flag(a, "full"):  # `progress` and `counts` already cover the closed ones
+        r["cards"] = [c for c in r["cards"] if c["status"] not in CLOSED]
+    return r
+
+
+def _release_write(a):
+    return k.write_release(
+        a["release"],
+        a["agent"],
+        board=a.get("board") or BOARD,
+        op_id=a.get("op_id"),
+        create=_flag(a, "create"),
+        with_children=_flag(a, "with_children"),
+        force=_flag(a, "force"),
+        **{key: a[key] for key in _RELEASE_FIELDS if a.get(key) is not None},
+    )
+
 
 TOOLS = {
     "kanban_list": (
@@ -316,6 +343,7 @@ TOOLS = {
             offset=INT,
             fields=STR,
             with_description={"type": "boolean"},
+            release=STR,
         ),
         lambda a: _list(a),
     ),
@@ -332,7 +360,7 @@ TOOLS = {
     "kanban_add": (
         "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
         "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask). "
-        "status=backlog: planned, not claimable until moved to todo; human: for a person.",
+        "status=backlog: planned, not claimable until moved to todo; human: for a person. due_date: YYYY-MM-DD.",
         {
             **S(
                 title=STR,
@@ -349,6 +377,8 @@ TOOLS = {
                 type=TYPE,
                 op_id=STR,
                 full={"type": "boolean"},
+                release=STR,
+                due_date=STR,
             ),
             "required": ["title"],
         },
@@ -393,9 +423,12 @@ TOOLS = {
         ),
     ),
     "kanban_update": (
-        "Update status/note/mr/link/report; lane (orchestrator/owner only). Assignee updates extend "
+        "Update status/note/mr/link/report/title/description; lane (orchestrator/owner only); parent_id=0 "
+        "detaches. Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
-        "unless force=true + note; blocking needs blocker_kind unless force=true. status=human + note: ask a person. op_id = safe retry.",
+        "unless force=true + note; blocking needs blocker_kind unless force=true. status=human + note: ask a person. "
+        "op_id = safe retry. "
+        "release: '' removes; an epic answers release_offer (with_children adds them). due_date: '' clears.",
         {
             **S(
                 id=INT,
@@ -407,14 +440,22 @@ TOOLS = {
                 report=STR,
                 assignee=STR,
                 lane=STR,
+                title=STR,
+                description=STR,
+                parent_id=INT,
                 op_id=STR,
                 full={"type": "boolean"},
                 force={"type": "boolean"},
                 repo=STR,
                 paths={"type": "array", "items": STR},
                 type=TYPE,
+                add_depends_on={"type": "array", "items": INT},
+                remove_depends_on={"type": "array", "items": INT},
                 worktree=STR,
                 blocker_kind={"type": "string", "enum": list(k.BLOCKER_KINDS)},
+                release=STR,
+                with_children={"type": "boolean"},
+                due_date=STR,
             ),
             "required": ["id", "agent"],
         },
@@ -437,6 +478,13 @@ TOOLS = {
                 type=a.get("type"),
                 worktree=a.get("worktree"),
                 blocker_kind=a.get("blocker_kind"),
+                **({"release": a["release"]} if a.get("release") is not None else {}),
+                **({"with_children": True} if _flag(a, "with_children") else {}),
+                **{
+                    f: a[f]
+                    for f in ("title", "description", "parent_id", "add_depends_on", "remove_depends_on", "due_date")
+                    if a.get(f) is not None
+                },
             ),
         ),
     ),
@@ -524,6 +572,40 @@ TOOLS = {
         },
         _doc_write,
     ),
+    "kanban_release_list": (
+        "The roadmap: releases by target date with progress, blocked, late. Cancelled only with status.",
+        S(board=STR, status={"type": "string", "enum": [*k.RELEASE_STATUSES, "all"]}),
+        lambda a: k.list_releases(board=a.get("board") or BOARD, status=a.get("status")),
+    ),
+    "kanban_release_show": (
+        "One release: counts per status and open cards (full=true: all); waits_for = dependencies outside it.",
+        {**S(release=STR, board=STR, full={"type": "boolean"}), "required": ["release"]},
+        _release_get,
+    ),
+    "kanban_release_write": (
+        "Create (create=true) or change a release. name renames; target_date YYYY-MM-DD; tasks/remove_tasks move "
+        "cards (one release each). released with open cards needs force.",
+        {
+            **S(
+                release=STR,
+                agent=STR,
+                board=STR,
+                create={"type": "boolean"},
+                name=STR,
+                target_date=STR,
+                status={"type": "string", "enum": list(k.RELEASE_STATUSES)},
+                goal=STR,
+                doc=STR,
+                tasks={"type": "array", "items": INT},
+                remove_tasks={"type": "array", "items": INT},
+                with_children={"type": "boolean"},
+                force={"type": "boolean"},
+                op_id=STR,
+            ),
+            "required": ["release", "agent"],
+        },
+        _release_write,
+    ),
 }
 
 
@@ -546,6 +628,9 @@ TOOL_AUTH = {
     "kanban_doc_list": "read",
     "kanban_doc_get": "read",
     "kanban_doc_write": "write",
+    "kanban_release_list": "read",
+    "kanban_release_show": "read",
+    "kanban_release_write": "write",
 }
 
 

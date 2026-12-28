@@ -128,6 +128,7 @@ function buildCard(t, showBoard, inLane) {
   if (t.progress) card.append(progressBar(t.progress));
   const tags = el("div", { class: "card-tags" }, ...hierarchyChips(t, inLane), laneTag(t.lane));
   if (t.repo) tags.append(el("span", { class: "tag repo", text: t.repo }));
+  if (t.due_date) tags.append(dueTag(t));
   card.append(tags);
 
   // one alert per card: an expired lease already says who holds it, the stale-holder line would repeat it
@@ -233,7 +234,7 @@ function renderBoard() {
   setBusy($("#board"), false);
   const grouped = state.group === "epic";
   $("#board").classList.toggle("grouped", grouped);
-  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.group].join("|");
+  const scope = [state.board, state.closed, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.release, state.group].join("|");
   const live = !!paintedData && paintedData !== data && paintedScope === scope && motionOK();
   const before = new Map();
   if (live) for (const [id, c] of cardCache) if (c.node.isConnected) before.set(id, { rect: c.node.getBoundingClientRect(), node: c.node, u: c.u, s: c.s });
@@ -245,9 +246,9 @@ function renderBoard() {
   const cardNode = (t) => {
     seen.add(t.id);
     const p = t.assignee && presence.get(t.assignee);
-    // ancestors and progress change without touching this task's updated_at
+    // ancestors and progress change without touching this task's updated_at, and a deadline is passed at midnight
     const rel = [(t.ancestors || []).map((a) => a.id + a.title).join(","), t.progress ? t.progress.done + "/" + t.progress.total : ""];
-    const key = [t.updated_at, showBoard, grouped, p ? p.level : "", t.links ? t.links.length : 0, ...rel].join("|");
+    const key = [t.updated_at, showBoard, grouped, p ? p.level : "", t.links ? t.links.length : 0, t.due_date ? today() : "", ...rel].join("|");
     let c = cardCache.get(t.id);
     if (!c || c.key !== key) {
       c = { node: buildCard(t, showBoard, grouped), key, u: t.updated_at, s: t.status };
@@ -379,10 +380,11 @@ boardEl.addEventListener("keydown", (e) => {
   }
 });
 
-// the board and the backlog share the filter bar: repaint whichever is open
+// the board, the backlog and the calendar share the filter bar: repaint whichever is open
 function renderTaskView() {
   renderFilters();
   if (state.tab === "backlog") renderBacklog();
+  else if (state.tab === "calendar") renderCalendar();
   else renderBoard();
 }
 
@@ -393,6 +395,7 @@ for (const [id, key] of [
   ["f-assignee", "assignee"],
   ["f-type", "type"],
   ["f-epic", "epic"],
+  ["f-release", "release"],
   ["f-group", "group"],
 ]) {
   $("#" + id).addEventListener("change", (e) => {
@@ -415,7 +418,9 @@ $("#f-board").addEventListener("change", (e) => {
 });
 function selectBoard(name) {
   state.board = name;
+  state.release = "";
   leaveDoc(); // a doc belongs to one board
+  leaveReleases(); // and so does a release
   agentsData = null;
   metricsData = null;
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
@@ -430,14 +435,14 @@ $("#f-q").addEventListener("input", (e) => {
     state.q = e.target.value.trim();
     qMatch = null;
     writeURL();
-    if (state.tab !== "board" && state.tab !== "backlog") switchTab("board");
+    if (!TASK_TABS.has(state.tab)) switchTab("board");
     renderTaskView();
     // descriptions are not in the board payload: ask the server which tasks match
     loadQMatch().then(renderTaskView).catch(() => {});
   }, 250);
 });
 $("#clear-filters").addEventListener("click", () => {
-  Object.assign(state, { lane: "", repo: "", assignee: "", q: "", type: "", epic: "" });
+  Object.assign(state, { lane: "", repo: "", assignee: "", q: "", type: "", epic: "", release: "" });
   $("#f-q").value = "";
   syncSearchOpen();
   writeURL();

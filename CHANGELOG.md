@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrade notes
+- Migration v32 adds the `due_date` column to `tasks`. Existing tasks have no deadline.
+- Migration v33 adds a notify trigger for deleted docs. No existing data is changed.
+- `kanban_list` and `agent-kanban list` answer in the paged form above 100 matches, and `add` refuses some statuses (see
+  *Changed*). Files written by `doc export` now have a `base` line: `agent-kanban` 0.9.0 and older cannot push them.
+
 ### Added
 - **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
   its task there and must say in the note what it needs. These tasks come first in the Inbox, with the question, and have
@@ -13,11 +19,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them and they never go stale. You can create a task there too (`add --status human`, `kanban_add status="human"`,
   "Add to: Human"). See "Human" in `docs/OPERATIONS.md`. No migration.
 - **Delete a doc** with its whole history, from its page or with `agent-kanban doc delete SLUG --yes`, for text that must
-  not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v31.
+  not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v33.
 - **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
 - `agent-kanban doc push --remove-task ID` unlinks a task.
 - **Agents can read archived tasks.** `kanban_get` and `agent-kanban show` answered `null` for a task that `gc` had moved
   to the archive, as if it never existed. They now return it, marked `archived: true`.
+- **Tasks can have a deadline**, a calendar day: `agent-kanban add|update --due YYYY-MM-DD` (`''` clears it), `due_date`
+  on `kanban_add` and `kanban_update`, and the web UI's task panel and New task dialog. Lists and cards show it, and every
+  change is an event on the task.
+- **Calendar tab in the web UI** (key `c`): tasks on the day of their deadline, as Today, Week or Month. Open tasks past
+  their deadline are marked overdue and listed first under Today. It shares the filters of the Board.
+- A public `/privacy` page describing the data the application processes, linked from the sign-in screen, setup
+  guide and OAuth consent screen.
 
 ### Changed
 - **A compact task list stops at 100 tasks.** `kanban_list` and `agent-kanban list` without `full` or a limit
@@ -35,6 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `show --full` return all of it.
 - **The Docs list shows 50 docs at a time**, says how many match, and loads more on request. A search used to load the
   full text of every match on the board.
+- The board details page shows one section at a time (Overview, General, Lanes, Repositories, Members) behind a menu, and
+  a link can open a section directly. Renaming a board moved out of the danger zone.
+- Static CSS, JavaScript and SVG assets now use ETag revalidation and gzip compression.
+- Modal dialogs trap keyboard focus and make background content inert; Inbox rows also open with Space.
 
 ### Fixed
 - **`doc push` no longer undoes changes made on the board.** Pushing an exported file sent its kind, status and task
@@ -63,6 +80,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `<KANBAN_HOME>/web.log`. They never contain the Slack webhook URL.
 - **Documentation:** an expired lease does not return a task to `todo`: the task turns stale and another agent takes it with
   a forced claim. Settings for notifications, the merge poller, MR sync and identity providers are now documented.
+
+## [0.9.0] - 2026-12-28
+
+### Upgrade notes
+
+- Migration v31 adds the `releases` and `release_tasks` tables. A production release with this migration is not
+  rolled back automatically if its deploy fails.
+
+### Added
+- **Releases: a roadmap for each board.** A release has a name, a target date, a status, a short goal and optionally a
+  doc of the board; a card is in at most one release. `agent-kanban release add|list|show|update`, `add --release`,
+  `update --release` and `list --release`, or the `kanban_release_list`, `kanban_release_show` and
+  `kanban_release_write` tools. An epic comes alone: you are told which open children are left and add them with
+  `--with-children`. Marking a release as released while cards are open needs `--force`. Archived cards keep counting.
+  See "Releases" in `docs/OPERATIONS.md`. Migration v31.
+- **Roadmap tab in the web UI** (key `9`): releases by target date with days left, progress, blocked cards, open
+  decisions and a late mark; open one to see its cards grouped into blocked, open and done; create and edit releases.
+  Cards go into a release from the task drawer or in bulk from the Backlog, and the Board filters by release. On narrow
+  phones the bottom bar labels are smaller so that all nine fit.
+- **Dependencies can be changed after a card is created.** `agent-kanban update <id> <agent> --depends-on ID` /
+  `--remove-depends-on ID`, `kanban_update add_depends_on` / `remove_depends_on`, and the task drawer add and remove
+  them. A change that would make a circle is refused with the circle named, and every change is an event on the card.
+- **Title, description and parent can be corrected from the CLI and MCP.** `agent-kanban update --title`, `--desc`,
+  `--parent` / `--clear-parent` and `kanban_update title` / `description` / `parent_id` (`0` detaches). Replaced text
+  stays in the card's history, also for edits made in the web UI.
+- **Blocked cards by reason.** The web Inbox groups blocked cards by their blocker reason, shows the cards without one
+  as their own group, and names the cards a blocked card still waits for. Tick several cards to set their reason at
+  once, or run `agent-kanban blocker-kind <agent> <kind> <id>...`: each card follows the usual permission rules,
+  refused ones are listed, and every change is recorded on the card.
+- The agent skill now says that blocking needs `blocker_kind`, what `waiting_ci` is for, and that an expired lease
+  keeps its assignee.
+- `kanban_context` and `agent-kanban context --json` report `open_tasks`, the number of open tasks on the board.
+
+### Fixed
+- The Claude Code SessionStart line no longer says "unknown open tasks" on a large hosted board: it takes the count
+  from the one `context` call instead of listing every card. With an older server the line carries no count.
+
+### Changed
+- Agent Kanban has a new card-shaped K logo and a shared cobalt and mint palette across the board, sign-in,
+  setup guide and consent screen, in both light and dark mode.
 
 ## [0.8.0] - 2026-12-24
 

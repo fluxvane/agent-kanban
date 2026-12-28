@@ -48,6 +48,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
 from agent_kanban.server.routes import oauth as oauth_routes
+from agent_kanban.server.routes import releases as release_routes
 from agent_kanban.server.routes import repos as repo_routes
 from agent_kanban.server.routes import tokens as token_routes
 from agent_kanban.server.routes.attachments import UPLOAD_PATH, UPLOAD_TYPES, AttachmentRoutes  # noqa: F401
@@ -89,6 +90,8 @@ ROUTE_AUTH = {
     ("GET", "/api/metrics"): "read",
     ("GET", "/api/docs"): "read",
     ("GET", "/api/docs/*"): "read",
+    ("GET", "/api/releases"): "read",
+    ("GET", "/api/release"): "read",
     ("GET", "/api/history"): "read",
     ("GET", "/api/agent-log"): "read",
     ("GET", "/api/task/*"): "read",
@@ -112,9 +115,11 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/docs/*"): "write",
     ("DELETE", "/api/docs/*"): "admin",
+    ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
+    ("POST", "/api/blocker-kind"): "write",
     ("POST", "/api/pause"): "write",
     ("POST", "/api/s3-upload"): "write",
     ("PUT", "/api/boards/*/members/*"): "admin",
@@ -144,8 +149,8 @@ EXTRA_WRITE = {
 MACHINE_PATHS = frozenset({"/mcp", "/api/rpc"})
 # Served without credentials: the static shell, and the paths other subsystems authenticate themselves
 # (health probes, signature-checked webhooks, the login flow).
-EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide"})
-# /guide: public client/MCP setup page
+EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide", "/privacy"})
+# /guide: public client/MCP setup page; /privacy: public privacy policy
 EXEMPT_PREFIXES = ("/static/", "/healthz", "/readyz", "/hooks/", "/auth/", *oauth_routes.PREFIXES)
 
 
@@ -376,16 +381,36 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         self.send_header("Vary", "Accept-Encoding")
         self.end_headers()
 
-    def _send_file(self, path, csp=False, fill=None, cache="no-cache"):
+    def _send_file(self, path, csp=False, fill=None, cache="no-cache", compress=False):
         with open(path, "rb") as f:
             b = f.read()
         for marker, value in (fill or {}).items():
             b = b.replace(marker.encode(), html.escape(value).encode())
+        ctype = _ctype_for(path)
+        compressible = compress and ctype in ("text/css", "text/javascript", "image/svg+xml")
+        gz = compressible and len(b) > GZIP_MIN_BYTES and _accepts_gzip(self)
+        etag = '"' + hashlib.sha1(b).hexdigest()[:20] + ("-gzip" if gz else "") + '"'
+        if _if_none_match(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", cache)
+            if compressible:
+                self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+        if gz:
+            b = gzip.compress(b, 6, mtime=0)
         self.send_response(200)
-        self.send_header("Content-Type", _ctype_for(path) + "; charset=utf-8")
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache)
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("ETag", etag)
         if csp:
             self.send_header("Content-Security-Policy", CSP)
             self.send_header("X-Frame-Options", "DENY")
@@ -416,7 +441,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         idp_return = self.command == "GET" and path in ("/auth/callback", repo_routes.CALLBACK)
         opens_shell = (
             self.command == "GET"
-            and path in ("/", "/index.html", "/guide", "/oauth/authorize", "/oauth/consent", "/auth/login")
+            and path in ("/", "/index.html", "/guide", "/privacy", "/oauth/authorize", "/oauth/consent", "/auth/login")
             and self.headers.get("Sec-Fetch-Mode") == "navigate"
             and self.headers.get("Sec-Fetch-Dest") == "document"
         )
@@ -519,6 +544,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         q = parse_qs(qs)
         if repo_routes.handle_get(self, path, q) or doc_routes.handle_get(self, path, q):
             return
+        if release_routes.handle_get(self, path, q):
+            return
         if path.startswith("/auth/"):
             return auth_routes.handle_get(self, path, q)
         if oauth_routes.handle_get(self, path, q):
@@ -527,13 +554,14 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return EXTRA_GET[path](self)
         if path in ("/", "/index.html"):
             return self._send_file(os.path.join(STATIC_DIR, "index.html"), csp=True)
-        if path == "/guide":  # the version is the only server-side value; guide.js fills in the address
-            return self._send_file(os.path.join(STATIC_DIR, "guide.html"), csp=True, fill={"{{VERSION}}": __version__})
+        if path in ("/guide", "/privacy"):  # guide.js fills in the address on /guide
+            page = "guide.html" if path == "/guide" else "privacy.html"
+            return self._send_file(os.path.join(STATIC_DIR, page), csp=True, fill={"{{VERSION}}": __version__})
         if path.startswith("/static/"):
             p = _static_path(path[len("/static/") :])
             if p is None:
                 return self._send(404, '{"error":"not found"}')
-            return self._send_file(p)
+            return self._send_file(p, compress=True)
         if path == "/api/health":
             p = authz.effective()
             out = {"ok": True, "version": __version__, "db": _db.describe() if p.kind == "system" else ""}
@@ -623,6 +651,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             if auth_routes.dispatch_write(self, method, path, a) or repo_routes.dispatch_write(self, method, path, a):
                 return
             if doc_routes.dispatch_write(self, method, path, a) or self._boards_write(method, path, a):
+                return
+            if release_routes.dispatch_write(self, method, path, a):
                 return
             if method != "POST":
                 return self._members_write(method, a)

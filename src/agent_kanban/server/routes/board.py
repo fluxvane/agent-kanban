@@ -1,6 +1,6 @@
 """The board data API: boards, the board payload, one task, the owner inbox, metrics, history, the agent work
 log, board members and board management (create / details / edit / rename / archive / delete), and the web UI's
-task writes (/api/add, /api/update, /api/note, /api/pause)."""
+task writes (/api/add, /api/update, /api/note, /api/blocker-kind, /api/pause)."""
 
 import re
 from urllib.parse import unquote
@@ -145,7 +145,7 @@ class BoardRoutes:
         return UNHANDLED
 
     def _board_write(self, a):
-        """POST /api/add, /api/update, /api/note, /api/pause with the parsed JSON body `a`."""
+        """POST /api/add, /api/update, /api/note, /api/blocker-kind, /api/pause with the parsed JSON body `a`."""
         # The route is the path without its query string: a caller may send one (?board=dev).
         # The comparisons below stay on self.path (the route-literal scan in the auth tests reads
         # them to tell a write route from a read one), so the path is normalised in place here.
@@ -172,6 +172,7 @@ class BoardRoutes:
                 depends_on=a.get("depends_on"),
                 parent_id=a.get("parent_id"),
                 type=a.get("type"),
+                due_date=a.get("due_date"),
             )
         elif self.path == "/api/update":
             prio = a.get("priority")
@@ -198,9 +199,16 @@ class BoardRoutes:
                 lane=a.get("lane"),
                 type=a.get("type"),
                 blocker_kind=a.get("blocker_kind"),
+                add_depends_on=a.get("add_depends_on"),
+                remove_depends_on=a.get("remove_depends_on"),
+                due_date=a.get("due_date"),
             )
         elif self.path == "/api/note":
             out = k.update(a["id"], "OWNER", note=a["note"])
+        elif self.path == "/api/blocker-kind":
+            if not isinstance(a.get("ids"), list):
+                return self._send(400, '{"error":"ids must be a list of task ids"}')
+            out = k.set_blocker_kind(a["ids"], "OWNER", a.get("blocker_kind"))
         elif self.path == "/api/pause":
             out = k.pause(a["id"], "OWNER", a["until"], a.get("note"), op_id=a.get("op_id"))
         else:

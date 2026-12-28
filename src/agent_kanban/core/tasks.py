@@ -2,7 +2,7 @@
 
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
-from agent_kanban.core import boards, hierarchy
+from agent_kanban.core import boards, hierarchy, releases
 from agent_kanban.core import links as _links
 from agent_kanban.core._base import (
     ACTIVE,
@@ -16,11 +16,13 @@ from agent_kanban.core._base import (
     _agent_role,
     _event,
     _event_stmt,
+    _iso_date,
     _like_esc,
     _norm_task_ids,
     _priority,
     _stale,
 )
+from agent_kanban.core.deps import GRAPH_LOCK
 from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_stmts
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
@@ -60,6 +62,8 @@ def add_task(
     depends_on=None,
     parent_id=None,
     type=None,
+    release=None,
+    due_date=None,
 ):
     if status not in STATUSES:
         raise ValueError(f"bad status {status}")
@@ -73,6 +77,9 @@ def add_task(
     dep_ids = _norm_task_ids(depends_on)
     if parent_id is not None:
         parent_id = _norm_task_ids([parent_id])[0]
+    if release is not None:
+        release = releases.assign_value(release)
+    due_date = _iso_date("" if due_date is None else due_date, "due_date")
     created_board = authz.ensure_board_access(b, "write")
     op_id = _scope_op(op_id)
     ref_filter, ref_args0 = authz.read_filter("board")
@@ -83,11 +90,14 @@ def add_task(
         # Round trip 1: idempotency check, board bootstrap and every reference we must validate.
         refs = dep_ids + ([parent_id] if parent_id is not None else [])
         pre = _op_stmts(op_id)
+        if parent_id is not None:
+            pre.append(GRAPH_LOCK)  # a concurrent update() must not change the parent's type under this check
         curs = c.batch(
             *pre,
             boards.ensure_stmt(b),
             boards.lanes_stmt(b),
             (f"SELECT id, parent_id, type FROM tasks WHERE id = ANY(%s::bigint[]){ref_filter}", (refs, *ref_args)),
+            *([releases.lookup_stmt(b, release)] if release else []),
         )
         hit, result = _op_replay(curs, op_id, "add")
         if hit:
@@ -105,6 +115,9 @@ def add_task(
         if missing:
             raise ValueError(f"task #{missing[0]} not found")
         task_type = hierarchy.resolve(type, existing[parent_id] if parent_id is not None else None)
+        into = curs[len(pre) + 3].fetchone() if release else None
+        if release and into is None:
+            raise ValueError(f"release {release!r} not found on board {b!r}")
         title_clean, title_hit = redact(title)
         desc_clean, desc_hit = redact(description) if description else (description, False)
         repo_clean, repo_hit = redact(repo) if repo else (repo, False)
@@ -118,8 +131,8 @@ def add_task(
         tid = c.execute(
             """INSERT INTO tasks(title,description,lane,repo,priority,status,assignee,created_by,
                            created_at,updated_at,lease_expires_at,lease_secs,board,parent_id,user_id,
-                           assignee_user_id,type)
-                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                           assignee_user_id,type,due_date)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
                 title_clean,
                 desc_clean,
@@ -140,6 +153,7 @@ def add_task(
                 # agent name alone is ambiguous when two users share one on a board.
                 authz.stamp() if assignee else None,
                 task_type,
+                due_date,
             ),
         ).fetchone()["id"]
         # Round trip 3: deps, events and the response in one pipeline.
@@ -153,6 +167,9 @@ def add_task(
                 )
             )
         stmts.append(_event_stmt(tid, created_by, "created", title_clean))
+        if into:
+            stmts.append(releases.member_stmt([tid], into["id"]))
+            stmts.append(_event_stmt(tid, created_by, "release", f"added to {into['name']}"))
         if dep_ids:
             stmts.append(_event_stmt(tid, created_by, "deps", "depends_on=" + ",".join(f"#{d}" for d in dep_ids)))
         if title_hit or desc_hit or repo_hit:
@@ -278,6 +295,11 @@ def _hydrate_stmts(ids):
         ),
         _ancestor_stmt(ids, "p", "c.parent_id"),
         _ancestor_stmt(ids, "g", "p.parent_id", "JOIN tasks p ON p.id = c.parent_id"),
+        (
+            "SELECT rt.task_id, r.name FROM release_tasks rt JOIN releases r ON r.id = rt.release_id "
+            "WHERE rt.task_id = ANY(%s::bigint[])",
+            (ids,),
+        ),
     ]
 
 
@@ -297,7 +319,7 @@ def _ancestor_stmt(ids, alias, parent_col, join=""):
     )
 
 
-HYDRATE_STMTS = 7
+HYDRATE_STMTS = 8
 TASK_DOCS_MAX = 20
 
 
@@ -330,7 +352,7 @@ def _docs_from(cur):
 
 class _Hydration:
     """Parsed results of _hydrate_stmts(ids): fills task dicts with links (+MR state), stale,
-    dependency and epic fields without a query per row."""
+    release, dependency and epic fields without a query per row."""
 
     def __init__(self, curs, ids):
         ids = [int(i) for i in ids]
@@ -353,6 +375,7 @@ class _Hydration:
                 "pipeline_status": r["pipeline_status"],
                 "pipeline_detail": r["pipeline_detail"],
             }
+        self.releases = {r["task_id"]: r["name"] for r in curs[7]}
         # root first: grandparent, then parent
         self.ancestors = {i: [] for i in ids}
         for cur in (curs[6], curs[5]):
@@ -365,6 +388,7 @@ class _Hydration:
         d["links"] = _apply_mr_state(_links.merged(d), self.mr.get(d["id"]))
         d["mrs"] = _links.mrs_csv(d["links"])
         d["stale"] = _stale(d)
+        d["release"] = self.releases.get(d["id"], "")
         if deps:
             d["depends_on"], d["blocking"], d["blocked_by"] = self.deps[d["id"]]
             kids = self.kids[d["id"]]
@@ -476,11 +500,12 @@ def compact(task):
 
     A `redacted` marker event (see redact()) is always the newest event right
     after the action it scrubbed, so it's skipped here: surfacing it as
-    last_event would hide the actual status/note/mr/etc. that just happened."""
+    last_event would hide the actual status/note/mr/etc. that just happened.
+    A `description` event carries the whole replaced text: history, not news, so it is skipped too."""
     if task is None:
         return None
     events = task.get("events") or []
-    last = next((e for e in events if e.get("kind") != "redacted"), events[0] if events else None)
+    last = next((e for e in events if e.get("kind") not in ("redacted", "description")), events[0] if events else None)
     out = {
         "id": task["id"],
         "status": task["status"],
@@ -491,7 +516,7 @@ def compact(task):
     if task.get("archived"):
         out["archived"] = True
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind", "due_date", "docs", "release", "release_offer"):
         if task.get(f):
             out[f] = task[f]
     # A leased task shows until when it is held, so a second agent can see a live holder (and how
@@ -536,6 +561,10 @@ def compact_list_item(task):
         out["worktree"] = task["worktree"]
     if task.get("blocker_kind"):
         out["blocker_kind"] = task["blocker_kind"]
+    if task.get("due_date"):
+        out["due_date"] = task["due_date"]
+    if task.get("release"):
+        out["release"] = task["release"]
     if task.get("lease_expires_at") is not None:
         out["lease_expires_at"] = task["lease_expires_at"]
     return out
@@ -556,6 +585,8 @@ _COMPACT_ORDER = [
     "worktree",
     "lease_expires_at",
     "blocker_kind",
+    "due_date",
+    "release",
     "updated_at",
     "blocked_by",
     "progress",
@@ -567,6 +598,8 @@ _TABLE_OPTIONAL = {
     "worktree": "",
     "lease_expires_at": "",
     "blocker_kind": "",
+    "due_date": "",
+    "release": "",
     "blocked_by": [],
     "progress": None,
 }
@@ -600,8 +633,8 @@ def last_event_id():
         return c.execute("SELECT COALESCE(MAX(id), 0) AS n FROM events", last=True).fetchone()["n"]
 
 
-def _task_filter(b, lane, assignee, q, blocker_kind=None):
-    """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q filters.
+def _task_filter(b, lane, assignee, q, blocker_kind=None, release=None):
+    """SQL fragment (leading ' AND ...') + args for the scope/board/lane/assignee/q/release filters.
     q matches case-insensitively (ILIKE). Scope first (per-user data
     scope, SYSTEM unfiltered), then the plain board filters."""
     rf, ra = authz.read_filter("board")
@@ -622,6 +655,12 @@ def _task_filter(b, lane, assignee, q, blocker_kind=None):
     if blocker_kind:
         sql += " AND blocker_kind=%s"
         a.append(blocker_kind)
+    if release:
+        sql += (
+            " AND EXISTS (SELECT 1 FROM release_tasks rt JOIN releases rl ON rl.id = rt.release_id "
+            "WHERE rt.task_id = tasks.id AND rl.board = tasks.board AND lower(rl.name) = lower(%s))"
+        )
+        a.append(" ".join(release.split()))
     return sql, a
 
 
@@ -680,6 +719,8 @@ LIST_FIELDS = frozenset(
         "user_id",
         "assignee_user_id",
         "blocker_kind",
+        "due_date",
+        "release",
         "worktree",
         "paused_until",
         "resume_hint",
@@ -750,6 +791,7 @@ def list_tasks(
     limit=None,
     offset=0,
     include_backlog=False,
+    release=None,
 ):
     """With no `status`, the active tasks (open, minus the backlog); include_backlog adds the backlog,
     include_closed lifts the status filter altogether. status="backlog" lists the backlog alone.
@@ -768,7 +810,7 @@ def list_tasks(
             a.append(list(OPEN if include_backlog else ACTIVE))
         if blocker_kind and blocker_kind not in BLOCKER_KINDS:
             raise ValueError(f"blocker_kind must be one of {', '.join(BLOCKER_KINDS)}")
-        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind, release)
         sql += fsql
         a += fa
         if since is not None:
@@ -795,6 +837,7 @@ def count_tasks(
     board=None,
     q=None,
     blocker_kind=None,
+    release=None,
     since=None,
 ):
     """How many tasks match list_tasks' filters (the paging total). Same scope and filters, `since` included."""
@@ -809,7 +852,7 @@ def count_tasks(
         elif not include_closed:
             sql += " AND status = ANY(%s::text[])"
             a.append(list(ACTIVE))
-        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind)
+        fsql, fa = _task_filter(b, lane, assignee, q, blocker_kind, release)
         sql, a = sql + fsql, a + fa
         if since is not None:
             sql += _SINCE_SQL

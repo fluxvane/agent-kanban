@@ -28,6 +28,20 @@ class TestStaticFiles(TempDBTestCase):
             status, headers, _ = web.request("GET", "/static/app.css")
         self.assertEqual(status, 200)
         self.assertIn("text/css", headers.get("Content-Type", ""))
+        self.assertTrue(headers.get("ETag"))
+        self.assertEqual(headers.get("Cache-Control"), "no-cache")
+
+    def test_static_asset_revalidates_with_etag(self):
+        with WebServer() as web:
+            status, headers, body = web.request("GET", "/static/app.css")
+            self.assertEqual(status, 200)
+            etag = headers["ETag"]
+            status, headers2, body2 = web.request("GET", "/static/app.css", headers={"If-None-Match": etag})
+        self.assertEqual(status, 304)
+        self.assertEqual(body2, b"")
+        self.assertEqual(headers2["ETag"], etag)
+        self.assertEqual(headers2["Cache-Control"], "no-cache")
+        self.assertTrue(body)
 
     def test_index_html_not_served_via_static(self):
         # index.html is only served at "/" with CSP/frame-ancestors headers;

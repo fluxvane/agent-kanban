@@ -37,6 +37,9 @@ class Node {
       this.kids.push(node);
     }
   }
+  prepend(...nodes) {
+    this.replaceChildren(...nodes, ...this.kids);
+  }
   replaceChildren(...nodes) {
     this.kids = [];
     this.append(...nodes);
@@ -97,6 +100,7 @@ function loadPage(files, api, globals = {}) {
     getElementById: () => null,
     addEventListener() {},
     contains: () => true,
+    body: { children: [] }, // openModal() makes the rest of the page inert
   };
   page.document = document;
   const fetch = async (url, opts = {}) => {

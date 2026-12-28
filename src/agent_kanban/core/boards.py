@@ -377,7 +377,9 @@ _TABLE_LABEL = {
     "presence": "agent presence row(s)",
     "docs": "doc(s)",
 }
-_OWNED_TABLES = ("boards", "board_members", "board_repos")  # rows that go away with the board itself
+# Rows that go away with the board itself. Releases hold no work of their own: their cards are tasks, which block
+# the delete on their own.
+_OWNED_TABLES = ("boards", "board_members", "board_repos", "releases")
 FORGET_UNLINKED_REPOS = "DELETE FROM repos r WHERE NOT EXISTS (SELECT 1 FROM board_repos br WHERE br.repo_id = r.id)"
 
 
@@ -611,7 +613,7 @@ def delete_board(name):
             raise ValueError(f"board {name!r} is not empty ({what}): archive it instead, or remove those first")
         c.batch(
             ("DELETE FROM board_members WHERE board=%s", (name,)),
-            ("DELETE FROM boards WHERE name=%s", (name,)),  # board_repos goes with it (cascade)
+            ("DELETE FROM boards WHERE name=%s", (name,)),  # board_repos and releases go with it (cascade)
             (FORGET_UNLINKED_REPOS, ()),
             last=True,
         )

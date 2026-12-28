@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import time
+from datetime import date, timedelta
 
 URL_ENV = "KANBAN_DATABASE_URL"
 SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
@@ -178,6 +179,17 @@ Notes: <b>html</b> must render as text, not markup."""
     k.update(t["id"], "OWNER", status="done", report="tagged v2.4.0")
     k.add_task("Old experiment", lane="worker", status="cancelled", board="acme-demo")
     k.add_task("Archive 2024 albums", lane="worker", status="done", board="acme-demo")
+
+    # deadlines for the Calendar tab, around the day it is seeded
+    dated = [
+        ("Fix EXIF rotation on upload", -2),
+        ("Approve new pricing tier", 0),
+        ("Migrate album shares to v2 API", 0),
+    ]
+    dated += [("Add retry to S3 uploads", 1), ("Review: face-tagging opt-out", 3), ("Support HEIC uploads", 9)]
+    ids = {t["title"]: t["id"] for t in k.list_tasks(board="acme-demo", include_backlog=True)}
+    for title, days in dated:
+        k.update(ids[title], "OWNER", due_date=(date.today() + timedelta(days=days)).isoformat())
 
     # stale agents holding open tasks
     t = k.add_task("Stale holder: thumbnail worker", lane="worker", board="acme-demo")

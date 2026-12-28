@@ -43,10 +43,10 @@ Verify after enabling:
 
 ## Notes
 
-- The SessionStart hook calls `agent-kanban context --json` and `agent-kanban list --json` with a
-  2.5 s budget and always exits 0 — it can never break or stall a session. When the binary is
-  missing or the board unreachable, it prints nothing; a CLI too old to report `event_cursor`
-  just omits the cursor and hint.
+- The SessionStart hook makes one call, `agent-kanban context --json`, with a 2.5 s budget and always
+  exits 0 — it can never break or stall a session. When the binary is missing or the board unreachable,
+  it prints nothing; a server too old to report `open_tasks` or `event_cursor` just omits the count, or
+  the cursor and hint.
 - `AGENT_KANBAN_BIN` overrides the binary name (useful for non-PATH installs).
 - The plugin does not install the PostToolUse/SessionEnd heartbeat hooks; those stay per-directory
   opt-in via `agent-kanban hooks install` (see `agent-kanban hooks --help`).

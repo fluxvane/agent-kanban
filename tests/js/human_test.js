@@ -47,7 +47,7 @@ const tests = {
     assert.deepEqual(page.sent(), []);
   },
   anOlderServerWithoutTheGroupStillWorks() {
-    assert.match(open({ ...none, blocked: [{ ...task, last_note: "x" }], total: 1 }).view.textContent, /Blocked · 1/);
+    assert.match(open({ ...none, blocked: [{ ...task, last_note: "x", blocked_by: [] }], total: 1 }).view.textContent, /Blocked · 1/);
   },
 };
 runTests(tests);

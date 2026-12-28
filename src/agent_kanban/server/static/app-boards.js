@@ -1,8 +1,8 @@
 "use strict";
-/* Board management: the Boards manager view (list, New board dialog) and the Board details page
-   (description, lanes and WIP limits, stats, members, recent activity, rename / archive / delete).
+/* Board management: the Boards manager view (list, New board dialog) and the Board details page, one section at a
+   time (BD_SECTIONS): overview, general (description, rename / archive / delete), lanes, repositories, members.
    Backend: GET/POST /api/boards, GET/PUT/DELETE /api/boards/<name>, POST /api/boards/<name>/rename|archive.
-   Loaded after app-drawer.js; deep link: ?tab=boards&board=<name>&panel=details. */
+   Loaded after app-drawer.js; deep link: ?tab=boards&board=<name>&panel=details[&section=<key>]. */
 
 const MANAGE_BOARDS = "__manage__"; // value of the "Manage boards…" entry in the board switcher
 const BOARD_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -207,8 +207,30 @@ function newBoardModal() {
 const bp = { name: null, data: null, draft: null, members: null, repos: null, activity: null, activitySig: "", activityAt: 0, returnFocus: null };
 const bpage = $("#view-board-details");
 
-function panelBar(name) {
-  const copy = el("button", { class: "icon-btn", type: "button", "aria-label": "Copy link", title: "Copy link" }, icon("copy"));
+// The parts of the page. The first is the default; members are for admins only.
+const BD_SECTIONS = [
+  ["overview", "Overview", "chart"],
+  ["general", "General", "sliders"],
+  ["lanes", "Lanes", "layers"],
+  ["repos", "Repositories", "pr"],
+  ["members", "Members", "users"],
+];
+const bdSections = (admin) => BD_SECTIONS.filter(([key]) => key !== "members" || admin);
+
+function goSection(key) {
+  const a = document.activeElement;
+  if (a && bpage.contains(a) && panelTyping()) a.blur(); // commit a pending WIP edit before its section goes
+  state.section = key;
+  writeURL();
+  renderPanel();
+  bpage.parentElement.scrollTop = 0;
+}
+
+function panelBack() {
+  return fk("close", el("button", { class: "btn btn-ghost btn-sm bd-back", type: "button", title: "Back to boards (Esc)", onclick: () => closeBoardPanel() }, icon("chevron-left", "sm"), "Boards"));
+}
+function copyLinkBtn() {
+  const copy = fk("copy", el("button", { class: "icon-btn", type: "button", "aria-label": "Copy link", title: "Copy link" }, icon("copy")));
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(location.href);
@@ -217,19 +239,19 @@ function panelBar(name) {
       fail(new Error("Couldn't copy — copy the address bar instead"));
     }
   });
-  const back = fk("close", el("button", { class: "btn btn-ghost btn-sm", type: "button", title: "Back to boards (Esc)", onclick: () => closeBoardPanel() }, icon("chevron-left", "sm"), "Boards"));
-  return el("div", { class: "bd-topbar" }, back, el("div", { class: "d-crumb" }, el("span", { text: "Board" }), el("span", { text: "·" }), el("span", { class: "mono bd-crumb-name", text: name })), el("span", { class: "spacer" }), copy);
+  return copy;
 }
 
 function openBoardPanel(name) {
   if (state.task) closeDrawer();
+  if (state.panel !== name) state.section = BD_SECTIONS[0][0]; // a deep link names the board already: it keeps its section
   if (!state.panel) bp.returnFocus = document.activeElement;
   Object.assign(bp, { name, data: null, draft: null, members: null, repos: null, activity: null, activitySig: "", activityAt: 0 });
   state.panel = name;
   state.tab = "boards";
   writeURL();
   render();
-  bpage.replaceChildren(el("div", { class: "page" }, panelBar(name), el("div", { class: "bd-body", "aria-busy": "true" }, skEl("div", "sk-card", [1, 0.6]), el("br"), skEl("div", "sk-card", [1, 1, 0.6]))));
+  bpage.replaceChildren(el("div", { class: "page" }, panelBack(), el("h1", { class: "bd-title", text: name }), el("div", { class: "bd-body", "aria-busy": "true" }, skEl("div", "bd-card", [1, 0.6]), skEl("div", "bd-card", [1, 1, 0.6]))));
   $("[data-fk=close]", bpage).focus();
   loadPanel(name);
 }
@@ -333,8 +355,70 @@ async function updateBoard(body, okMsg) {
   }
 }
 
-function section(title, right, cls) {
-  return el("section", { class: "section bd-sec" + (cls ? " " + cls : "") }, el("div", { class: "section-head" }, el("h3", { text: title }), right || null));
+// One card of the page. Children marked .bd-flush reach its edges.
+function section(title, hint, right) {
+  return el(
+    "section",
+    { class: "bd-card", "aria-label": title },
+    el("div", { class: "bd-card-head" }, el("div", {}, el("h2", { text: title }), hint ? el("p", { text: hint }) : null), right || null)
+  );
+}
+
+function bdHead(d, role) {
+  const open = fk("open-board", el("button", { class: "btn btn-primary", type: "button", onclick: () => (closeBoardPanel(false), openBoardFromManager(d.name)) }, icon("board", "sm"), "Open board"));
+  const members = d.members_count || 0;
+  return el(
+    "header",
+    { class: "bd-head" },
+    el(
+      "div",
+      { class: "bd-head-main" },
+      el(
+        "div",
+        { class: "bd-title-row" },
+        el("h1", { class: "bd-title", text: d.name }),
+        d.archived ? el("span", { class: "tag bd-archived", text: "archived" }) : null,
+        role ? el("span", { class: "tag", title: "Your role on this board", text: ROLE_LABEL[role] || role }) : null
+      ),
+      el(
+        "div",
+        { class: "bcard-meta" },
+        metaItem("pulse", `${d.agents_live || 0} agent${d.agents_live === 1 ? "" : "s"} live`),
+        metaItem("users", `${members} member${members === 1 ? "" : "s"}`),
+        metaItem("clock", "", d.last_activity ? el("span", { class: "ago", "data-ts": d.last_activity, title: absTime(d.last_activity), text: "Active " + ago(d.last_activity) }) : el("span", { text: "No activity yet" })),
+        metaItem("calendar", "", el("span", { title: absTime(d.created_at), text: `Created ${new Date(d.created_at * 1000).toLocaleDateString()}${d.owner ? " by " + d.owner.email : ""}` }))
+      )
+    ),
+    el("div", { class: "bd-head-actions" }, copyLinkBtn(), open)
+  );
+}
+
+function bdNav(d, admin) {
+  const count = { lanes: d.lanes.length, repos: bp.repos && bp.repos.repos.length, members: d.members_count };
+  const unsaved = bp.draft !== null && bp.draft !== (d.description || "");
+  return el(
+    "nav",
+    { class: "bd-nav", "aria-label": "Board settings" },
+    bdSections(admin).map(([key, text, ic]) =>
+      fk(
+        "sec:" + key,
+        el(
+          "button",
+          { type: "button", "aria-current": state.section === key ? "page" : null, onclick: () => goSection(key) },
+          icon(ic, "sm"),
+          el("span", { text }),
+          key === "general" && unsaved ? el("span", { class: "bd-unsaved", title: "Unsaved description", role: "img", "aria-label": "unsaved changes" }) : null,
+          count[key] ? el("span", { class: "count", text: count[key] }) : null
+        )
+      )
+    )
+  );
+}
+
+function bdMembers() {
+  const sec = section("Members", "Everyone here can work on the board and change its settings.");
+  if (bp.members) sec.append(bp.members.node);
+  return sec;
 }
 
 function renderPanel() {
@@ -344,45 +428,38 @@ function renderPanel() {
   const role = roleFor(d.name, d);
   const scroller = bpage.parentElement; // .views is what scrolls
   const scroll = scroller.scrollTop;
-  const body = el("div", { class: "bd-body" });
+  if (!bdSections(admin).some(([key]) => key === state.section)) state.section = BD_SECTIONS[0][0];
 
-  const open = fk("open-board", el("button", { class: "btn btn-sm", type: "button", onclick: () => (closeBoardPanel(false), openBoardFromManager(d.name)) }, icon("board", "sm"), "Open board"));
-  body.append(
-    el(
-      "div",
-      { class: "bd-head" },
-      el("h2", { class: "bd-title", text: d.name }),
-      el("div", { class: "bd-badges" }, d.archived ? el("span", { class: "tag bd-archived", text: "archived" }) : null, role ? el("span", { class: "tag", title: "Your role on this board", text: ROLE_LABEL[role] || role }) : null),
-      el("p", { class: "bd-meta muted", text: `Created ${absTime(d.created_at)}${d.owner ? " by " + d.owner.email : ""}` }),
-      el("div", { class: "bd-head-actions" }, open)
-    )
-  );
+  const notes = [];
   if (d.archived) {
     const un = admin ? fk("unarchive", el("button", { class: "btn btn-sm", type: "button", onclick: () => archiveBoard(d, false) }, "Unarchive")) : null;
-    body.append(el("div", { class: "d-alert info bd-note" }, icon("archive"), el("div", {}, el("b", { text: "This board is archived. " }), "It is hidden from the board switcher and the default list."), un));
+    notes.push(el("div", { class: "d-alert info bd-note" }, icon("archive"), el("div", {}, el("b", { text: "This board is archived. " }), "It is hidden from the board switcher and the default list."), un));
   }
-  if (!admin) body.append(el("div", { class: "d-alert info bd-note" }, icon("shield"), el("span", { text: `You have ${ROLE_LABEL[role] || "read"} access. Only board admins can change these settings.` })));
+  if (!admin) notes.push(el("div", { class: "d-alert info bd-note" }, icon("shield"), el("span", { text: `You have ${ROLE_LABEL[role] || "read"} access. Only board admins can change these settings.` })));
 
-  body.append(bdDescription(d, admin), bdOverview(d), bdLanes(d, admin), bdRepos(d, admin));
-  if (admin && bp.members) {
-    const m = section("Members", null, "bd-members");
-    m.append(bp.members.node);
-    body.append(m);
-  }
-  body.append(bdActivity(d));
-  if (admin) body.append(bdDanger(d));
-
-  keepFocus(bpage, () => bpage.replaceChildren(el("div", { class: "page bd-page" }, panelBar(d.name), body)));
+  const content = {
+    overview: () => [bdOverview(d), bdActivity()],
+    general: () => [bdDescription(d, admin), admin ? bdRename(d) : null, admin ? bdDanger(d) : null],
+    lanes: () => [bdLanes(d, admin)],
+    repos: () => [bdRepos(d, admin)],
+    members: () => [bdMembers()],
+  }[state.section]();
+  const body = el("div", { class: "bd-body" }, content);
+  keepFocus(bpage, () => bpage.replaceChildren(el("div", { class: "page bd-page" }, panelBack(), bdHead(d, role), notes, el("div", { class: "bd-layout" }, bdNav(d, admin), body))));
   scroller.scrollTop = scroll;
+  // on phones the menu is a strip that scrolls sideways: keep the open section in sight
+  const nav = $(".bd-nav", bpage);
+  const cur = $("[aria-current]", nav);
+  nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
 }
 
 function bdDescription(d, admin) {
-  const sec = section("Description");
+  const sec = section("Description", admin ? "What this board is for. Teammates and agents see it." : "");
   if (!admin) {
     sec.append(d.description ? el("div", { class: "d-desc-view bd-desc-view", text: d.description }) : el("p", { class: "muted", text: "No description." }));
     return sec;
   }
-  const ta = el("textarea", { class: "d-desc", rows: 4, "aria-label": "Board description", placeholder: "What is this board for? Teammates and agents see this." });
+  const ta = el("textarea", { class: "d-desc", rows: 4, "aria-label": "Board description", placeholder: "Add a description…" });
   ta.value = bp.draft !== null ? bp.draft : d.description || "";
   const save = fk("desc-save", el("button", { class: "btn btn-primary btn-sm", type: "button", text: "Save description" }));
   const dirty = () => ta.value !== (d.description || "");
@@ -404,53 +481,50 @@ function bdDescription(d, admin) {
     }
   });
   save.addEventListener("click", doSave);
-  sec.append(ta, el("div", { class: "bd-row-end" }, el("span", { class: "save-hint", text: "⌘↵ to save" }), save));
+  sec.append(ta, el("div", { class: "bd-foot bd-flush" }, el("span", { class: "save-hint", text: "⌘↵ to save" }), save));
   return sec;
 }
 
 function bdOverview(d) {
-  const sec = section("Overview");
+  const sec = section("Tasks");
   const c = d.counts || {};
   const order = meta ? meta.statuses : Object.keys(STATUS_LABEL);
   const present = order.filter((s) => c[s]);
-  if (present.length) {
-    const bar = el("div", { class: "bd-bar", role: "img", "aria-label": present.map((s) => `${c[s]} ${label(s)}`).join(", ") });
-    for (const s of present) {
-      const seg = el("span", { "data-status": s, title: `${label(s)}: ${c[s]}` });
-      seg.style.flexGrow = c[s];
-      bar.append(seg);
-    }
-    sec.append(bar);
-  }
   sec.append(
     el(
       "div",
-      { class: "bd-stats" },
-      order.map((s) => el("div", { class: "stat bd-stat" + (c[s] ? "" : " zero"), "data-status": s }, el("span", { class: "n", text: c[s] || 0 }), el("span", { class: "l", text: label(s) })))
+      { class: "bcard-stats bd-stats" },
+      boardStat(countWhere(c, (s) => !CLOSED.has(s) && s !== BACKLOG), "open"),
+      boardStat(countWhere(c, (s) => LEASED.has(s)), "in flight"),
+      boardStat(c.blocked || 0, "blocked"),
+      boardStat(c.done || 0, "done")
     )
   );
+  if (!present.length) return sec;
+  const bar = el("div", { class: "bd-bar", "aria-hidden": "true" });
+  for (const s of present) {
+    const seg = el("span", { "data-status": s, title: `${label(s)}: ${c[s]}` });
+    seg.style.flexGrow = c[s];
+    bar.append(seg);
+  }
   sec.append(
+    bar,
     el(
-      "dl",
-      { class: "bd-facts" },
-      el("dt", { text: "Agents live" }),
-      el("dd", { text: d.agents_live || 0 }),
-      el("dt", { text: "Members" }),
-      el("dd", { text: d.members_count || 0 }),
-      el("dt", { text: "Last activity" }),
-      el("dd", {}, d.last_activity ? el("span", { class: "ago", "data-ts": d.last_activity, title: absTime(d.last_activity), text: ago(d.last_activity) }) : el("span", { class: "muted", text: "None yet" }))
+      "ul",
+      { class: "bd-legend" },
+      present.map((s) => el("li", { "data-status": s }, el("span", { class: "bd-dot" }), el("span", { text: label(s) }), el("b", { text: c[s] })))
     )
   );
   return sec;
 }
 
 function bdLanes(d, admin) {
-  const sec = section("Lanes and WIP limits");
+  const sec = section("Lanes", "A lane says who does the work. At its WIP limit it hands out no new task until one that is claimed or in progress moves on.");
   const wip = d.wip_limits || {};
   const used = d.lane_counts || {};
   const rows = d.lanes.map((lane) => {
     const n = used[lane] || 0;
-    const input = fk("wip:" + lane, el("input", { class: "input lane-wip-in", type: "number", min: 1, step: 1, inputmode: "numeric", placeholder: "none", "aria-label": `WIP limit for lane ${lane}` }));
+    const input = fk("wip:" + lane, el("input", { class: "input lane-wip-in", type: "number", min: 1, step: 1, inputmode: "numeric", placeholder: "No limit", "aria-label": `WIP limit for lane ${lane}` }));
     input.value = wip[lane] === undefined || wip[lane] === null ? "" : String(wip[lane]);
     input.readOnly = !admin;
     if (admin) {
@@ -483,17 +557,19 @@ function bdLanes(d, admin) {
     }
     return el(
       "li",
-      { class: "lane-row" },
-      el("div", { class: "lane-name" }, laneTag(lane), el("span", { class: "muted lane-count", text: `${n} task${n === 1 ? "" : "s"}` })),
-      el("label", { class: "lane-wip" }, el("span", { text: "WIP limit" }), input),
-      rm
+      { class: "lane-line" },
+      el("span", { class: "lane-name" }, laneTag(lane)),
+      el("span", { class: "lane-count", text: n }, el("span", { class: "sr-only", text: ` task${n === 1 ? "" : "s"}` })),
+      input,
+      rm || el("span")
     );
   });
-  sec.append(el("ul", { class: "lane-list" }, rows));
+  const cols = el("div", { class: "lane-cols-head", "aria-hidden": "true" }, el("span", { text: "Lane" }), el("span", { text: "Tasks" }), el("span", { text: "WIP limit" }), el("span"));
+  sec.append(el("div", { class: "lane-table bd-flush" }, cols, el("ul", {}, rows)));
   if (admin) {
-    const add = el("input", { class: "input", maxlength: 32, autocomplete: "off", spellcheck: "false", autocapitalize: "none", placeholder: "new-lane", "aria-label": "New lane name", "aria-describedby": "lane-hint" });
+    const add = el("input", { class: "input", maxlength: 32, autocomplete: "off", spellcheck: "false", autocapitalize: "none", placeholder: "New lane name", "aria-label": "New lane name", "aria-describedby": "lane-hint" });
     const hint = el("span", { class: "fld-hint", id: "lane-hint", text: "Lowercase, starts with a letter; letters, digits, dash, underscore." });
-    const btn = fk("lane-add", el("button", { class: "btn btn-sm", type: "submit", disabled: true }, icon("plus", "sm"), "Add lane"));
+    const btn = fk("lane-add", el("button", { class: "btn", type: "submit", disabled: true }, icon("plus", "sm"), "Add lane"));
     const check = () => {
       const v = add.value.trim();
       const ok = LANE_NAME_RE.test(v) && !d.lanes.includes(v);
@@ -502,7 +578,7 @@ function bdLanes(d, admin) {
       hint.textContent = !v || ok ? "Lowercase, starts with a letter; letters, digits, dash, underscore." : d.lanes.includes(v) ? "That lane already exists." : "Lowercase, start with a letter; letters, digits, dash and underscore only (max 32).";
     };
     add.addEventListener("input", check);
-    const form = el("form", { class: "lane-add", novalidate: true }, el("div", { class: "lane-add-row" }, add, btn), hint);
+    const form = el("form", { class: "lane-add bd-foot bd-flush", novalidate: true }, el("div", { class: "lane-add-row" }, add, btn), hint);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const v = add.value.trim();
@@ -516,7 +592,7 @@ function bdLanes(d, admin) {
   return sec;
 }
 
-function bdActivity(d) {
+function bdActivity() {
   const sec = section("Recent activity");
   if (!bp.activity) {
     sec.append(skEl("div", "sk-row", [1, 0.6]));
@@ -529,7 +605,7 @@ function bdActivity(d) {
   sec.append(
     el(
       "div",
-      { class: "list bd-activity" },
+      { class: "bd-activity bd-flush" },
       bp.activity.map((t) => {
         const b = el(
           "button",
@@ -547,10 +623,16 @@ function bdActivity(d) {
   return sec;
 }
 
+function bdRename(d) {
+  const sec = section("Name", "Tasks keep their ids. Agent configs and links that name the old board must be updated.");
+  const rename = fk("rename", el("button", { class: "btn", type: "button", onclick: () => renameBoardModal(d) }, icon("edit", "sm"), "Rename…"));
+  sec.append(el("div", { class: "bd-row" }, el("span", { class: "mono bd-row-text", text: d.name }), rename));
+  return sec;
+}
+
 function bdDanger(d) {
   const total = countAll(d.counts);
-  const row = (title, text, action, note) => el("div", { class: "bd-danger-row" }, el("div", { class: "bd-danger-text" }, el("h4", { text: title }), el("p", { class: "muted", text }), note || null), action);
-  const rename = fk("rename", el("button", { class: "btn", type: "button", onclick: () => renameBoardModal(d) }, icon("edit", "sm"), "Rename…"));
+  const row = (title, text, action, note) => el("div", { class: "bd-row bd-flush" }, el("div", { class: "bd-row-text" }, el("h3", { text: title }), el("p", { class: "muted", text }), note || null), action);
   const arch = d.archived
     ? fk("archive", el("button", { class: "btn", type: "button", onclick: () => archiveBoard(d, false) }, icon("archive", "sm"), "Unarchive"))
     : fk("archive", el("button", { class: "btn", type: "button", onclick: () => archiveBoard(d, true) }, icon("archive", "sm"), "Archive…"));
@@ -558,14 +640,13 @@ function bdDanger(d) {
   const del = fk("delete", el("button", { class: "btn btn-danger", type: "button", onclick: () => deleteBoardModal(d) }, icon("trash", "sm"), "Delete…"));
   const why = isDefault ? "The default board can't be deleted." : total ? `Only an empty board can be deleted. This one still has ${total} task${total === 1 ? "" : "s"}; archive it instead.` : "";
   del.disabled = !!why;
-  return el(
-    "section",
-    { class: "section bd-sec bd-danger", "aria-label": "Danger zone" },
-    el("div", { class: "section-head" }, el("h3", { text: "Danger zone" })),
-    row("Rename board", "Tasks keep their ids. Agent configs and links that name the old board must be updated.", rename),
+  const sec = section("Danger zone");
+  sec.classList.add("bd-danger");
+  sec.append(
     row(d.archived ? "Unarchive board" : "Archive board", d.archived ? "Show this board in the switcher and the board list again." : "Hide the board from the switcher and the list. Nothing is deleted and you can undo it.", arch),
     row("Delete board", "Permanently removes the board. Only possible when it has no tasks and no history.", del, why ? el("p", { class: "bd-why", text: why }) : null)
   );
+  return sec;
 }
 
 // ---------------------------------------------------------------- rename / archive / delete

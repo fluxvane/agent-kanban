@@ -60,6 +60,8 @@ const ICONS = {
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
   home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
   calendar: [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18")],
+  "calendar-days": [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01")],
+  flag: [P("M4 22V3"), P("M4 4h13l-2.5 4L17 12H4")],
   // issue types
   bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
   bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],
@@ -355,11 +357,43 @@ const fail = (e) => {
   if (!e.authRequired) toast(e.message || String(e), "err");
 };
 
+const FOCUSABLE_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+function focusableIn(root) {
+  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)].filter(
+    (n) => !n.disabled && !n.hidden && n.getClientRects().length > 0
+  );
+}
+function trapFocus(e, root) {
+  if (e.key !== "Tab") return;
+  const items = focusableIn(root);
+  if (!items.length) return e.preventDefault();
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 let modalOnClose = null;
 let modalReturnFocus = null;
+let modalInert = [];
 function openModal(node, onClose) {
   const m = $("#modal");
   modalReturnFocus = document.activeElement;
+  if (m.hidden) {
+    modalInert = [...document.body.children]
+      .filter((n) => n !== m && n.id !== "toasts" && n.tagName !== "SCRIPT")
+      .map((n) => [n, n.inert]);
+    for (const [n] of modalInert) n.inert = true;
+  }
   m.replaceChildren(node);
   m.hidden = false;
   modalOnClose = onClose || null;
@@ -371,6 +405,8 @@ function closeModal(result) {
   if (m.hidden) return;
   m.hidden = true;
   m.replaceChildren();
+  for (const [n, wasInert] of modalInert) n.inert = wasInert;
+  modalInert = [];
   const cb = modalOnClose;
   modalOnClose = null;
   if (cb) cb(result);
@@ -379,6 +415,7 @@ function closeModal(result) {
 $("#modal").addEventListener("mousedown", (e) => {
   if (e.target === e.currentTarget) closeModal(false);
 });
+$("#modal").addEventListener("keydown", (e) => trapFocus(e, $("#modal")));
 
 const BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"];
 // Blocking needs a reason (core refuses the transition without one): ask for it before the write.

@@ -33,11 +33,101 @@ function inboxRow(t, metaBits, quote, actions) {
   );
   main.addEventListener("click", () => openDrawer(t.id));
   main.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") openDrawer(t.id);
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openDrawer(t.id);
+    }
   });
   return el("div", { class: "row", "data-id": t.id }, main, el("div", { class: "row-actions" }, actions));
 }
 const dotSep = () => el("span", { text: "·" });
+
+// Blocked cards by why they are blocked: what only a person can clear, then the cards with no reason (nobody
+// can tell what they need), then what waits on something else.
+const BLOCKED_REASONS = [
+  ["decision", "Needs a decision"],
+  ["credential", "Needs a credential"],
+  ["", "No reason recorded"],
+  ["infra", "Infrastructure"],
+  ["external", "Waiting on a third party"],
+  ["upstream", "Waiting on other work"],
+];
+const blockedGroups = (rows) =>
+  BLOCKED_REASONS.map(([kind, title]) => ({ kind, title, rows: rows.filter((t) => (t.blocker_kind || "") === kind) })).filter(
+    (g) => g.rows.length
+  );
+
+const picked = new Set(); // ids of the blocked cards ticked for a bulk reason; outlives live repaints
+let pickedKind = "";
+
+const setReason = (btn) =>
+  act(btn, async () => {
+    const res = await post("/api/blocker-kind", { ids: [...picked], blocker_kind: pickedKind });
+    // refused cards stay ticked
+    for (const id of res.updated) picked.delete(id);
+    if (res.updated.length) toast(`Reason set on ${res.updated.length} card${res.updated.length === 1 ? "" : "s"}`);
+    if (res.failed.length) toast(`${res.failed.length} refused. #${res.failed[0].id}: ${res.failed[0].error}`, "err");
+  });
+
+// The blocked section below its heading: the bulk bar, then one list per reason.
+function blockedBody(rows, renderRow) {
+  const ids = new Set(rows.map((t) => t.id));
+  for (const id of picked) if (!ids.has(id)) picked.delete(id);
+  const count = el("span", { class: "hint", role: "status" });
+  const sel = el(
+    "select",
+    { class: "input", "aria-label": "Blocker reason" },
+    el("option", { value: "", text: "Choose a reason…" }),
+    BLOCKER_KINDS.map((k) => el("option", { value: k, text: k }))
+  );
+  sel.value = pickedKind;
+  const apply = actionBtn("Set reason", "btn-primary", null, setReason);
+  const syncs = [];
+  const sync = () => {
+    count.textContent = `${picked.size} selected`;
+    apply.disabled = !picked.size || !pickedKind;
+    for (const fn of syncs) fn();
+  };
+  sel.addEventListener("change", () => {
+    pickedKind = sel.value;
+    sync();
+  });
+  const subgroups = blockedGroups(rows).map((g) => {
+    const all = el("input", { type: "checkbox", class: "pick", "aria-label": `Select all: ${g.title}` });
+    const list = g.rows.map((t) => {
+      const box = el("input", { type: "checkbox", class: "pick", "aria-label": `Select #${t.id}` });
+      box.addEventListener("change", () => {
+        if (box.checked) picked.add(t.id);
+        else picked.delete(t.id);
+        sync();
+      });
+      syncs.push(() => (box.checked = picked.has(t.id)));
+      const row = renderRow(t);
+      row.prepend(box);
+      return row;
+    });
+    all.addEventListener("change", () => {
+      for (const t of g.rows) {
+        if (all.checked) picked.add(t.id);
+        else picked.delete(t.id);
+      }
+      sync();
+    });
+    syncs.push(() => {
+      const n = g.rows.filter((t) => picked.has(t.id)).length;
+      all.checked = n === g.rows.length;
+      all.indeterminate = n > 0 && n < g.rows.length;
+    });
+    return el(
+      "div",
+      { class: "subgroup", "data-kind": g.kind || "none" },
+      el("div", { class: "subgroup-head" }, all, el("h3", { text: `${g.title} · ${g.rows.length}` })),
+      el("div", { class: "list" }, list)
+    );
+  });
+  sync();
+  return [el("div", { class: "bulk-bar" }, sel, apply, count), ...subgroups];
+}
 
 let needsPainted = null; // {src, board, ids}: the rows of the last paint, to spot the ones a live update adds
 function renderNeeds() {
@@ -114,7 +204,7 @@ function renderNeeds() {
         actionBtn("Cancel", "btn-ghost", null, (b) => act(b, () => move(t.id, "cancelled"), `#${t.id} cancelled`)),
       ]),
     blocked: (t) =>
-      inboxRow(t, [dotSep(), el("span", { text: t.board }), t.assignee ? dotSep() : null, t.assignee ? el("span", { text: t.assignee }) : null, dotSep(), el("span", { text: "blocked " + ago(t.updated_at) })], t.last_note || "", [
+      inboxRow(t, [dotSep(), el("span", { text: t.board }), t.assignee ? dotSep() : null, t.assignee ? el("span", { text: t.assignee }) : null, dotSep(), el("span", { text: "blocked " + ago(t.updated_at) }), t.blocked_by.length ? dotSep() : null, t.blocked_by.length ? el("span", { text: "waits for " + t.blocked_by.map((id) => "#" + id).join(", ") }) : null], t.last_note || "", [
         actionBtn("Unblock", "", "unlock", (b) => act(b, () => move(t.id, "todo"), `#${t.id} back in To do`)),
       ]),
     reaped: (t) =>
@@ -136,7 +226,7 @@ function renderNeeds() {
         "section",
         { class: "group", id: "grp-" + key },
         el("div", { class: "group-head" }, el("h2", { text: `${title} · ${rows.length}` }), el("span", { class: "hint", text: hint })),
-        el("div", { class: "list" }, rows.map(render[key]))
+        key === "blocked" ? blockedBody(rows, render.blocked) : el("div", { class: "list" }, rows.map(render[key]))
       )
     );
   }

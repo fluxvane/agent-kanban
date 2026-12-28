@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
@@ -58,6 +58,7 @@ WAITING_LEASE_SECS_DEFAULT = config.setting("defaults", "waiting_lease_secs", 2 
 
 
 OPS_TTL_SECS = 24 * 3600
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _now():
@@ -79,6 +80,10 @@ def _agent_role(agent):
     Permissions do NOT use this - there the principal decides (the flat model gives every signed-in
     user the same rights); the lease is a liveness mechanism and the agent name is all it has."""
     return role_of(agent)
+
+
+# Event kinds that record card bookkeeping, not what an agent said: never a card's "last note".
+NOT_A_NOTE_SQL = "('title','description','parent','deps','release','blocker_kind','due_date')"
 
 
 def _event_stmt(task_id, agent, kind, message=""):
@@ -105,6 +110,18 @@ def _priority(p):
         return int(p)
     except (TypeError, ValueError):
         raise ValueError(f"priority must be an integer, got {p!r}") from None
+
+
+def _iso_date(value, field):
+    """A calendar day as YYYY-MM-DD, or '' for none; anything else is refused."""
+    if value != "":
+        try:
+            if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
+                raise ValueError
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"{field} must be YYYY-MM-DD or empty, got {value!r}") from None
+    return value
 
 
 def _parse_until(s):
@@ -135,6 +152,8 @@ def _norm_task_ids(ids):
     """Normalize a list of task ids to unique ints, or raise (existence is checked by the caller)."""
     out = []
     for i in ids or []:
+        if isinstance(i, float) and not i.is_integer():  # int() would silently name another task
+            raise ValueError(f"task id must be an integer, got {i!r}")
         try:
             tid = int(i)
         except (TypeError, ValueError):

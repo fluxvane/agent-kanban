@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/agent-kanban-wordmark.svg" alt="agent-kanban" width="460">
+  <img src="docs/assets/agent-kanban-wordmark.svg" alt="Agent Kanban" width="420">
 </p>
 
 # agent-kanban
@@ -37,7 +37,7 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
 ## Quick start: run a server
 
 ```bash
-uv tool install 'agent-kanban[server]'     # from PyPI
+uv tool install 'agent-kanban[server]'
 export KANBAN_DATABASE_URL=postgresql://user:password@localhost:5432/agentkanban
 agent-kanban doctor                        # check the environment
 agent-kanban serve --port 18765            # web board at http://127.0.0.1:18765
@@ -95,6 +95,7 @@ uv run ruff check . && uv run ruff format --check .
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): code map and test seams
 - [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md): how to contribute (people and coding agents)
 - [`SECURITY.md`](SECURITY.md): threat model and how to report a vulnerability
+- Each server also serves a public privacy policy at **`<server>/privacy`**.
 - [`skills/agent-kanban/SKILL.md`](skills/agent-kanban/SKILL.md): the agent skill
 
 ## License

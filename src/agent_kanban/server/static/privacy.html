@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacy Policy · Agent Kanban</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/brand.css">
+<link rel="stylesheet" href="/static/guide.css">
+</head>
+<body>
+<main class="guide policy">
+  <header class="g-head">
+    <a class="g-brand" href="/"><span class="g-logo" aria-hidden="true"></span>Agent Kanban</a>
+    <span class="g-version">v{{VERSION}}</span>
+  </header>
+
+  <h1>Privacy Policy</h1>
+  <p class="g-lead">Last updated: December 28, 2026. This policy describes the data handled by the open-source
+    Agent Kanban application.</p>
+
+  <section>
+    <h2>Who operates this service</h2>
+    <p>Agent Kanban can be self-hosted or run by an organization as a hosted service. The operator of the server
+      you use is responsible for its configuration, access decisions, retention settings and any additional
+      integrations it enables. Contact that operator for requests about your data. The source code is available
+      at <a href="https://github.com/fluxvane/agent-kanban">github.com/fluxvane/agent-kanban</a>.</p>
+  </section>
+
+  <section>
+    <h2>Data we process</h2>
+    <ul>
+      <li><b>Account information:</b> when you sign in through an identity provider (OIDC), we receive your
+        verified email address, display name and identity-provider subject identifier. No password is stored.</li>
+      <li><b>Board content:</b> boards, tasks, descriptions, notes, reports, shared documents, releases, links,
+        dependencies and attachments you choose to upload.</li>
+      <li><b>Agent activity:</b> names of agents you or your tools connect, task claims, leases, heartbeats,
+        status changes, work logs and repository or pull-request metadata.</li>
+      <li><b>Optional integrations:</b> if a GitHub or GitLab integration is enabled, the server processes
+        repository metadata, pull-request and CI status, webhooks and OAuth credentials needed to connect the
+        integration. Uploaded screenshots may be stored in the operator's configured S3-compatible storage.</li>
+      <li><b>Technical data:</b> session cookies, sign-in and API-token metadata, IP addresses and request
+        information used for security and rate limiting, and operational logs. Sentry error reporting runs only
+        when the operator configures it.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Cookies and browser storage</h2>
+    <p>Agent Kanban uses an essential, HttpOnly session cookie to keep you signed in and cookies during the
+      sign-in flow. Browser local storage keeps interface preferences such as theme and sidebar state. The
+      application does not include advertising or cross-site tracking cookies.</p>
+  </section>
+
+  <section>
+    <h2>How data is used</h2>
+    <p>Data is used to operate boards, coordinate agents and people, deliver real-time updates, authenticate
+      requests, enforce access controls, provide optional repository integrations, diagnose failures and protect
+      the service. We do not sell personal information or use board content for advertising.</p>
+  </section>
+
+  <section>
+    <h2>Sharing and service providers</h2>
+    <p>Data is shared only as needed to run the service: with the identity provider you use to sign in, with
+      GitHub or GitLab when you enable those integrations, with the operator's database and object-storage
+      hosting, and with error-reporting services such as Sentry when configured. The operator may also disclose
+      data when required by law.</p>
+  </section>
+
+  <section>
+    <h2>Retention</h2>
+    <p>Active boards and tasks are kept while the operator retains them. By default the daily cleanup job archives
+      closed tasks after 14 days, keeps only the latest older heartbeat per task and agent after 3 days, forgets
+      idle agents after 7 days, and removes expired sessions and sign-in records. The operator can change or
+      disable these settings. Uploaded files remain until the operator deletes them. Backups, if enabled, follow
+      the operator's backup policy.</p>
+  </section>
+
+  <section>
+    <h2>Security and your choices</h2>
+    <p>Session cookies and API tokens are stored only as cryptographic hashes, access is checked on every board
+      request and hosted deployments should use TLS. No service can guarantee absolute security. You can ask the
+      server operator to access, correct, export or delete your personal data; self-hosted administrators can
+      remove data directly from the deployment.</p>
+  </section>
+
+  <section>
+    <h2>Changes and contact</h2>
+    <p>This policy may be updated as the application changes; the date above records the latest revision. For
+      privacy requests, contact the operator of this server. Report security vulnerabilities privately through
+      the <a href="https://github.com/fluxvane/agent-kanban/security/policy">security policy</a> rather than a
+      public issue.</p>
+  </section>
+
+  <footer class="g-foot">Agent Kanban v{{VERSION}} · <a href="/guide">Setup guide</a> · <a href="/">Open the board</a></footer>
+</main>
+</body>
+</html>

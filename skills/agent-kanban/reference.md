@@ -33,6 +33,8 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   than `since`. Pass the returned `cursor` as the next `since`; start with `since=0`. Closed tasks follow the
   usual filters: add `include_closed=true` (or `status="done"`) to also see tasks that closed since the
   cursor, which a monitoring loop normally wants. Unchanged board → `{"cursor":N,"tasks":[]}` (~30 B).
+- **`open_tasks`.** `kanban_context` / `agent-kanban context --json` include `open_tasks`: how many tasks the
+  default `kanban_list` of the resolved board returns (backlog and closed left out), without listing them.
 - **`event_cursor`.** `kanban_context` / `agent-kanban context --json` include `event_cursor`: the highest event
   id right now (0 on an empty board). Use it as the first `since` instead of `since=0` (which returns every task
   that ever had an event). The Claude Code plugin's SessionStart line carries it as `cursor=N`.
@@ -58,10 +60,24 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
   the reason (recorded as a `done_forced` event). Moving to `blocked` needs `blocker_kind` (`decision`,
   `credential`, `external`, `upstream` or `infra`) unless `force=true`; leaving `blocked` clears it.
   `repo`/`paths` are for the claim-time overlap warning only.
+- **Dependencies.** `add_depends_on` / `remove_depends_on` (arrays of task ids; CLI `--depends-on ID` /
+  `--remove-depends-on ID`, repeatable) change what a card waits for. A claim is refused while a dependency is not
+  `done`. A change that would close a circle is refused and the message names it (`#1 -> #2 -> #1`); a task you
+  cannot see is "not found". Removing a dependency the card does not have is an error. Workers edit only their
+  own card; the change is a `deps` event.
+- **Title, description, parent.** `title` / `description` / `parent_id` (CLI `--title` / `--desc` / `--parent`)
+  correct a card. The replaced title or description stays in the history (a `title` / `description` event).
+  `parent_id=0` (CLI `--clear-parent`) detaches; a new parent must fit the issue types, so pass `type` too when the
+  task has to change level. Workers edit only their own card.
 - **Pause.** Only `claimed`/`in_progress`/`waiting_ci` tasks, workers only their own. `until` must be in the future and
   within 7 days. The reaper returns the task to `todo` then, keeping you as `resume_hint` so MAIN can hand it
   back to you.
 - **op_id.** Accepted by add, claim, update, pause: a retry with the same token returns the original result.
+- **Blocker reason.** `status="blocked"` needs `blocker_kind` (`decision`, `credential`, `external`, `upstream`,
+  `infra`) unless `force=true`; leaving `blocked` clears it. The web Inbox groups blocked cards by it, cards
+  without one apart. To set it on many blocked cards at once, tick them in the Inbox or run
+  `agent-kanban blocker-kind <agent> <kind> <id>...`: each card follows the rules of a single update (workers:
+  only their own), refused cards are listed (exit status 1) and the others are still written.
 
 ## Overview
 
@@ -72,7 +88,7 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 
 | Piece | Where |
 | --- | --- |
-| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human), **Board** (drag & drop), **Backlog**, **Agents** (alive/stale), **Metrics**, **History**, **Boards**, **Docs** |
+| Web board (for humans) | `agent-kanban serve` → http://127.0.0.1:8765 — live updates; **Inbox** (what needs a human; blocked cards grouped by reason), **Board** (drag & drop), **Backlog**, **Agents** (alive/stale), **Metrics**, **History**, **Boards**, **Docs**, **Roadmap**, **Calendar** |
 | MCP server | `agent-kanban mcp` (stdio), registered as `kanban` |
 | CLI (always works) | `agent-kanban …` |
 | Data | PostgreSQL, named by `KANBAN_DATABASE_URL` (or `[storage] database_url = "…"` in `~/.agent-kanban/config.toml`). A local CLI, MCP server and web board connect to it directly; after `agent-kanban login --url …` (or with `KANBAN_URL` + `KANBAN_TOKEN`) the CLI, MCP and hooks reach a hosted server over HTTPS and need no database |
@@ -86,9 +102,9 @@ Read on demand; the protocol you follow every time is in `SKILL.md`.
 - **Lanes:** kinds of work on a board. Default: `worker` (code tasks) and `owner` (decisions only a
   human can take). Add more with `agent-kanban board add-lane <board> <lane>` (e.g. `standin` for a
   second agent's heavy QA/e2e work).
-- **Statuses:** `todo → claimed → in_progress → review → done`. Also `waiting_ci`,
-  `human`, `blocked`, `paused`, `cancelled`. `human` waits for a person (see Human above). `waiting_ci` is for a slow pipeline or deploy: still yours, with a 2 h
-  lease. `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
+- **Statuses:** `todo → claimed → in_progress → review → done`. Also `waiting_ci`, `human`, `blocked`, `paused`,
+  `cancelled`. `human` waits for a person (see Human above). `waiting_ci` is polling a pipeline or deploy (2 h lease,
+  `defaults.waiting_lease_secs` / `KANBAN_WAITING_LEASE_SECS`). `review` means an MR/PR is open and waiting — it is never reaped. `paused` is
   quota/429 backoff with a known resume time. `backlog` sits before `todo`: planned work that is not
   ready to start (see Backlog above).
 - **Agent name:** use exactly the name you were given (`W97`, `MAIN`, …). The same name must be used
@@ -140,12 +156,12 @@ real note at each phase change is still expected.
 
 | Tool | Use |
 | --- | --- |
-| `kanban_context {board?}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`) |
-| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; pages at 100, with a total when `full`/`limit`/`offset` is given or more match |
+| `kanban_context {board?}` | server version, db path, schema version, resolved board + lanes + roles, `event_cursor` (current max event id: the starting `since` for `kanban_list`), `open_tasks` |
+| `kanban_list {lane?, status?, assignee?, board?, query?, blocker_kind?, release?, include_closed?, full?, with_description?, limit?, offset?, fields?, format?, since?}` | active tasks (open, minus the backlog; `status:"backlog"` for it); `board:"*"` = all boards; pages at 100, with a total when `full`/`limit`/`offset` is given or more match |
 | `kanban_get {id, events_limit?, compact?}` | one task + its events (default 30); `archived: true` marks a closed task that left the board |
-| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, depends_on?, parent_id?, type?, full?}` | new task (priority 1 = high); lane must exist on the board; `depends_on` = task ids that must be done first; `status:"backlog"` parks it; `type` below |
+| `kanban_add {title, description?, lane?, repo?, priority?, created_by?, assignee?, status?, board?, op_id?, depends_on?, parent_id?, type?, release?, due_date?, full?}` | new task (priority 1 = high; `due_date` = the deadline, `YYYY-MM-DD`); lane must exist on the board; `depends_on` = task ids that must be done first; `status:"backlog"` parks it; `type` below |
 | `kanban_claim {agent, id?, lane?, lease_secs?, board?, op_id?, force?, note?, repo?, paths?, worktree?, full?}` | atomic claim; null if nothing available; id ignores board |
-| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, lane?, blocker_kind?, force?, repo?, paths?, worktree?, op_id?, type?, full?}` | progress / MR / link / close / retype; extends your lease if you're the assignee |
+| `kanban_update {id, agent, status?, note?, mr?, link?, report?, assignee?, lane?, blocker_kind?, force?, repo?, paths?, worktree?, op_id?, type?, title?, description?, parent_id?, release?, with_children?, add_depends_on?, remove_depends_on?, due_date?, full?}` | progress / MR / link / close / edit / release / dependencies / deadline (`''` clears it); extends your lease if you're the assignee |
 | `kanban_pause {id, agent, until, note?, op_id?}` | quota/429 backoff; `until` = `HH:MM`, ISO datetime, or `+30m` |
 | `kanban_heartbeat {agent, task_id?, note?}` | "still alive"; extends your lease on `task_id` |
 | `kanban_agents {board?, all?, full?}` | who's alive or stale; `board:"*"` = all boards |
@@ -154,6 +170,9 @@ real note at each phase change is still expected.
 | `kanban_doc_list {kind?, status?, task_id?, query?, limit?, offset?, board?}` | the board's shared docs without their text; `query` adds matching lines |
 | `kanban_doc_get {slug, section?, full?, rev?, history?, board?}` | one doc; a long one answers with an `outline`, then ask for a `section` (number or title); a long section gives its start and its own `outline`. `history=true`: its `revisions` instead, read one with `rev`. With linked tasks: `progress` {done, total} and `work`, the open ones |
 | `kanban_doc_write {slug, agent, body \| edits \| append, base_rev?, title?, kind?, summary?, status?, superseded_by?, tasks?, remove_tasks?, op_id?, board?}` | create or change a doc; replacing the `body` needs `base_rev` (the `rev` you read), `edits` = `[{old, new}]` with `old` found exactly once. `linked` / `unlinked` in the answer: the task links that changed |
+| `kanban_release_list {board?, status?}` | the roadmap: releases by target date with `progress`, `blocked`, `decisions`, `late`; `board:"*"` = all boards |
+| `kanban_release_show {release, board?, full?}` | one release: `counts` per status and its open `cards` (`full`: done ones too), each with `blocker_kind` and `waits_for` (dependencies outside the release) |
+| `kanban_release_write {release, agent, create?, name?, target_date?, status?, goal?, doc?, tasks?, remove_tasks?, with_children?, force?, op_id?, board?}` | create (`create:true`) or change a release; `name` renames; `''` clears the date, goal or doc |
 
 **Issue types** (`type`): `epic` > `story` / `task` / `bug` > `subtask`, linked by `parent_id`. An epic has no
 parent; a story, task or bug sits at the top or under an epic; a subtask sits under a story, task or bug and has
@@ -162,6 +181,11 @@ no children. Without `type`, a new task follows its parent: none or an epic give
 
 `kanban_get` and `kanban_claim` list `docs`: the active docs linked to the task, its parent or its epic, plans first
 (at most 20). A superseded doc is replaced by its successor. Link a plan to the epic once and every child shows it.
+
+**Releases** (roadmap). A card is in at most one release: `release` on `kanban_add`/`kanban_update` (`''` removes it)
+or `tasks` on `kanban_release_write`. Adding an epic does not add its children: the answer's `release_offer` lists the
+open ones that are in no release, and `with_children:true` adds them. `status:"released"` with open cards is refused,
+naming them, unless `force:true`: release only when the user or orchestrator asked for it.
 
 The MCP tools only appear in sessions where the `kanban` MCP server is registered (by the plugin, or
 `claude mcp add`) and that started after registration. If you don't see them, use the CLI; it's identical.
@@ -185,10 +209,14 @@ agent-kanban update 8 W97 --mr be-app!1492
 agent-kanban update 8 W97 --link https://docs.example.com/spec
 agent-kanban update 8 W97 --status review
 agent-kanban update 8 W97 --status human --note "Deploy to eu or us?"   # ask a person
+agent-kanban update 8 MAIN --depends-on 5 --remove-depends-on 6
+agent-kanban update 8 MAIN --title "Fix the claim endpoint" --parent 3   # --desc TEXT, --clear-parent
+agent-kanban update 8 MAIN --due 2026-03-31     # the deadline; '' clears it (also: add --due)
 agent-kanban pause 8 W97 --until "+30m" --note "429 resets 03:30"
 agent-kanban done 8 W97 --report "merged-ready; tests 42/42"
 agent-kanban block 8 W97 --blocker-kind decision --note "needs owner decision: X"
 agent-kanban claim W98 --id 8 --force --note "W97 is gone"   # take over a task whose lease expired
+agent-kanban blocker-kind MAIN external 8 9 12   # why several blocked tasks are blocked
 agent-kanban add "e2e smoke of /support" --lane worker --desc "steps…" --by W97
 agent-kanban show 8                              # task + events
 agent-kanban agents                              # heartbeat ages, STALE flags
@@ -200,6 +228,9 @@ agent-kanban doc push plan.md --kind plan --task 12   # create or replace from f
 agent-kanban doc export ./docs-export            # every doc as <slug>.md (--force overwrites files that differ)
 agent-kanban doc history drive-sync               # its revisions, newest first
 agent-kanban doc delete drive-sync --yes          # remove it with its whole history
+agent-kanban release add v1 --date 2026-03-31    # roadmap; also: release list | release show v1
+agent-kanban update 8 MAIN --release v1          # '' takes the card out; on an epic add --with-children
+agent-kanban release update v1 --status released # refused while cards are open, unless --force
 agent-kanban doctor                              # D01-D09 health checks (no D07) (read-only)
 agent-kanban migrate                             # apply pending schema migrations
 agent-kanban gc --dry-run                        # what retention would archive/trim
