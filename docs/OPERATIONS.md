@@ -399,13 +399,13 @@ every change, but nothing is reviewed first: invite only people you trust.
 
 ## Releases (roadmap)
 
-A release belongs to one board: a name (unique on the board, not `none`), a target date (`YYYY-MM-DD`, may be empty), a
-status (`planned`, `active`, `released`, `cancelled`), a short goal and optionally the slug of a doc of the board. A card
-is in at most one release. Releases are shared by the board's members; counts and card lists hold only the cards the
-reader may see.
+A release belongs to one board: a name (unique on the board, not `none`), a start and a target date (`YYYY-MM-DD`, both
+may be empty), a status (`planned`, `active`, `released`, `cancelled`), a short goal and optionally the slug of a doc of
+the board. A card is in at most one release. Releases are shared by the board's members; counts and card lists hold only
+the cards the reader may see.
 
 ```bash
-agent-kanban release add v1 --date 2026-03-31 --goal "Album sharing" --doc sharing-plan
+agent-kanban release add v1 --start 2026-01-12 --date 2026-03-31 --goal "Album sharing" --doc sharing-plan
 agent-kanban add "Share links" --release v1          # a new card in the release
 agent-kanban update 12 MAIN --release v1             # move a card in; --release '' takes it out
 agent-kanban release update v1 --task 13 --task 14   # several at once; --remove-task 14
@@ -425,10 +425,39 @@ agent-kanban release update v1 --status released     # add --force when cards ar
 - Progress is done cards over all cards; cancelled cards count toward the total. Cards archived by `gc` keep counting.
 - A renamed board keeps its releases. Releases do not stop an otherwise empty board from being deleted.
 
-In the web UI the **Roadmap** tab (`9`) lists the releases in date order with days left, progress, blocked cards, open
-decisions (blocker kind `decision`) and a late mark. Opening one shows its cards grouped into blocked, open and done;
-releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
+In the web UI, *Releases* on the **Roadmap** tab (`9`) lists every release in date order with days left, progress, blocked
+cards, open decisions (blocker kind `decision`) and a late mark. Opening one shows its cards grouped into blocked, open
+and done; releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
 **Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release.
+
+### The plan of a quarter or a year
+
+*Plan* and *Timeline* on the Roadmap tab show one period, the current quarter at first. Nothing is entered for them: they
+are computed from releases, statuses and deadlines (`GET /api/roadmap`).
+
+**What is in a period**
+- Every release whose time touches it: from its start date to its target date, or its target date alone.
+- Tasks whose deadline is in it but that are in none of those releases.
+- In the current period also what is left from before: unreleased releases and open tasks past their date, and active
+  releases without dates.
+- Open bugs that are in none of this are listed apart and not counted. Releases without any date are named at the end.
+
+A release that runs into the next quarter is in both, with all its cards.
+
+**Percent** is done tasks over all tasks, rounded down, without the cancelled ones. (`progress` in `release list`, MCP and
+the *Releases* view counts cancelled cards toward the total.) An epic counts as one card, like in a release.
+
+**Health of a release**, with the reasons shown next to it:
+
+| State | When |
+| --- | --- |
+| Off track | the target date has passed and cards are open |
+| At risk | a card is overdue, blocked or due after the target date; or the release has both dates and its percentage trails the time that has gone by more than 25 points |
+| On track | none of these |
+| Ready | every card is closed: mark it released |
+
+Give a release a start date (`agent-kanban release update v1 --start 2026-01-12`) to get a bar on the timeline and the
+comparison with time; without one it is a diamond on its target date.
 
 ## Deadlines (calendar)
 

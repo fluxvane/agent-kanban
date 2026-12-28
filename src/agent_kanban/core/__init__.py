@@ -107,6 +107,7 @@ from agent_kanban.core.releases import (  # noqa: F401
     list_releases,
     write_release,
 )
+from agent_kanban.core.roadmap import roadmap_plan  # noqa: F401
 from agent_kanban.core.tasks import (  # noqa: F401
     _TABLE_OPTIONAL,
     HYDRATE_STMTS,

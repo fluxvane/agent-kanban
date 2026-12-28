@@ -499,6 +499,12 @@ _V32_TASK_DUE_DATE = """
 ALTER TABLE tasks ADD COLUMN due_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no deadline
 """
 
+# v33: the first day of a release, for its bar on the roadmap; and the archived tasks by deadline (core/roadmap.py).
+_V33_ROADMAP = """
+ALTER TABLE releases ADD COLUMN start_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no date
+CREATE INDEX idx_task_archive_due ON task_archive ((payload::jsonb #>> '{task,due_date}'));
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -523,6 +529,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (30, _V30_DOC_NOTIFY),
     (31, _V31_RELEASES),
     (32, _V32_TASK_DUE_DATE),
+    (33, _V33_ROADMAP),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 
