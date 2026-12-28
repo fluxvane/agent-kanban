@@ -22,7 +22,7 @@ function load(ok = true) {
   const saves = [];
   const api = new Function(
     "Date", "el", "icon", "CLOSED", "save",
-    src + "\nreturn { calDays, calStep, weekStart, addDays, isOverdue, byUrgency, dueField, dueTag, isoDay, dayDate };"
+    src + "\nreturn { calDays, calStep, weekStart, addDays, isOverdue, byUrgency, dueField, dueTag, isoDay, dayDate, dayText };"
   )(FixedDate, el, () => null, new Set(["done", "cancelled"]), async (id, fields) => (saves.push([id, fields]), ok));
   return { ...api, saves };
 }
@@ -59,6 +59,19 @@ const tests = {
     assert.equal(calStep("week", "2026-03-03", -1), "2026-02-24");
     assert.equal(calStep("month", "2026-01-31", 1), "2026-02-01");
     assert.equal(calStep("month", "2026-01-31", -1), "2025-12-01");
+  },
+  headingsNameTheGregorianMonthOfTheGrid() {
+    // a browser set to Persian names its own calendar's month unless told otherwise
+    const real = FixedDate.prototype.toLocaleDateString;
+    FixedDate.prototype.toLocaleDateString = function (_, opts) {
+      return real.call(this, "fa-IR-u-nu-latn", opts);
+    };
+    try {
+      const year = load().dayText("2026-12-28", { year: "numeric" });
+      assert.ok(year.includes("2026"), year);
+    } finally {
+      delete FixedDate.prototype.toLocaleDateString;
+    }
   },
   overdueIsOpenAndBeforeToday() {
     const { isOverdue } = load();

@@ -43,7 +43,8 @@ function calStep(view, iso, by) {
   return isoDay(new Date(d.getFullYear(), d.getMonth() + by, 1, 12));
 }
 const isOverdue = (t) => !!t.due_date && t.due_date < today() && !CLOSED.has(t.status);
-const dayText = (iso, opts) => dayDate(iso).toLocaleDateString(undefined, opts);
+// the viewer's language, but always the Gregorian calendar: it is the one the grid is built on
+const dayText = (iso, opts) => dayDate(iso).toLocaleDateString(undefined, { ...opts, calendar: "gregory" });
 const shortDay = (iso) => dayText(iso, { month: "short", day: "numeric", ...(iso.slice(0, 4) === today().slice(0, 4) ? {} : { year: "numeric" }) });
 const longDay = (iso) => dayText(iso, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
