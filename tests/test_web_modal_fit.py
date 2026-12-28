@@ -25,6 +25,13 @@ class TestModalFitsViewport(unittest.TestCase):
         self.assertIn("max-height: calc(90vh - 16px)", modal)
         self.assertNotIn("100vh - 40px", modal)
 
+    def test_a_long_option_does_not_push_the_dialog_off_a_phone(self):
+        """The New task dialog's Parent select is as wide as its longest task title."""
+        css = (STATIC / "app.css").read_text(encoding="utf-8")
+        self.assertIn(".modal-wrap { grid-template-columns: minmax(0, 1fr); }", css)
+        self.assertIn(".opt { min-width: 0; max-width: 100%; }", css)
+        self.assertIn(".opt select { min-width: 0;", css)
+
     def test_phone_wrapper_has_its_own_height(self):
         css = (STATIC / "app.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.modal-wrap \{ padding: 12px; \}\s*\.modal \{ max-height: calc\(100dvh - 24px\); \}")

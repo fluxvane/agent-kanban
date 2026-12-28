@@ -270,6 +270,9 @@ function mdField(opts) {
     setMode,
     busy: () => pending > 0,
     stagedCount: () => stagedFiles.size,
+    // The staged images whose mark is still in the text, as [number, File].
+    stagedFiles: () => [...stagedFiles].filter(([n]) => ta.value.includes(`(staged-${n})`)),
+    addImages,
     // Text with every staged-image mark removed (what /api/add can safely store).
     clean: () => ta.value.replace(STAGED_RE, "").replace(/\n{3,}/g, "\n\n").trim(),
     /* Upload every staged file through uploader(file), swapping each mark for the real

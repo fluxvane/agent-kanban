@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Migration v34 adds the `start_date` column to `releases` and an index on the archived tasks.
 
 ### Added
+- **Smart create: AI help in the New task dialog.** Write a few words in any language or add a screenshot, and get a title,
+  a structured description and a type in English to check. *Translate to English* changes the language only. It fills in
+  the form, can be undone, and creates nothing by itself. Off until an operator sets `KANBAN_LLM_BASE_URL` and
+  `KANBAN_LLM_MODEL` (any service with an OpenAI-style chat API). See "Smart create" in `docs/OPERATIONS.md`.
 - **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
   its task there and must say in the note what it needs. These tasks come first in the Inbox, with the question, and have
   their own column on the board. **Answer** writes your text into the task and sends it back to To do. Agents never claim
@@ -77,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the reader sees has changed.
 - **A doc editor you have not typed in follows the newest revision** instead of reporting a conflict, and "Replaced by"
   lists only active docs.
+- On a phone the New task dialog no longer runs off the right edge when a possible parent has a long title.
 - **Number keys open every tab:** `5` Metrics, `6` History and `7` Boards did nothing.
 - **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
   its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states

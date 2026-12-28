@@ -78,6 +78,7 @@ function newTaskModal(parent) {
   parentSel.addEventListener("change", fillTypes);
   fillParents();
   if (parent) boardSel.disabled = true;
+  const assist = smartCreate({ title, descField, typeSel, board: () => boardSel.value, onBusy: (on) => (submit.disabled = on) });
 
   const form = el(
     "form",
@@ -88,6 +89,7 @@ function newTaskModal(parent) {
       { class: "modal-body" },
       title,
       descField.root,
+      assist && assist.root,
       el(
         "div",
         { class: "modal-opts" },
@@ -106,6 +108,7 @@ function newTaskModal(parent) {
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (assist && assist.busy()) return; // ⌘↵ while the model writes
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
     let created = null; // set once /api/add answers: from then on the modal is spent, never resubmittable

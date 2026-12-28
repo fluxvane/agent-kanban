@@ -13,7 +13,7 @@ Short on purpose: use it to find the file you need, then read the module docstri
 | `auth/` | Principals and board ACL (`authz`), sessions, users and their IdP identities (`identity`), API tokens, OIDC login, the OAuth 2.1 server for MCP/CLI (`oauth`), the bearer brute-force damper (`authlimit`) |
 | `server/` | Hosted HTTP server: handler and dispatch (`app`), runtime, `/api/rpc`, `/mcp`, static UI |
 | `client/` | Runs on the agent's machine: CLI, stdio MCP server, remote client (`remote`) and its browser sign-in (`oauth_login`), docs as files (`docfiles`), hooks, worktree binding, service, doctor |
-| `integrations/` | GitLab MR sync (`gitlab`, `mr_sync`), merge poller, GitHub/GitLab webhooks, connecting repositories from the board page (`connect` for GitLab, `github_app`), notifications (`notify`) |
+| `integrations/` | GitLab MR sync (`gitlab`, `mr_sync`), merge poller, GitHub/GitLab webhooks, connecting repositories from the board page (`connect` for GitLab, `github_app`), notifications (`notify`), the language model client (`llm`) |
 
 Everything a client runs is stdlib-only. psycopg and sentry-sdk come from the `[server]` extra and
 are imported lazily (`storage/db.py`, `server/sentry_init.py`).
@@ -62,6 +62,7 @@ is 2 round trips (3 when the task names a repo), an update 2, a heartbeat 1, a `
 | `routes/stream.py` | Mixin: `/api/stream` SSE and the stream caps |
 | `routes/docs.py` | `/api/docs*`: the Docs tab (logic in `core/docs.py`) |
 | `routes/repos.py` | `/api/boards/<name>/{repos,connect}*` and `/auth/connect/callback`: the Repositories section (logic in `core/repos.py`, `integrations/connect.py`, `integrations/github_app.py`) |
+| `routes/assist.py` | `POST /api/assist`: smart create, its prompts, answer format and limits (model client in `integrations/llm.py`) |
 | `routes/auth.py`, `routes/tokens.py` | `/auth/*` login flow and invites; `/api/tokens`, `/api/oauth/grants` (connected apps) |
 | `routes/oauth.py` | OAuth 2.1 for MCP clients and `agent-kanban login`: `/.well-known/*`, `/oauth/{register,authorize,consent,token,revoke}` (logic in `auth/oauth.py`) |
 | `net.py` | Public URL, trusted proxies, client IP, Host/Origin allowlist |
@@ -97,7 +98,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`),
    `app-roadmap.js` (the Roadmap tab and putting cards into releases; API in `routes/releases.py`),
    `app-calendar.js` (the Calendar tab and the deadline tag and field; draws the `/api/board` payload),
-   `app-plan.js` (the Roadmap's Plan and Timeline views; `GET /api/roadmap`)
+   `app-plan.js` (the Roadmap's Plan and Timeline views; `GET /api/roadmap`),
+   `app-assist.js` (Smart create in the New task dialog; `POST /api/assist`)
 6. `app.js` (keyboard shortcuts, live updates, init)
 7. `tokens.js`
 

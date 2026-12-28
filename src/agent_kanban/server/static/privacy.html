@@ -40,6 +40,9 @@
       <li><b>Optional integrations:</b> if a GitHub or GitLab integration is enabled, the server processes
         repository metadata, pull-request and CI status, webhooks and OAuth credentials needed to connect the
         integration. Uploaded screenshots may be stored in the operator's configured S3-compatible storage.</li>
+      <li><b>AI writing help:</b> if the operator enables it, the title, notes and images of a new task are sent to the
+        AI service the operator configured, and only when you press one of its buttons. Recognized secrets are removed
+        from the text first; images are sent as they are. Agent Kanban does not store the request.</li>
       <li><b>Technical data:</b> session cookies, sign-in and API-token metadata, IP addresses and request
         information used for security and rate limiting, and operational logs. Sentry error reporting runs only
         when the operator configures it.</li>
@@ -63,7 +66,8 @@
   <section>
     <h2>Sharing and service providers</h2>
     <p>Data is shared only as needed to run the service: with the identity provider you use to sign in, with
-      GitHub or GitLab when you enable those integrations, with the operator's database and object-storage
+      GitHub or GitLab when you enable those integrations, with the operator's AI service when you use the writing
+      help, with the operator's database and object-storage
       hosting, and with error-reporting services such as Sentry when configured. The operator may also disclose
       data when required by law.</p>
   </section>
