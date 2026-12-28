@@ -17,6 +17,7 @@ from agent_kanban.core._base import (
     WAITING_LEASE_SECS_DEFAULT,
     _agent_role,
     _event_stmt,
+    _iso_date,
     _norm_task_ids,
     _parse_until,
     _priority,
@@ -413,15 +414,18 @@ def update(
     add_depends_on=None,
     remove_depends_on=None,
     parent_id=None,
+    due_date=None,
 ):
     """Change a task. `add_depends_on` / `remove_depends_on` are task ids: an added one must be visible to the
     caller and must not close a circle. `parent_id` moves the task under another one (0 detaches it); the
-    hierarchy rules apply to the resulting type and parent. A replaced title or description is kept in an event."""
+    hierarchy rules apply to the resulting type and parent. `due_date` is YYYY-MM-DD ('' clears it). A replaced title or description is kept in an event."""
     authz.effective()  # fail closed before touching the database
     op_id = _scope_op(op_id)
     if worktree is not None:
         worktree = _worktree_clean(worktree)
     blocker_kind = _blocker_kind(blocker_kind)
+    if due_date is not None:
+        due_date = _iso_date(due_date, "due_date")
     add_ids = _deps.id_list(add_depends_on, "add_depends_on")
     drop_ids = _deps.id_list(remove_depends_on, "remove_depends_on")
     both = [i for i in add_ids if i in drop_ids]
@@ -439,6 +443,7 @@ def update(
         and not add_ids
         and not drop_ids
         and parent_id is None
+        and due_date is None
         and all(
             x is None
             for x in (mr, link, report, title, description, priority, lane, repo, paths, type, worktree, blocker_kind)
@@ -543,6 +548,7 @@ def update(
             or repo_changed
             or paths_changed
             or release is not None
+            or due_date is not None
             or bool(add_ids or drop_ids)
         )
         check_update(
@@ -706,6 +712,7 @@ def update(
             ("type", type if type_changed else None),
             ("worktree", worktree_clean),
             ("blocker_kind", blocker_kind),
+            ("due_date", due_date),
         ):
             if val is not None:
                 sets.append(f"{col}=%s")
@@ -745,6 +752,8 @@ def update(
         if blocker_kind is not None and blocker_kind != r["blocker_kind"]:
             change = f"{r['blocker_kind'] or 'none'} -> {blocker_kind or 'none'}"
             writes.append(_event_stmt(tid, agent, "blocker_kind", change))
+        if due_date is not None and due_date != r["due_date"]:
+            writes.append(_event_stmt(tid, agent, "due_date", f"{r['due_date'] or 'none'} -> {due_date or 'none'}"))
         has_primary = any([status, note_clean, mr_clean, link_clean, report_clean is not None])
         if has_primary:
             # A bare lane move (nothing else changed) skips this: it would

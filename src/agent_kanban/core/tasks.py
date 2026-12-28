@@ -16,6 +16,7 @@ from agent_kanban.core._base import (
     _agent_role,
     _event,
     _event_stmt,
+    _iso_date,
     _like_esc,
     _norm_task_ids,
     _priority,
@@ -44,6 +45,7 @@ def add_task(
     parent_id=None,
     type=None,
     release=None,
+    due_date=None,
 ):
     if status not in STATUSES:
         raise ValueError(f"bad status {status}")
@@ -59,6 +61,7 @@ def add_task(
         parent_id = _norm_task_ids([parent_id])[0]
     if release is not None:
         release = releases.assign_value(release)
+    due_date = _iso_date("" if due_date is None else due_date, "due_date")
     created_board = authz.ensure_board_access(b, "write")
     op_id = _scope_op(op_id)
     ref_filter, ref_args0 = authz.read_filter("board")
@@ -110,8 +113,8 @@ def add_task(
         tid = c.execute(
             """INSERT INTO tasks(title,description,lane,repo,priority,status,assignee,created_by,
                            created_at,updated_at,lease_expires_at,lease_secs,board,parent_id,user_id,
-                           assignee_user_id,type)
-                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                           assignee_user_id,type,due_date)
+                           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
                 title_clean,
                 desc_clean,
@@ -132,6 +135,7 @@ def add_task(
                 # agent name alone is ambiguous when two users share one on a board.
                 authz.stamp() if assignee else None,
                 task_type,
+                due_date,
             ),
         ).fetchone()["id"]
         # Round trip 3: deps, events and the response in one pipeline.
@@ -466,7 +470,7 @@ def compact(task):
         "stale": task.get("stale", False),
     }
     # Empty fields cost tokens in every response; only the full shape keeps them.
-    for f in ("assignee", "mrs", "worktree", "blocker_kind", "docs", "release", "release_offer"):
+    for f in ("assignee", "mrs", "worktree", "blocker_kind", "due_date", "docs", "release", "release_offer"):
         if task.get(f):
             out[f] = task[f]
     # A leased task shows until when it is held, so a second agent can see a live holder (and how
@@ -511,6 +515,8 @@ def compact_list_item(task):
         out["worktree"] = task["worktree"]
     if task.get("blocker_kind"):
         out["blocker_kind"] = task["blocker_kind"]
+    if task.get("due_date"):
+        out["due_date"] = task["due_date"]
     if task.get("release"):
         out["release"] = task["release"]
     if task.get("lease_expires_at") is not None:
@@ -533,6 +539,7 @@ _COMPACT_ORDER = [
     "worktree",
     "lease_expires_at",
     "blocker_kind",
+    "due_date",
     "release",
     "updated_at",
     "blocked_by",
@@ -545,6 +552,7 @@ _TABLE_OPTIONAL = {
     "worktree": "",
     "lease_expires_at": "",
     "blocker_kind": "",
+    "due_date": "",
     "release": "",
     "blocked_by": [],
     "progress": None,
@@ -658,6 +666,7 @@ LIST_FIELDS = frozenset(
         "user_id",
         "assignee_user_id",
         "blocker_kind",
+        "due_date",
         "release",
         "worktree",
         "paused_until",

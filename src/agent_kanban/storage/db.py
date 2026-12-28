@@ -494,6 +494,11 @@ $fn$;
 CREATE TRIGGER releases_notify AFTER INSERT OR UPDATE ON releases FOR EACH ROW EXECUTE FUNCTION kanban_notify_release();
 """
 
+# v32: the deadline of a task: a calendar day like releases.target_date, so no time zone moves it.
+_V32_TASK_DUE_DATE = """
+ALTER TABLE tasks ADD COLUMN due_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no deadline
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -517,6 +522,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (29, _V29_ARCHIVE_PARENT),
     (30, _V30_DOC_NOTIFY),
     (31, _V31_RELEASES),
+    (32, _V32_TASK_DUE_DATE),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

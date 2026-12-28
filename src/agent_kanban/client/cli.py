@@ -132,6 +132,7 @@ def _parser():
     )
     x.add_argument("--op-id")
     x.add_argument("--release", help="put the new task into this release")
+    x.add_argument("--due", metavar="YYYY-MM-DD", help="the deadline of the task")
     x.add_argument("--depends-on", help="comma-separated task ids that must be done first")
     x.add_argument("--parent", type=int, help="parent task id (epic > story/task/bug > subtask)")
     x.add_argument(
@@ -190,6 +191,7 @@ def _parser():
     )
     x.add_argument("--clear-worktree", action="store_true", help="unbind the task's worktree")
     x.add_argument("--release", help="put the task into this release; '' takes it out")
+    x.add_argument("--due", metavar="YYYY-MM-DD", help="set the deadline; '' clears it")
     x.add_argument("--with-children", action="store_true", help="with --release on an epic: add its open children too")
     x.add_argument("--op-id")
     x.add_argument(
@@ -802,6 +804,7 @@ def main(argv=None):
                         + (f"[{t['board']}] " if star else "")
                         + f"[{t['status']:<11}] p{t['priority']} {t['lane']:<7} {t['assignee'] or '-':<8} {t['title']}"
                         + (f"  ({t['mrs']})" if t["mrs"] else "")
+                        + (f"  due {t['due_date']}" if t.get("due_date") else "")
                     )
                 if paged:
                     print(f"showing {len(rows)} of {total} task(s); page with --offset {a.offset + len(rows)}")
@@ -823,6 +826,7 @@ def main(argv=None):
                 parent_id=a.parent,
                 type=a.type,
                 **release_kw,
+                **({} if a.due is None else {"due_date": a.due}),
             )
             print(k.dumps(t) if as_json else f"created #{t['id']}")
         elif a.cmd == "claim":
@@ -865,7 +869,12 @@ def main(argv=None):
                 if given
             }
             parent_id = 0 if a.clear_parent else a.parent
-            for name, value in (("title", a.title), ("description", a.desc), ("parent_id", parent_id)):
+            for name, value in (
+                ("title", a.title),
+                ("description", a.desc),
+                ("parent_id", parent_id),
+                ("due_date", a.due),
+            ):
                 if value is not None:
                     edits[name] = value
             out = k.update(
