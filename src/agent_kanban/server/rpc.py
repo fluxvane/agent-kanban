@@ -33,6 +33,7 @@ CORE = (
     "heartbeat",
     "add_event",
     "get_task",
+    "read_task",
     "list_tasks",
     "count_tasks",
     "agents",
@@ -44,6 +45,8 @@ CORE = (
     "list_docs",
     "get_doc",
     "write_doc",
+    "list_revisions",
+    "delete_doc",
     "list_releases",
     "get_release",
     "write_release",
@@ -61,6 +64,7 @@ WHITELIST = frozenset(CORE + HOOK + tuple(f"boards.{n}" for n in BOARDS))
 READ_ONLY = frozenset(
     {
         "get_task",
+        "read_task",
         "list_tasks",
         "count_tasks",
         "agents",
@@ -71,6 +75,7 @@ READ_ONLY = frozenset(
         "worktree_bindings",
         "list_docs",
         "get_doc",
+        "list_revisions",
         "list_releases",
         "get_release",
         "boards.list_boards",
@@ -91,10 +96,12 @@ LOCAL_PURE = {
             "project_fields",
             "compact_list_item",
             "list_table",
+            "check_new_status",
             "agent_is_idle",
             "compact_agent",
             "dumps",
             "STATUSES",
+            "NEW_STATUSES",
             "TYPES",
             "BLOCKER_KINDS",
             "DOC_KINDS",
@@ -108,8 +115,10 @@ LOCAL_PURE = {
 # Calls whose result depends on the caller's DEFAULT board when no `board` is passed: the client sends
 # the board it resolved (heartbeat: only for presence-only calls, see core.heartbeat).
 NEEDS_DEFAULT_BOARD = frozenset(
-    "add_task claim list_tasks count_tasks agents context heartbeat list_docs get_doc write_doc "
-    "list_releases get_release write_release".split()
+    (
+        "add_task claim list_tasks count_tasks agents context heartbeat list_docs get_doc write_doc "
+        "list_revisions delete_doc list_releases get_release write_release"
+    ).split()
 )
 
 MISSING_BOARD = "no board given: pass `board` (the client resolves it from .agent-kanban.toml, git or KANBAN_BOARD)"
@@ -186,6 +195,8 @@ def _target(fn):
         return globals()[fn]
     if fn.startswith("boards."):
         return getattr(boards, fn[len("boards.") :])
+    if fn == "get_task":  # over the wire it is a read: every client sees archived tasks, however old it is
+        fn = "read_task"
     return getattr(core, fn)
 
 
@@ -209,9 +220,13 @@ def invoke(fn, args, kwargs, board, source=None):
         raise ValueError("board must be a string")
     target = _target(fn)
     try:
-        inspect.signature(target).bind(*args, **kwargs)
+        given = inspect.signature(target).bind(*args, **kwargs)
     except TypeError as e:
         raise ValueError(f"bad arguments for {fn}: {e}") from None
+    if fn == "add_task":
+        from agent_kanban import core
+
+        core.check_new_status(given.arguments.get("status", "todo"), handing_out=True)
     if not isinstance(source, str) or not source or len(source) > 40:
         source = "client"  # where the client found its board (env, toml, git...): informational only
     with boards.request_board(board or None, source, MISSING_BOARD):

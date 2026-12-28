@@ -28,6 +28,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from agent_kanban import config
 from agent_kanban.server import sentry_init
 from agent_kanban.storage import db as _db
 
@@ -66,15 +67,41 @@ def _ts():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _text_line(msg, level, fields):
+    return f"{_ts()} {level} {_clean(msg)}" + "".join(f" {k}={_clean(v)}" for k, v in fields.items())
+
+
 def log(msg, level="info", **fields):
     """One log line on stdout. Callers must not pass secrets, headers, cookies, bodies or queries.
     The line is also mirrored to Sentry Logs when sentry_init is active (no-op otherwise)."""
     if json_logs():
         _write_line(json.dumps({"ts": _ts(), "level": level, "msg": msg, **fields}, default=str))
     else:
-        extra = "".join(f" {k}={_clean(v)}" for k, v in fields.items())
-        _write_line(f"{_ts()} {level} {_clean(msg)}{extra}")
+        _write_line(_text_line(msg, level, fields))
     sentry_init.forward(level, msg, **fields)
+
+
+def job_log(msg, level="error", **fields):
+    """log() for a background job. Without JSON logs (a local server) the line also goes to `<home>/web.log`, where
+    it has always been, unless stdout already is that file, as in the installed service."""
+    log(msg, level=level, **fields)
+    if json_logs():
+        return
+    path = os.path.join(config.home(), "web.log")
+    try:
+        os.makedirs(config.home(), exist_ok=True)
+        with open(path, "a") as f:
+            if not _stdout_is(f):
+                f.write(_text_line(msg, level, fields) + "\n")
+    except OSError:
+        pass
+
+
+def _stdout_is(f):
+    try:
+        return os.path.sameopenfile(sys.stdout.fileno(), f.fileno())
+    except (AttributeError, OSError, ValueError):  # no stdout, or not a real file
+        return False
 
 
 def access(method, path, status, ms, rid):

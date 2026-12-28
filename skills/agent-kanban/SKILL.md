@@ -3,7 +3,7 @@ name: agent-kanban
 description: Shared task board for multi-agent work. Claim tasks atomically, heartbeat to keep your lease, report progress, pause on 429/quota, close with a short report. Use when given a kanban task id, told to pick a task, or coordinating worker agents.
 ---
 
-# agent-kanban: shared agent task board
+# agent-kanban
 
 One board for parallel agents: the orchestrator assigns; agents claim, heartbeat, report, close.
 A dead agent's last note shows where it stopped.
@@ -19,21 +19,23 @@ Concepts, CLI, all errors: `reference.md` (same folder), only when needed.
    `kanban_pause {id, agent, until}`, don't go quiet.
 3. **MR/PR opened.** `kanban_update {mr: "repo!123"}` (or a URL; `link` for other URLs), then
    `status=review` (never reaped). While a pipeline runs: `status=waiting_ci`, a 2 h lease.
-4. **Finish.** `status=done` with `report` of 5 lines or fewer. Stuck: `status=blocked` with a note saying
-   who must act and `blocker_kind` (required): `decision`, `credential`, `external`, `upstream` or `infra`.
+4. **Finish.** `status=done` with `report` of 5 lines or fewer. Need a person (a decision, an access, a
+   manual step): `status=human` with the question in the note. Stuck on anything else: `status=blocked` with a
+   note saying who must act and `blocker_kind` (required): `decision`, `credential`, `external`, `upstream` or `infra`.
 5. **Found new work?** Don't expand scope silently: `kanban_add` in the right lane and board.
 6. **Never** claim a task someone else holds, move other agents' tasks, or put secrets in notes/reports.
 
-Use exactly the agent name you were given (`W97`, `MAIN`, …) for claim, updates and heartbeats.
+Use exactly the agent name you were given (`W97`, `MAIN`, …) everywhere.
 Add a unique `op_id` (`"<agent>-<task>-<phase>"`) to make a retry safe.
 
 ## Statuses
 
-`todo → claimed → in_progress → review → done`; also `waiting_ci`, `blocked`, `paused`, `cancelled`.
+`todo → claimed → in_progress → review → done`; also `waiting_ci`, `human`, `blocked`, `paused`, `cancelled`.
 `backlog` = planned for later: never claimable or in the default list; the orchestrator/owner moves it to `todo`.
-Workers can move: claimed/in_progress/waiting_ci → in_progress, waiting_ci, review, blocked, done, todo;
-review → in_progress, done, blocked; blocked → in_progress, todo. `paused` only via `kanban_pause`.
-`done`/`cancelled` are terminal. Workers touch only their own tasks; note-only updates are allowed anywhere.
+Workers can move: claimed/in_progress/waiting_ci → in_progress, waiting_ci, review, human, blocked, done, todo;
+review → in_progress, done, human, blocked; blocked → human, in_progress, todo; human → in_progress, todo.
+`paused` only via `kanban_pause`. `done`/`cancelled` are terminal. Workers touch only their own tasks; note-only
+updates are allowed anywhere.
 No heartbeat for 15 min = stale = dead. An expired lease keeps the assignee: taking over needs `force=true` + note.
 
 ## Tools

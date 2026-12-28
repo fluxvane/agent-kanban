@@ -7,6 +7,9 @@ A board links the repositories its tasks' MRs/PRs live in. That gives two things
   matches by URL works. An ambiguous short ref is refused, never guessed.
 - `repo_mrs` keeps the last state a webhook reported per MR, whether or not a task links it yet, so an MR attached
   after its events were delivered shows its state at once.
+
+A repository is found by (provider, host, path). One connected from the board page also has the provider's own id
+(`external_id`), which a rename or transfer does not change: match_event() follows the new path with it.
 """
 
 import json
@@ -24,6 +27,7 @@ _MR_URL = re.compile(r"^https?://(?:[^/@]*@)?([^/]+)/(.+?)/(-/merge_requests|pul
 _SHORT = re.compile(r"^([\w.-]+(?:/[\w.-]+)*)([!#])(\d+)$")
 _REPO_URL = re.compile(r"^https?://(?:[^/@]*@)?([^/]+)/([^?#]+)", re.I)
 _PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+$")
+RENAME_SLACK_SECS = 60  # how far the provider's clock may be behind ours
 
 
 def _host(host):
@@ -147,6 +151,105 @@ def web_url(repo):
     return f"https://{repo['host']}/{repo['path']}"
 
 
+# ---- one repository, one row -------------------------------------------------------------------
+
+
+def _find(c, provider, host, path, external_id):
+    """(the row at `path` | None, [the rows with the provider's id]), locked."""
+    rows = c.execute(
+        "SELECT id, provider, host, path, external_id, hook_uid, last_event_at FROM repos "
+        "WHERE provider=%s AND host=%s AND (lower(path)=lower(%s) OR (external_id <> '' AND external_id=%s)) "
+        "ORDER BY id FOR NO KEY UPDATE",
+        (provider, host, path, external_id),
+    ).fetchall()
+    holder = next((r for r in rows if r["path"].lower() == path.lower()), None)
+    return holder, [r for r in rows if external_id and r["external_id"] == external_id]
+
+
+def _absorb(c, repo, others):
+    """Merge rows of the same repository into `repo`: their boards and what is known about their MRs."""
+    for other in others:
+        ids = (repo["id"], other["id"])
+        c.batch(
+            (
+                "INSERT INTO board_repos AS br (board, repo_id, created_at, auto_close) "
+                "SELECT board, %s, created_at, auto_close FROM board_repos WHERE repo_id=%s "
+                "ON CONFLICT (board, repo_id) DO UPDATE SET auto_close = br.auto_close AND excluded.auto_close",
+                ids,
+            ),
+            (
+                "INSERT INTO repo_mrs "
+                "(repo_id, number, state, state_at, pipeline_status, pipeline_id, head_sha, updated_at) "
+                "SELECT %s, number, state, state_at, pipeline_status, pipeline_id, head_sha, updated_at "
+                "FROM repo_mrs WHERE repo_id=%s ON CONFLICT (repo_id, number) DO NOTHING",
+                ids,
+            ),
+            (
+                "INSERT INTO repo_checks (repo_id, head_sha, name, run_id, status, status_at, updated_at) "
+                "SELECT %s, head_sha, name, run_id, status, status_at, updated_at "
+                "FROM repo_checks WHERE repo_id=%s ON CONFLICT (repo_id, head_sha, name) DO NOTHING",
+                ids,
+            ),
+            ("DELETE FROM repos WHERE id=%s", (other["id"],)),
+        )
+
+
+def _move_links(c, repo, old_paths):
+    """Point the MR/PR links into `old_paths` at the repository's path, on the boards that link it. The `ref` stays
+    as it was attached: it is the key of the link and of its mr_state."""
+    names = [r["board"] for r in c.execute("SELECT board FROM board_repos WHERE repo_id=%s", (repo["id"],))]
+    rows = c.execute(
+        "SELECT id, links FROM tasks WHERE board = ANY(%s::text[]) "
+        "AND EXISTS (SELECT 1 FROM unnest(%s::text[]) p WHERE position(p in lower(links)) > 0) ORDER BY id FOR UPDATE",
+        (names, [f"/{p}/" for p in old_paths]),
+    ).fetchall()
+    writes = []
+    for row in rows:
+        links, hit = json.loads(row["links"]), False
+        for link in links:
+            m = _MR_URL.match(link.get("url") or "") if link.get("kind") in _KIND_PROVIDER else None
+            if m is None:
+                continue
+            provider, host, path, _number = parse_mr(link["url"])
+            if (provider, host) == (repo["provider"], repo["host"]) and path.lower() in old_paths:
+                link["url"], hit = link["url"][: m.start(2)] + repo["path"] + link["url"][m.end(2) :], True
+        if hit:
+            writes.append(("UPDATE tasks SET links=%s WHERE id=%s", (json.dumps(links, ensure_ascii=False), row["id"])))
+    if writes:
+        c.batch(*writes)
+    for name in names:  # short refs that already use the new name
+        _complete_links(c, name)
+
+
+def _unify(c, repo, others, path):
+    """Make `repo` the only row of its repository, at `path` (which no other repository's row may hold)."""
+    old = {r["path"].lower() for r in (repo, *others)} - {path.lower()}
+    _absorb(c, repo, others)
+    if repo["path"] != path:
+        c.execute("UPDATE repos SET path=%s WHERE id=%s", (path, repo["id"]))
+    repo = {**repo, "path": path}
+    if old:
+        _move_links(c, repo, sorted(old))
+    return repo
+
+
+def _claim_path(c, provider, host, path, external_id):
+    """Before linking: the provider itself just told us that `path` is project `external_id`."""
+    holder, same = _find(c, provider, host, path, external_id)
+    if holder and holder["external_id"] not in ("", external_id):
+        # Another repository had this path before. It keeps its boards and its webhook, not the path: until its next
+        # event tells the new one it is named by its id (gitlab.com/projects/<id> leads to the project).
+        parked = f"{'projects' if provider == 'gitlab' else 'repositories'}/{holder['external_id']}"
+        there, _ = _find(c, provider, host, parked, "")
+        _absorb(c, holder, [there] if there else [])
+        c.execute("UPDATE repos SET path=%s WHERE id=%s", (parked, holder["id"]))
+    elif holder and holder not in same:
+        same.append(holder)  # linked by its path only
+    if same:
+        repo = next((r for r in same if r["hook_uid"]), same[0])  # link_repo() reports the webhook it replaces
+        _unify(c, repo, [r for r in same if r is not repo], path)
+
+
 def link_repo(board, spec, provider=None, *, hook=None, auto_close=None):
     """Link a repository to a board and complete the short refs its tasks already have. Idempotent. `hook`
     ({uid, token_hash, ref, external_id}) replaces the repository's webhook; the replaced one's provider id comes
@@ -155,6 +258,8 @@ def link_repo(board, spec, provider=None, *, hook=None, auto_close=None):
     provider, host, path = parse_repo(spec, provider)
     boards.require_existing(board)
     with _session(write=True) as c:
+        if hook and hook["external_id"]:
+            _claim_path(c, provider, host, path, hook["external_id"])
         repo = c.execute(
             "INSERT INTO repos(provider, host, path, created_at) VALUES(%s,%s,%s,%s) "
             "ON CONFLICT (provider, host, lower(path)) DO UPDATE SET path=excluded.path "
@@ -244,26 +349,45 @@ def hook_ref(repo_id):
     return row["hook_ref"] if row else ""
 
 
-def touch_hook(repo_id):
-    """An authenticated delivery arrived."""
-    authz.require_system("touch_hook")
-    with _session(write=True) as c:
-        c.execute("UPDATE repos SET last_event_at=%s WHERE id=%s", (_k._now(), repo_id), last=True)
+def match_event(url, external_id="", at=None, *, provider=None, repo_id=None):
+    """The linked repository an authenticated event is about: (row | None, "" | "moved" | "conflict"). Stamps its
+    `last_event_at`. `url` and `external_id` ('' = not told) are the repository's in the payload, `at` is the time of
+    the event there. With `repo_id` (the webhook of one repository) only that repository can match. SYSTEM only.
 
-
-def touch_repo(url):
-    """An authenticated event about a repository arrived on a shared webhook. SYSTEM only."""
-    authz.require_system("touch_repo")
+    The id decides, the path is what it is called today. A known id under a new path is a rename or a transfer, and
+    the row and the links of its boards follow, unless the event is older than the last one (a redelivery). An id is
+    only ever compared with the one the provider gave us when the repository was connected; a row without one is
+    matched by its path alone. "conflict" is logged by the caller: the path belongs to the row of another repository,
+    which an event never touches. It ends with the next event of that repository, or when one of them is added
+    again."""
+    authz.require_system("match_event")
     try:
-        repo = parse_repo(url)
+        provider, host, path = parse_repo(url, provider)
     except ValueError:
-        return
+        return None, ""
     with _session(write=True) as c:
-        c.execute(
-            "UPDATE repos SET last_event_at=%s WHERE provider=%s AND host=%s AND lower(path)=lower(%s)",
-            (_k._now(), *repo),
-            last=True,
-        )
+        holder, same = _find(c, provider, host, path, external_id)
+        if repo_id is not None:
+            repo = next((r for r in (holder, *same) if r and r["id"] == repo_id), None)
+        else:
+            repo = holder or max(same, key=lambda r: r["last_event_at"] or 0, default=None)
+        if repo is None:
+            return None, ""
+        known = repo in same
+        if not known and external_id and repo["external_id"]:  # another repository took over the path
+            return None, "conflict"
+        if holder and holder is not repo and holder not in same:
+            return None, "conflict"
+        note, last = "", repo["last_event_at"]
+        if known and (last is None or (at is not None and at >= last - RENAME_SLACK_SECS)):
+            repo = holder or repo
+            note = "moved" if repo["path"] != path or len(same) > 1 else ""
+            if note:
+                repo = _unify(c, repo, [r for r in same if r["id"] != repo["id"]], path)
+        elif not known and same:
+            note = "conflict"  # linked twice: by path here, by id there
+        c.execute("UPDATE repos SET last_event_at=%s WHERE id=%s", (_k._now(), repo["id"]), last=True)
+    return {f: repo[f] for f in ("id", "provider", "host", "path")}, note
 
 
 def app_removed(github_ids):

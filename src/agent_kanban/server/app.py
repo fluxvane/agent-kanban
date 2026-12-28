@@ -100,9 +100,13 @@ ROUTE_AUTH = {
     ("GET", "/api/stream"): "read",
     ("GET", "/api/boards/*/members"): "admin",
     ("GET", "/api/boards/*/connect/projects"): "admin",
-    ("GET", "/api/boards/*"): "read",
+    ("GET", "/api/boards/*/repos"): "read",
+    ("GET", "/api/boards/*"): "read",  # `*` also matches "/": keep it below the longer patterns, the first match wins
     ("POST", "/api/boards"): "write",
+    ("PUT", "/api/boards/*/repos/*"): "admin",
     ("PUT", "/api/boards/*"): "admin",
+    ("DELETE", "/api/boards/*/repos/*"): "admin",
+    ("DELETE", "/api/boards/*/connect"): "admin",
     ("DELETE", "/api/boards/*"): "admin",
     ("POST", "/api/boards/*/rename"): "admin",
     ("POST", "/api/boards/*/archive"): "admin",
@@ -110,6 +114,7 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/connect"): "admin",
     ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/docs/*"): "write",
+    ("DELETE", "/api/docs/*"): "admin",
     ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
     ("POST", "/api/update"): "write",
@@ -357,14 +362,24 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         lands in between only makes the next request see a newer tag."""
         etag = _etag(self.path + extra)
         if etag and _if_none_match(self.headers.get("If-None-Match"), etag):
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Vary", "Accept-Encoding")
-            self.end_headers()
-            return
+            return self._send_not_modified(etag)
         self._send(200, build(), etag=etag)
+
+    def _send_hashed(self, body):
+        """_send_tagged() for an answer the change token does not cover: the tag is a hash of `body`, which was built
+        for this caller. So a 304 saves the transfer, not the query, and only ever confirms what the 200 would say."""
+        etag = '"' + hashlib.sha256(body.encode()).hexdigest()[:32] + '"'
+        if _if_none_match(self.headers.get("If-None-Match"), etag):
+            return self._send_not_modified(etag)
+        self._send(200, body, etag=etag)
+
+    def _send_not_modified(self, etag):
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
 
     def _send_file(self, path, csp=False, fill=None, cache="no-cache", compress=False):
         with open(path, "rb") as f:

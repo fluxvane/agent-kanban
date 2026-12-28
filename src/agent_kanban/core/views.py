@@ -64,7 +64,8 @@ def board_view(board="*", include_closed=True, lane=None, assignee=None, q=None,
 
 
 def needs_me(board="*"):
-    """Owner inbox: owner-lane decisions, blocked tasks, recent reaps, stale holders.
+    """Owner inbox: tasks handed to a person (status human, with the question that came with it), owner-lane
+    decisions, blocked tasks, recent reaps, stale holders.
     The backlog is not waiting on anyone: nothing parked there shows up here."""
     b = boards.resolve(board)[0]
     # Presence is per (board, name): an agent that went quiet on board A while
@@ -81,11 +82,12 @@ def needs_me(board="*"):
         # Round trip 1: every group of tasks. Round trip 2: hydration for all of them + blocked notes.
         curs = c.batch(
             (
-                "SELECT * FROM tasks WHERE lane='owner' AND status NOT IN ('backlog','done','cancelled')"
+                "SELECT * FROM tasks WHERE lane='owner' AND status NOT IN ('backlog','human','done','cancelled')"
                 f"{w} ORDER BY priority, id",
                 a,
             ),
             (f"SELECT * FROM tasks WHERE status='blocked'{w} ORDER BY priority, id", a),
+            (f"SELECT * FROM tasks WHERE status='human'{w} ORDER BY priority, id", a),
             # Lease-expiry no longer clears status/assignee (see _reap_at): "reaped"
             # here means "lease lapsed recently and the task is still sitting with
             # its (possibly unresponsive) assignee", not "returned to the pool".
@@ -99,13 +101,13 @@ def needs_me(board="*"):
                     "SELECT * FROM tasks WHERE assignee=%s AND status = ANY(%s::text[]) AND board=%s"
                     + s
                     + " ORDER BY priority, id",
-                    [name, list(ACTIVE), bname, *sa],
+                    [name, [s_ for s_ in ACTIVE if s_ != "human"], bname, *sa],  # human: waits for you, not for it
                 )
                 for bname, name in holders
             ),
         )
         groups = [[dict(r) for r in cur] for cur in curs]
-        owner_todo, blocked_rows, reaped_rows, *held_groups = groups
+        owner_todo, blocked_rows, human, reaped_rows, *held_groups = groups
         ids = sorted({d["id"] for g in groups for d in g})
         if ids:
             blocked_ids = [d["id"] for d in blocked_rows]
@@ -118,16 +120,25 @@ def needs_me(board="*"):
                     f"AND kind NOT IN {NOT_A_NOTE_SQL} ORDER BY task_id, id DESC",
                     (blocked_ids,),
                 ),
+                # the question a task was handed over with (none when it was created or moved here by hand)
+                (
+                    "SELECT DISTINCT ON (task_id) task_id, message FROM events "
+                    "WHERE task_id = ANY(%s::bigint[]) AND kind='status:human' ORDER BY task_id, id DESC",
+                    ([d["id"] for d in human],),
+                ),
                 last=True,
             )
             hyd = _Hydration(hcurs[:HYDRATE_STMTS], ids)
             last_note = {r["task_id"]: r["message"] for r in hcurs[HYDRATE_STMTS]}
+            questions = {r["task_id"]: r["message"] for r in hcurs[HYDRATE_STMTS + 1]}
         else:
             c.commit()
-            hyd, last_note = _Hydration([[]] * HYDRATE_STMTS, []), {}
+            hyd, last_note, questions = _Hydration([[]] * HYDRATE_STMTS, []), {}, {}
         for g in groups:
             for d in g:
                 hyd.apply(d, deps=False)
+        for t in human:
+            t["question"] = questions.get(t["id"], "")
         blocked = []
         for t in blocked_rows:
             t["stale"] = False
@@ -147,13 +158,14 @@ def needs_me(board="*"):
     # The groups overlap - a blocked task can also be reaped or still held by a
     # stale agent - so the total counts the distinct tasks, not the sum of the
     # group sizes.
-    seen = {t["id"] for t in owner_todo}
+    seen = {t["id"] for t in (*human, *owner_todo)}
     seen.update(t["id"] for t in blocked)
     seen.update(t["id"] for t in reaped)
     for h in stale_holders:
         seen.update(t["id"] for t in h["tasks"])
     return {
         "board": b,
+        "human": human,
         "owner_todo": owner_todo,
         "blocked": blocked,
         "reaped": reaped,

@@ -1,5 +1,5 @@
 "use strict";
-/* The inbox view (needs me): owner decisions, blocked tasks, stale holders. */
+/* The inbox view (needs me): tasks waiting for a person, owner decisions, blocked tasks, stale holders. */
 
 // ---------------------------------------------------------------- inbox (needs me)
 async function act(btn, fn, okMsg) {
@@ -149,6 +149,7 @@ function renderNeeds() {
   const scope = state.board === "*" ? "all boards" : state.board;
   const staleRows = needs.stale_holders.flatMap((h) => h.tasks.map((t) => ({ t, h })));
   const groups = [
+    ["human", "Human", "An agent asked you something, or the task is yours to do. Your answer sends it back to the agents.", needs.human || [], "var(--human)"],
     ["decisions", "Decisions for you", "Tasks in the owner lane waiting on your call.", needs.owner_todo, "var(--danger)"],
     ["blocked", "Blocked", "Agents are stuck and need someone to unblock them.", needs.blocked, "var(--danger)"],
     ["reaped", "Stale leases", "Leases that expired in the last 24h; the task stays with its assignee until someone force-claims it.", needs.reaped, "var(--warn)"],
@@ -189,6 +190,14 @@ function renderNeeds() {
   page.append(stats);
 
   const render = {
+    human: (t) =>
+      inboxRow(t, [dotSep(), el("span", { text: t.board }), dotSep(), el("span", { text: "from " + (t.assignee || t.created_by || "?") }), dotSep(), el("span", { text: ago(t.updated_at) })], t.question || (t.description || "").trim().slice(0, 220), [
+        actionBtn("Answer", "btn-primary", "message", async (b) => {
+          const note = await answerDialog(t, t.question);
+          if (note) act(b, () => post("/api/update", { id: t.id, status: "todo", note }), `#${t.id} answered, back in To do`);
+        }),
+        actionBtn("Done", "btn-success", "check", (b) => act(b, () => move(t.id, "done"), `#${t.id} marked done`)),
+      ]),
     decisions: (t) =>
       inboxRow(t, [dotSep(), el("span", { text: t.board }), dotSep(), el("span", { text: "from " + (t.created_by || "?") }), dotSep(), el("span", { text: ago(t.created_at) })], (t.description || "").trim().slice(0, 220), [
         actionBtn("Done", "btn-success", "check", (b) => act(b, () => move(t.id, "done"), `#${t.id} marked done`)),

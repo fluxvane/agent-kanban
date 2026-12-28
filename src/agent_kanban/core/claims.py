@@ -28,7 +28,7 @@ from agent_kanban.core.ops import _op_replay, _op_stmts, _scope_op, _store_op_st
 from agent_kanban.core.reaper import _session
 from agent_kanban.core.redact import redact
 from agent_kanban.core.tasks import _task_from, _task_stmts
-from agent_kanban.core.transitions import LEASED, UNHELD, WORKER, check_update
+from agent_kanban.core.transitions import LEASED, OWNER, UNHELD, WORKER, check_update, role_of
 
 
 def _blocker_kind(value):
@@ -509,6 +509,8 @@ def update(
                 f"task {task_id}: blocking needs blocker_kind ({', '.join(BLOCKER_KINDS)}); "
                 "pass force=true (MCP) / --force (CLI) when urgent"
             )
+        if status == "human" and r["status"] != "human" and role_of(agent) != OWNER and not (note or "").strip():
+            raise ValueError(f"task {task_id}: status human needs a note: say what the person has to decide or do")
         if blocker_kind is None and resulting_status != "blocked" and r["status"] == "blocked":
             blocker_kind = ""  # leaving blocked clears the reason
         nxt = n + 1
@@ -678,6 +680,9 @@ def update(
                 a.append(L)
         if old_status == "paused" and new_status != "paused":
             sets.append("paused_until=NULL")
+        if old_status == "human" and new_status == "todo" and r["assignee"]:
+            sets.append("resume_hint=%s")  # who asked: the best one to go on with the answer, as after a pause
+            a.append(r["assignee"])
 
         mr_writes = []
         if mr_clean or link_clean:

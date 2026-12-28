@@ -132,13 +132,36 @@ def _shaped(a, t):
     return t if _flag(a, "full") else k.compact(t)
 
 
+def _add(a):
+    status = a.get("status") or "todo"
+    k.check_new_status(status)  # the schema's enum: a client need not enforce it
+    return k.add_task(
+        a["title"],
+        a.get("description", ""),
+        a.get("lane", "worker"),
+        a.get("repo", ""),
+        a.get("priority", 2),
+        a.get("created_by", "MAIN"),
+        a.get("assignee", ""),
+        status,
+        op_id=a.get("op_id"),
+        board=a.get("board") or BOARD,
+        depends_on=a.get("depends_on"),
+        parent_id=a.get("parent_id"),
+        type=a.get("type"),
+        # only when set: an older server refuses an argument it does not know
+        **({"release": a["release"]} if a.get("release") else {}),
+        **({"due_date": a["due_date"]} if a.get("due_date") else {}),
+    )
+
+
 FORMATS = ["json", "table"]
 
 
-def _table(items, full):
+def _table(items, full, fields=None):
     """k.list_table() over items with timestamps rounded: row cells have no key for tool_text()
     to recognise them by."""
-    return k.list_table(_whole_seconds(items), full)
+    return k.list_table(_whole_seconds(items), full, fields)
 
 
 def _cursor(v):
@@ -167,6 +190,18 @@ def _page_value(v, name):
     return v
 
 
+def _total(filters, since):
+    """The paging total: what the same call matches without a page."""
+    if since is None:
+        return k.count_tasks(**filters)
+    try:
+        return k.count_tasks(**filters, since=since)
+    except ValueError as e:
+        if REMOTE is None or "bad arguments for count_tasks" not in str(e):
+            raise
+        return k.count_tasks(**filters)  # a server older than this client cannot count by `since`
+
+
 def _list(a):
     fmt = a.get("format") or "json"
     if fmt not in FORMATS:
@@ -176,10 +211,13 @@ def _list(a):
     full = _flag(a, "full")
     limit = _page_value(a.get("limit"), "limit")
     offset = _page_value(a.get("offset"), "offset") or 0
-    # A full list is paged by default (the bulk payload); an explicit limit always pages. Compact
-    # lists stay unbounded and bare, as before.
-    paged = limit is not None or full
-    eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
+    # A full list, an explicit limit or an offset pages: the envelope with a total. A compact list is
+    # capped at one page too, but stays the bare list it always was while everything fits; one row more
+    # than the page shows that it does not. A compact `since` poll is capped only by an explicit limit:
+    # it must deliver every change. A poll that does page gets a `total` of the changed tasks only.
+    paged = limit is not None or full or (offset > 0 and since is None)
+    eff_limit = limit if limit is not None else (k.LIST_PAGE_DEFAULT if paged or since is None else None)
+    fetch = eff_limit if paged or eff_limit is None else eff_limit + 1
     filters = {
         "status": a.get("status"),
         "lane": a.get("lane"),
@@ -191,14 +229,17 @@ def _list(a):
         # only when set: an older server refuses an argument it does not know
         **({"release": a["release"]} if a.get("release") else {}),
     }
-    tasks = k.list_tasks(**filters, since=since, limit=eff_limit, offset=offset)
+    tasks = k.list_tasks(**filters, since=since, limit=fetch, offset=offset)
+    if not paged and eff_limit is not None and len(tasks) > eff_limit:
+        tasks, paged = tasks[:eff_limit], True
     items = tasks if full else [k.compact_list_item(t) for t in tasks]
     if full and not _flag(a, "with_description"):
         items = k.preview_descriptions(items)
-    fields = a.get("fields")
+    fields = a.get("fields") or None
     if fields:
-        items = k.project_fields(items, fields.split(",") if isinstance(fields, str) else fields)
-    out = _table(items, full) if fmt == "table" else items
+        fields = fields.split(",") if isinstance(fields, str) else fields
+        items = k.project_fields(items, fields)
+    out = _table(items, full, fields) if fmt == "table" else items
     if since is None and not paged:
         return out
     env = {}
@@ -206,7 +247,7 @@ def _list(a):
         env["cursor"] = cursor
     env["tasks"] = out
     if paged:
-        env["total"] = k.count_tasks(**filters)
+        env["total"] = _total(filters, since)
         env["limit"] = eff_limit
         env["offset"] = offset
     return env
@@ -229,6 +270,8 @@ def _doc_list(a):
 
 
 def _doc_get(a):
+    if _flag(a, "history"):
+        return k.list_revisions(a["slug"], board=a.get("board") or BOARD)
     d = k.get_doc(
         a["slug"],
         board=a.get("board") or BOARD,
@@ -281,9 +324,9 @@ TOOLS = {
     "kanban_list": (
         "List tasks (active unless include_closed; status=backlog: the backlog; board '*' = all). "
         "Compact; full=true for all fields. "
-        "query = text the title or description must contain. limit/offset page the result (a full list "
-        "pages at 100 by default and ships description_preview unless with_description); fields projects "
-        "each item to those keys. "
+        "query = text the title or description must contain. Pages at 100: {tasks,total,limit,offset} when "
+        "limit/offset or full is given or more match (page on with offset); else a bare list. A full list "
+        "ships description_preview unless with_description; fields projects each item to those keys. "
         "format=table: {columns,rows}. since=<event id>: {cursor,tasks} changed since.",
         S(
             lane=STR,
@@ -305,18 +348,19 @@ TOOLS = {
         lambda a: _list(a),
     ),
     "kanban_get": (
-        "One task plus recent events (events_limit, default 30); compact=true: summary only.",
+        "One task plus recent events (events_limit, default 30); compact=true: summary only. archived=true: closed, gone "
+        "from the board.",
         {**S(id=INT, events_limit=INT, compact={"type": "boolean"}), "required": ["id"]},
         lambda a: (
-            k.compact(k.get_task(a["id"], a.get("events_limit", 30)))
+            k.compact(k.read_task(a["id"], a.get("events_limit", 30)))
             if _flag(a, "compact")
-            else k.get_task(a["id"], a.get("events_limit", 30))
+            else k.read_task(a["id"], a.get("events_limit", 30))
         ),
     ),
     "kanban_add": (
         "Create a task on the resolved board (lane must exist there). type: epic > story/task/bug > "
         "subtask (parent_id); omitted, it follows the parent (none/epic -> task, else subtask). "
-        "status=backlog: planned, not claimable until moved to todo. due_date: YYYY-MM-DD.",
+        "status=backlog: planned, not claimable until moved to todo; human: for a person. due_date: YYYY-MM-DD.",
         {
             **S(
                 title=STR,
@@ -326,7 +370,7 @@ TOOLS = {
                 priority=INT,
                 created_by=STR,
                 assignee=STR,
-                status={"type": "string", "enum": ["todo", "backlog"]},
+                status={"type": "string", "enum": list(k.NEW_STATUSES)},
                 board=STR,
                 depends_on={"type": "array", "items": INT},
                 parent_id=INT,
@@ -338,26 +382,7 @@ TOOLS = {
             ),
             "required": ["title"],
         },
-        lambda a: _shaped(
-            a,
-            k.add_task(
-                a["title"],
-                a.get("description", ""),
-                a.get("lane", "worker"),
-                a.get("repo", ""),
-                a.get("priority", 2),
-                a.get("created_by", "MAIN"),
-                a.get("assignee", ""),
-                a.get("status") or "todo",
-                op_id=a.get("op_id"),
-                board=a.get("board") or BOARD,
-                depends_on=a.get("depends_on"),
-                parent_id=a.get("parent_id"),
-                type=a.get("type"),
-                **({"release": a["release"]} if a.get("release") else {}),
-                **({"due_date": a["due_date"]} if a.get("due_date") else {}),
-            ),
-        ),
+        lambda a: _shaped(a, _add(a)),
     ),
     "kanban_claim": (
         "Claim task id (any board) or the next todo in lane; null if none. lease_secs overrides the "
@@ -401,7 +426,8 @@ TOOLS = {
         "Update status/note/mr/link/report/title/description; lane (orchestrator/owner only); parent_id=0 "
         "detaches. Assignee updates extend "
         "the lease; 'paused' only via kanban_pause. done is blocked by an open/failed GitLab MR "
-        "unless force=true + note; blocking needs blocker_kind unless force=true. op_id = safe retry. "
+        "unless force=true + note; blocking needs blocker_kind unless force=true. status=human + note: ask a person. "
+        "op_id = safe retry. "
         "release: '' removes; an epic answers release_offer (with_children adds them). due_date: '' clears.",
         {
             **S(
@@ -514,8 +540,11 @@ TOOLS = {
     ),
     "kanban_doc_get": (
         "One doc; a long one returns its outline: then ask for a section (number or title) or full=true. "
-        "work = its open tasks.",
-        {**S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT), "required": ["slug"]},
+        "work = its open tasks. history=true: its revisions instead (read one with rev).",
+        {
+            **S(slug=STR, board=STR, section=STR, full={"type": "boolean"}, rev=INT, history={"type": "boolean"}),
+            "required": ["slug"],
+        },
         _doc_get,
     ),
     "kanban_doc_write": (

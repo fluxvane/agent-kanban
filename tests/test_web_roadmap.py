@@ -73,7 +73,7 @@ class TestRoadmapTab(unittest.TestCase):
     def test_the_tab_is_ninth_and_its_script_loads_before_the_app_starts(self):
         tabs = re.findall(r'^  \["([a-z]+)", "[A-Za-z]+", "[a-z-]+"\],$', read("app-state.js"), re.M)
         self.assertEqual(tabs[8], "roadmap")
-        self.assertIn('["1", "2", "3", "4", "8", "9"].includes(e.key)', read("app.js"))
+        self.assertIn("/^[1-9]$/.test(e.key) && TABS[e.key - 1]", read("app.js"))
         page = read("index.html")
         self.assertIn('id="view-roadmap"', page)
         names = re.findall(r'<script src="/static/([a-z0-9_-]+\.js)"></script>', page)

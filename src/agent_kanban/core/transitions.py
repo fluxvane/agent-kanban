@@ -8,6 +8,10 @@ pause() is the only way in, so a pause always carries an `until`.
 `backlog` is planning, not work: it is in no worker transition, so only a
 privileged role parks a task there or promotes it to `todo`.
 
+`human` is the hand-over to a person: the agent says in the note what it needs. The
+person answers by moving the task to `todo`, or the agent takes it back when it got the
+answer elsewhere (in its own chat). Finishing it from there is the person's call.
+
 Role name lists come from config (`roles.orchestrator` / `roles.owner` in
 config.toml). A configured list fully replaces the default.
 """
@@ -39,11 +43,12 @@ def role_of(agent: str) -> str:
 
 
 WORKER_TRANSITIONS = {
-    "claimed": {"in_progress", "review", "blocked", "done", "todo", "waiting_ci"},
-    "in_progress": {"review", "blocked", "done", "todo", "waiting_ci"},
-    "waiting_ci": {"in_progress", "review", "blocked", "done", "todo"},
-    "review": {"in_progress", "done", "blocked"},
-    "blocked": {"in_progress", "todo"},
+    "claimed": {"in_progress", "review", "human", "blocked", "done", "todo", "waiting_ci"},
+    "in_progress": {"review", "human", "blocked", "done", "todo", "waiting_ci"},
+    "waiting_ci": {"in_progress", "review", "human", "blocked", "done", "todo"},
+    "review": {"in_progress", "done", "human", "blocked"},
+    "human": {"in_progress", "todo"},
+    "blocked": {"in_progress", "todo", "human"},
 }
 
 

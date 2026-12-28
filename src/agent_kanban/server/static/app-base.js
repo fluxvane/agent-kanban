@@ -284,6 +284,7 @@ const STATUS_LABEL = {
   in_progress: "In progress",
   waiting_ci: "Waiting (CI)",
   review: "Review",
+  human: "Human",
   blocked: "Blocked",
   paused: "Paused",
   done: "Done",
@@ -294,6 +295,8 @@ const PRIO_LABEL = { 1: "Urgent", 2: "Normal", 3: "Low" };
 const CLOSED = new Set(["done", "cancelled"]);
 // Planned work parked for later: open, but off the board and never handed out by claim. It has its own tab.
 const BACKLOG = "backlog";
+// Waits for a person: an agent asked something, or the task was made for a person.
+const HUMAN = "human";
 const LEASED = new Set(["claimed", "in_progress", "waiting_ci"]);
 
 function hue(name) {
@@ -438,6 +441,34 @@ function blockerKindDialog() {
     cancel.addEventListener("click", () => closeModal(null));
     openModal(node, (r) => resolve(r || null));
     sel.focus();
+  });
+}
+
+/* Answer a task that waits for a person. The answer goes into its history and the task back to To do, where the
+   next agent (or the one that asked) reads it. Resolves to the text, or null when cancelled. */
+function answerDialog(t, question) {
+  return new Promise((resolve) => {
+    const text = el("textarea", { class: "input", rows: 5, "aria-label": "Your answer", placeholder: "What you decided or did" });
+    const ok = el("button", { class: "btn btn-primary", type: "button", text: "Send back to agents" });
+    const cancel = el("button", { class: "btn btn-ghost", type: "button", text: "Cancel" });
+    const send = () => (text.value.trim() ? closeModal(text.value.trim()) : text.focus());
+    ok.addEventListener("click", send);
+    text.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send();
+    });
+    cancel.addEventListener("click", () => closeModal(null));
+    const title = `Answer #${t.id}`;
+    openModal(
+      el(
+        "div",
+        { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
+        el("div", { class: "modal-head" }, el("h2", { text: title })),
+        el("div", { class: "modal-body" }, el("p", { class: "human-q", text: question || t.title }), text),
+        el("div", { class: "modal-foot" }, el("span"), el("div", { class: "row-actions" }, cancel, ok))
+      ),
+      (r) => resolve(r || null)
+    );
+    text.focus();
   });
 }
 
