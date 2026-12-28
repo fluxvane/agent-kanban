@@ -45,6 +45,7 @@ function backlogRow(t, showBoard, pick) {
   if (t.repo) bits.push(el("span", { class: "tag repo", text: t.repo }));
   if (showBoard) bits.push(dotSep(), el("span", { text: t.board }));
   bits.push(dotSep(), el("span", { class: "ago", "data-ts": t.created_at, title: absTime(t.created_at), text: ago(t.created_at) }), el("span", { text: "by " + (t.created_by || "?") }));
+  if (t.due_date) bits.push(dueTag(t));
   if (t.release) bits.push(releaseTag(t.release));
   const row = inboxRow(t, bits, "", [promote]);
   if (pick) {

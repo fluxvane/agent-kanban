@@ -20,6 +20,7 @@ const state = {
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
   doc: null, // slug of the open doc (tab "docs")
+  cal: { view: "month", day: "" }, // tab "calendar": today, week or month, and the day it is on ("" = the current one)
   agentFilter: "all",
   showIdle: false,
   history: defaultHistoryFilters(),
@@ -51,6 +52,12 @@ function readURL() {
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
   state.doc = state.tab === "docs" ? p.get("doc") : null;
+  const calView = p.get("cal") || store.get("ak-calendar", "");
+  const calDay = p.get("day") || "";
+  state.cal = {
+    view: CAL_VIEWS.some(([key]) => key === calView) ? calView : "month",
+    day: /^\d{4}-\d{2}-\d{2}$/.test(calDay) && isoDay(dayDate(calDay)) === calDay ? calDay : "",
+  };
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
   if (p.get("hlane")) state.history.lane = p.get("hlane");
@@ -82,6 +89,10 @@ function writeURL() {
     p.set("panel", "details");
   }
   if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
+  if (state.tab === "calendar") {
+    p.set("cal", state.cal.view);
+    if (state.cal.day) p.set("day", state.cal.day);
+  }
   if (state.tab === "history") {
     const h = state.history;
     if (h.assignee) p.set("hassignee", h.assignee);
@@ -434,7 +445,10 @@ const TABS = [
   ["boards", "Boards", "layers"],
   ["docs", "Docs", "file"],
   ["roadmap", "Roadmap", "flag"],
+  ["calendar", "Calendar", "calendar-days"],
 ];
+// the tabs that show the tasks of the board payload through the shared filter bar (CSS hides what a tab has no use for)
+const TASK_TABS = new Set(["board", "backlog", "calendar"]);
 // the tabs that show releases: they reload them with every refresh
 const RELEASE_TABS = new Set(["roadmap", "backlog"]);
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
@@ -497,8 +511,7 @@ function openHistoryForAgent(name) {
 
 function render() {
   renderTabs();
-  // the board and the backlog share the filter bar; the backlog hides the board-only controls (CSS)
-  const taskView = state.tab === "board" || state.tab === "backlog";
+  const taskView = TASK_TABS.has(state.tab);
   $("#subbar").hidden = !taskView;
   $("#subbar").dataset.view = state.tab;
   for (const [v] of TABS) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
