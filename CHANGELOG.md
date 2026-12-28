@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   guide and OAuth consent screen.
 
 ### Changed
+- The board details page shows one section at a time (Overview, General, Lanes, Repositories, Members) behind a menu, and
+  a link can open a section directly. Renaming a board moved out of the danger zone.
 - Static CSS, JavaScript and SVG assets now use ETag revalidation and gzip compression.
 - Modal dialogs trap keyboard focus and make background content inert; Inbox rows also open with Space.
 
