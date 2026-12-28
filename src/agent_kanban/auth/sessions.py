@@ -7,6 +7,7 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
 from agent_kanban import config
+from agent_kanban.auth import identity
 from agent_kanban.storage import db as _db
 
 TTL_SECS_DEFAULT = 7 * 86400
@@ -99,11 +100,12 @@ def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider=""):
     raw = secrets.token_urlsafe(32)  # 256 bits
     now = _db._now()
     with _db.session("write") as c:
-        c.execute(
+        insert = (
             "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, ttl_secs, provider) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-            (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider),
+            "VALUES(%s,%s,%s,%s,%s,%s,%s)"
         )
+        row = (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider)
+        c.execute(*identity.activity_stmt(insert, row, now))
     return raw
 
 
@@ -126,10 +128,9 @@ def lookup(raw):
         if row is None:
             return None
         if now - row["last_seen_at"] >= SLIDE_MIN_INTERVAL_SECS:
-            c.execute(
-                "UPDATE sessions SET last_seen_at=%s, expires_at=%s WHERE id_hash=%s",
-                (now, min(now + row["ttl_secs"], row["s_created"] + max_age), h),
-            )
+            slide = (now, min(now + row["ttl_secs"], row["s_created"] + max_age), h)
+            sql = "UPDATE sessions SET last_seen_at=%s, expires_at=%s WHERE id_hash=%s"
+            c.execute(*identity.activity_stmt(sql, slide, now))
         user = dict(row)
         del user["last_seen_at"], user["ttl_secs"], user["s_created"]
         return user

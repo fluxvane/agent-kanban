@@ -4,9 +4,35 @@
 more `auth_identities` row for the same user, tasks and events keep their keys.
 """
 
+from datetime import UTC, datetime
+
 from agent_kanban.storage import db as _db
 
 _USER_COLS = "id, email, name, is_owner, created_at, last_login_at, disabled"
+
+
+ACTIVITY_KEEP_DAYS = 400  # more than a year, so that a month can be compared with the same one a year before
+
+
+def utc_day(ts):
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d")
+
+
+def activity_stmt(sql, args, now):
+    """The statement `sql` (a write of one row that has a user_id) that also notes that its user was active today: one
+    round trip for both. Only the day is kept, for the Admin page's counts (core/usage.py)."""
+    return (
+        f"WITH seen AS ({sql} RETURNING user_id) "
+        "INSERT INTO user_activity(day, user_id) SELECT %s, user_id FROM seen ON CONFLICT DO NOTHING",
+        (*args, utc_day(now)),
+    )
+
+
+def purge_activity():
+    """Forget days older than ACTIVITY_KEEP_DAYS; returns how many rows went."""
+    oldest = utc_day(_db._now() - ACTIVITY_KEEP_DAYS * 86400)
+    with _db.session("write") as c:
+        return c.execute("DELETE FROM user_activity WHERE day < %s", (oldest,)).rowcount
 
 
 def _norm_email(email):

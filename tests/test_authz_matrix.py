@@ -20,7 +20,7 @@ class TestLoginIsEnough(AuthzCase):
         owner_lane = self.fresh_task(lane="owner")
         for actor in SIGNED_IN:
             with self.subTest(actor=actor):
-                if actor == "outsider":
+                if actor in ("outsider", "owner"):
                     continue  # not a member of alpha: covered below
                 self.assertEqual(self.run_as(actor, lambda: k.list_tasks(board="*"))[0], "ok")
                 self.assertIsNotNone(self.run_as(actor, lambda: k.get_task(tid))[1])
@@ -70,7 +70,7 @@ class TestLoginIsEnough(AuthzCase):
         self.assertEqual(set(token_me["boards"]), {"alpha", "beta", "default"})
         _, owner_me = self.run_as("owner", authz.me)
         self.assertTrue(owner_me["is_owner"])
-        self.assertEqual(set(owner_me["boards"]), {"alpha", "beta", "default"})
+        self.assertEqual(set(owner_me["boards"]), {"beta", "default"}, "an owner has no access beyond their boards")
         self.assertEqual(self.run_as("anonymous", authz.me)[0], "auth")
 
     def test_rename_moves_the_archive_row(self):

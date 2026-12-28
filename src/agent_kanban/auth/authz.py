@@ -16,6 +16,11 @@ editor / admin split and no worker / orchestrator token split. Login is the gate
 is not signed in. A token still cannot mint, list or revoke tokens (that stays in the web UI, so a
 leaked token cannot mint siblings). SYSTEM is unchanged.
 
+The super admin (`[auth] super_admins`) sees how much the server is used and by whom (core/usage.py), and has no
+access to boards beyond their own memberships. It is a property of a web session, never of a token. Nobody but SYSTEM
+sees every board: `is_owner` used to (until 2026-12-28) and is an ordinary user now, whose tasks the other members of a
+board can see.
+
 Membership is flat too: being a member of a board IS administering it. The members API therefore
 knows one role, "admin", and refuses anything else (2026-10-22: the role column survived the 2026-10-07
 "login is enough" cutover and the API still stored and displayed viewer/editor/admin, so a "viewer"
@@ -76,6 +81,7 @@ class Principal:
     is_owner: bool
     token_role: str | None  # 'worker' | 'orchestrator' | None (user/system)
     name: str
+    super_admin: bool = False  # a web session of an address in `[auth] super_admins`
 
 
 _SYSTEM = Principal(user_id=None, kind="system", is_owner=True, token_role=None, name="SYSTEM")
@@ -146,6 +152,12 @@ def require_system(what="this operation"):
         raise PermissionDenied(f"{what} is restricted to the system", hidden=False)
 
 
+def require_super_admin():
+    """Raise unless the caller is a signed-in super admin; for everybody else the thing does not exist."""
+    if not effective().super_admin:
+        raise PermissionDenied("not found", hidden=True)
+
+
 # --- configuration ---------------------------------------------------------------------------
 
 
@@ -170,8 +182,20 @@ def board_creators():
 
 
 def bootstrap_admins():
-    """Emails that are admin of every board, existing and future (`[auth] bootstrap_admins` / KANBAN_AUTH_BOOTSTRAP_ADMINS)."""
-    return _email_set("bootstrap_admins", "KANBAN_AUTH_BOOTSTRAP_ADMINS")
+    """Emails that are admin of every board, existing and future (`[auth] bootstrap_admins` / KANBAN_AUTH_BOOTSTRAP_ADMINS).
+    A super admin never is: that role comes without the customers' data."""
+    return _email_set("bootstrap_admins", "KANBAN_AUTH_BOOTSTRAP_ADMINS") - super_admins()
+
+
+def super_admins():
+    """Emails that may open the Admin page (`[auth] super_admins` / KANBAN_AUTH_SUPER_ADMINS). Read on every request, not
+    stored: taking an address off the list takes the role away."""
+    return _email_set("super_admins", "KANBAN_AUTH_SUPER_ADMINS")
+
+
+def is_super_admin(email):
+    """`email` is the address of a users row: one the identity provider verified, or ''."""
+    return bool(email) and email.strip().lower() in super_admins()
 
 
 # --- board access ----------------------------------------------------------------------------
@@ -244,7 +268,7 @@ def _access(p):
         if hit is not None and now < hit[0]:
             return hit[1]
     roles, alive = _load_identity(p.user_id)
-    acc = _FULL if (alive and p.is_owner) else _Access(None, roles, alive)
+    acc = _Access(None, roles, alive)
     with _cache_lock:
         _cache[key] = (now + CACHE_TTL_SECS, acc)
     return acc
@@ -332,7 +356,7 @@ def task_scope(principal=None, alias="tasks"):
     hand one of them the other's rows (2026-10-22)."""
     p = effective()
     if p.kind == "system" or _access(p).all_role is not None:
-        return "", []  # SYSTEM and owners see every row on their boards
+        return "", []  # SYSTEM sees every row
     return _own_sql(alias), [p.user_id or 0, p.user_id or 0]
 
 
@@ -523,7 +547,8 @@ def authenticate(authorization=None, cookie=None):
         return None
     user = sessions.lookup(raw)
     if user:
-        return Principal(user["id"], "user", bool(user["is_owner"]), None, user["name"] or user["email"] or "")
+        name = user["name"] or user["email"] or ""
+        return Principal(user["id"], "user", bool(user["is_owner"]), None, name, is_super_admin(user["email"]))
     _remember_bad(key)
     return None
 
@@ -531,10 +556,18 @@ def authenticate(authorization=None, cookie=None):
 # --- membership ------------------------------------------------------------------------------
 
 
+# The boards of the installation itself (`default`, made by the operator's CLI) nobody is a member of yet. One that a
+# user created and everybody left is theirs, not the owner's.
+_ADOPT_BOARDS = """
+INSERT INTO board_members(board, user_id, role) SELECT b.name, %s, 'admin' FROM boards b
+WHERE b.owner_user_id IS NULL AND NOT EXISTS (SELECT 1 FROM board_members m WHERE m.board = b.name)
+ON CONFLICT DO NOTHING"""
+
+
 def apply_bootstrap(user):
     """Call after every login with the users row (dict from identity.upsert_user). Grants `is_owner`
-    when the email is in `[auth] owners` (never revokes), and admin on EVERY existing board when it
-    is in `[auth] bootstrap_admins`. Boards created later are covered at creation (boards.ensure_stmt).
+    when the email is in `[auth] owners` (never revokes) with the boards that belong to nobody (see
+    _ADOPT_BOARDS), and admin on EVERY existing board when it is in `[auth] bootstrap_admins`. Boards created later are covered at creation (boards.ensure_stmt).
     Returns the refreshed user dict. The email must be one the IdP verified."""
     email = (user.get("email") or "").lower()
     uid = user["id"]
@@ -544,6 +577,7 @@ def apply_bootstrap(user):
         with _db.session("write") as c:
             if make_owner:
                 c.execute("UPDATE users SET is_owner=TRUE WHERE id=%s", (uid,))
+                c.execute(_ADOPT_BOARDS, (uid,))
             if make_admin:
                 c.execute(
                     "INSERT INTO board_members(board, user_id, role) SELECT name, %s, 'admin' FROM boards "
@@ -612,8 +646,8 @@ def remove_member(board, user_id):
 
 
 def me():
-    """The caller's identity: {kind, user, is_owner, token_role, boards: {name: role}}. For SYSTEM and
-    owners `boards` lists every board; for a member it lists the boards they belong to. The role is
+    """The caller's identity: {kind, user, is_owner, super_admin, token_role, boards: {name: role}}. For SYSTEM
+    `boards` lists every board; for a user it lists the boards they belong to. The role is
     always "admin": membership is flat."""
     p = effective()
     acc = _access(p)
@@ -629,6 +663,7 @@ def me():
         "kind": p.kind,
         "user": user,
         "is_owner": p.is_owner and p.kind != "token",
+        "super_admin": p.super_admin,
         "token_role": p.token_role,
         "can_create_boards": can_create_boards(p),
         "boards": boards,

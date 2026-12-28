@@ -165,7 +165,7 @@ class TestCacheAndConfig(AuthzCase):
         p = self.principals
         for actor in ("viewer", "editor", "admin", "outsider", "wtoken", "otoken", "owner"):
             with self.subTest(actor=actor):
-                board = "beta" if actor == "outsider" else "alpha"  # outsider is not an alpha member
+                board = "beta" if actor in ("outsider", "owner") else "alpha"  # these are not alpha members
                 self.assertEqual(
                     (
                         authz.can(p[actor], board, "read"),
@@ -181,13 +181,13 @@ class TestCacheAndConfig(AuthzCase):
 
     def test_visible_boards(self):
         p = self.principals
-        # members get the board set they belong to; owners/system get None = every board
+        # members, owners included, get the board set they belong to; the system gets None = every board
         self.assertEqual(authz.visible_boards(p["viewer"]), {"alpha", "beta", "default"})
         self.assertEqual(authz.visible_boards(p["outsider"]), {"beta", "default"})
-        self.assertIsNone(authz.visible_boards(p["owner"]))
+        self.assertEqual(authz.visible_boards(p["owner"]), {"beta", "default"})
         self.assertEqual(authz.visible_boards(p["wtoken"]), {"alpha", "beta", "default"})
         self.assertIsNone(authz.visible_boards(authz.system()))
-        self.assertIsNone(authz.visible_boards(self.bearer_owner()))
+        self.assertEqual(authz.visible_boards(self.bearer_owner()), {"beta", "default"})
 
     def bearer_owner(self):
         from agent_kanban.auth import tokens

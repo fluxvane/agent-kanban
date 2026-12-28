@@ -173,7 +173,8 @@ def _session(write):
 def ensure_stmt(name, description="", returning=False):
     """Statement that creates the board with default lanes if it does not exist yet. A board created
     on behalf of a user records `owner_user_id` and makes the creator (plus every `[auth]
-    bootstrap_admins` user that already exists) an admin member, in the same statement.
+    bootstrap_admins` user that already exists) an admin member, in the same statement. One the operator
+    creates (SYSTEM: the CLI on the server, or no auth) belongs to the `[auth] owners` who signed in before.
     `returning=True` makes the statement yield one row (the name) only when it created the board."""
     creator, admin_emails = authz.board_creation_stamp()
     insert = (
@@ -181,19 +182,17 @@ def ensure_stmt(name, description="", returning=False):
         "ON CONFLICT (name) DO NOTHING"
     )
     args = (name, json.dumps(DEFAULT_LANES), _k._now(), creator, description)
-    if creator is None and not admin_emails:
-        return (insert + (" RETURNING name" if returning else ""), args)
     members = (
         "INSERT INTO board_members(board, user_id, role) SELECT ins.name, u.id, 'admin' FROM ins "
-        "JOIN users u ON u.id = %s::bigint OR lower(u.email) = ANY(%s::text[]) "
+        "JOIN users u ON u.id = %s::bigint OR lower(u.email) = ANY(%s::text[]) OR (%s AND u.is_owner) "
         "ON CONFLICT (board, user_id) DO NOTHING"
     )
     if returning:
         return (
             f"WITH ins AS ({insert} RETURNING name), m AS ({members}) SELECT name FROM ins",
-            (*args, creator, admin_emails),
+            (*args, creator, admin_emails, creator is None),
         )
-    return (f"WITH ins AS ({insert} RETURNING name) {members}", (*args, creator, admin_emails))
+    return (f"WITH ins AS ({insert} RETURNING name) {members}", (*args, creator, admin_emails, creator is None))
 
 
 def ensure_board(c, name):

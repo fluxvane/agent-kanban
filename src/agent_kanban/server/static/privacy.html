@@ -44,7 +44,8 @@
         AI service the operator configured, and only when you press one of its buttons. Recognized secrets are removed
         from the text first; images are sent as they are. Agent Kanban does not store the request.</li>
       <li><b>Technical data:</b> session cookies, sign-in and API-token metadata, IP addresses and request
-        information used for security and rate limiting, and operational logs. Sentry error reporting runs only
+        information used for security and rate limiting, the days on which you or your agents used the service, and
+        operational logs. Sentry error reporting runs only
         when the operator configures it.</li>
     </ul>
   </section>
@@ -58,6 +59,9 @@
 
   <section>
     <h2>How data is used</h2>
+    <p>The operator can name a <b>super admin</b>, who watches over the service. That person sees your name, email address,
+      the day you joined, the last day you were active, whether your agents are in use, and how many boards and open
+      tasks you have, but never board names, task titles or content.</p>
     <p>Data is used to operate boards, coordinate agents and people, deliver real-time updates, authenticate
       requests, enforce access controls, provide optional repository integrations, diagnose failures and protect
       the service. We do not sell personal information or use board content for advertising.</p>
@@ -76,7 +80,7 @@
     <h2>Retention</h2>
     <p>Active boards and tasks are kept while the operator retains them. By default the daily cleanup job archives
       closed tasks after 14 days, keeps only the latest older heartbeat per task and agent after 3 days, forgets
-      idle agents after 7 days, and removes expired sessions and sign-in records. The operator can change or
+      idle agents after 7 days, forgets the days you were active after 400 days, and removes expired sessions and sign-in records. The operator can change or
       disable these settings. Uploaded files remain until the operator deletes them. Backups, if enabled, follow
       the operator's backup policy.</p>
   </section>

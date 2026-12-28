@@ -104,11 +104,12 @@ def run(dry_run=False, now=None):
     cfg = settings()
     if dry_run:
         return {**plan(now), "dry_run": True}
-    from agent_kanban.auth import sessions
+    from agent_kanban.auth import identity, sessions
     from agent_kanban.server.routes import auth as auth_routes
 
     auth_routes.purge_flows()  # expired login flows and sessions: tiny tables, not part of the task counts
     sessions.purge_expired()
+    identity.purge_activity()
     before = plan(now)["counts"]
     if not any(before.values()):
         return {"db": _db.describe(), "counts": before, "archived": 0}

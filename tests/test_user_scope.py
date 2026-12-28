@@ -54,9 +54,16 @@ class TestTaskListingScope(UserScopeCase):
         _, rows = self.run_as("editor", lambda: k.list_tasks(board="*"))
         self.assertEqual({r["id"] for r in rows}, {self.alpha_t1, self.beta_t3, self.owner_t4, 1, 2})
 
-    def test_an_owner_principal_sees_everything(self):
+    def test_an_owner_sees_what_any_member_sees(self):
+        self.assertEqual(self.run_as("owner", lambda: k.list_tasks(board="alpha"))[1], [])
+        self.make_member(self.users["owner"], "alpha")
+        authz.reset()
         _, rows = self.run_as("owner", lambda: k.list_tasks(board="alpha"))
-        self.assertEqual({r["id"] for r in rows}, {1, self.alpha_t1, self.alpha_t2, self.owner_t4})
+        self.assertEqual({r["id"] for r in rows}, {1, self.owner_t4})
+        # and what an owner writes is there for the other members of the board
+        with authz.use(self.principals["owner"]):
+            shared = k.add_task("decision", board="alpha")["id"]
+        self.assertIn(shared, {r["id"] for r in self.run_as("editor", lambda: k.list_tasks(board="alpha"))[1]})
 
     def test_a_token_scopes_exactly_like_its_user(self):
         _, rows = self.run_as("otoken", lambda: k.list_tasks(board="alpha"))

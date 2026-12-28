@@ -13,6 +13,7 @@ import hashlib
 import secrets
 import threading
 
+from agent_kanban.auth import identity
 from agent_kanban.auth.authz import PermissionDenied, Principal
 from agent_kanban.storage import db as _db
 
@@ -116,7 +117,7 @@ def lookup(raw):
         last = row["last_used_at"]
         touched = now
         if last is None or now - last >= TOUCH_MIN_INTERVAL_SECS:
-            c.execute("UPDATE api_tokens SET last_used_at=%s WHERE id=%s", (now, row["id"]))
+            c.execute(*_touch_stmt(row["id"], now))
         else:
             touched = last
     until = now + CACHE_TTL_SECS
@@ -127,9 +128,13 @@ def lookup(raw):
     return principal
 
 
+def _touch_stmt(token_id, now):
+    return identity.activity_stmt("UPDATE api_tokens SET last_used_at=%s WHERE id=%s", (now, token_id), now)
+
+
 def _touch(token_id, now):
     with _db.session("auto") as c:
-        c.execute("UPDATE api_tokens SET last_used_at=%s WHERE id=%s", (now, token_id))
+        c.execute(*_touch_stmt(token_id, now))
 
 
 def revoke(token_id, by_user_id):
