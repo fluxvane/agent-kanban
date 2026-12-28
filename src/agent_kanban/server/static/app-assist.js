@@ -1,8 +1,11 @@
 "use strict";
 /* Smart create, in the New task dialog: a model writes the task from rough notes in any language and from images, or
-   translates it into English. It fills in the form and creates nothing: the person reads it, can undo it, and sends it.
+   translates it into English, or lays it out as Markdown. It fills in the form and creates nothing: the person reads it, can undo it, and sends it.
    Backend: POST /api/assist (server/routes/assist.py). Shown only when the server has a model configured.
    Loaded before app.js, which opens the dialog. */
+
+// action -> what the note says while it runs, and afterwards
+const ASSIST_SAYS = { draft: ["Writing…", "Written"], translate: ["Translating…", "Translated"], format: ["Formatting…", "Formatted"] };
 
 const smartCreateOn = () => !!(meta && meta.llm && meta.llm.enabled);
 
@@ -57,6 +60,10 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
     const hidden = hideMarks(before.text);
     const attached = new Map(descField.stagedFiles());
     const images = action === "draft" && max ? [...hidden.order.map((n) => attached.get(n)).filter(Boolean), ...only] : [];
+    if (action === "format" && !hidden.words) {
+      say("Write a description first.");
+      return descField.textarea.focus();
+    }
     if (!before.title.trim() && !hidden.words && !images.length) {
       say(max ? "Write a few words or add an image first." : "Write a few words first.");
       return title.focus();
@@ -65,7 +72,7 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
     running = new AbortController();
     const mine = running;
     lock(true);
-    say(el("span", { class: "ai-spin", "aria-hidden": "true" }), action === "draft" ? (images.length ? "Reading the image and writing: this can take half a minute…" : "Writing…") : "Translating…", fk("ai-stop", el("button", { class: "linkish", type: "button", text: "Stop", onclick: () => mine.abort() })));
+    say(el("span", { class: "ai-spin", "aria-hidden": "true" }), images.length ? "Reading the image and writing: this can take half a minute…" : ASSIST_SAYS[action][0], fk("ai-stop", el("button", { class: "linkish", type: "button", text: "Stop", onclick: () => mine.abort() })));
     try {
       const body = { action, board: board(), title: before.title, description: hidden.text, images: await assistImages(images), types: [...typeSel.options].map((o) => o.value) };
       const out = await api("/api/assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mine.signal });
@@ -79,7 +86,7 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
         typeSel.value = before.type;
         say(HINT);
       });
-      say(icon("check", "sm"), action === "draft" ? "Written by AI: check it before you create the task." : "Translated by AI: check it before you create the task.", undo);
+      say(icon("check", "sm"), `${ASSIST_SAYS[action][1]} by AI: check it before you create the task.`, undo);
     } catch (e) {
       if (mine.signal.aborted) say("Stopped. Nothing was changed.");
       else {
@@ -119,6 +126,7 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
     button("sparkles", "Write with AI", "Turn the title, notes and images into a clear task in English", () => run("draft"), "btn btn-sm btn-primary"),
     max ? button("image", "Read image", "Write the task from a screenshot", () => picker.click()) : null,
     button("translate", "Translate to English", "Translate the title and description, and change nothing else", () => run("translate")),
+    button("list", "Format Markdown", "Lay the description out as Markdown, and keep its words and language", () => run("format")),
   ].filter(Boolean);
   function lock(on) {
     for (const b of buttons) b.disabled = on;

@@ -15,9 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Smart create: AI help in the New task dialog.** Write a few words in any language or add a screenshot, and get a title,
-  a structured description and a type in English to check. *Translate to English* changes the language only. It fills in
-  the form, can be undone, and creates nothing by itself. Off until an operator sets `KANBAN_LLM_BASE_URL` and
-  `KANBAN_LLM_MODEL` (any service with an OpenAI-style chat API). See "Smart create" in `docs/OPERATIONS.md`.
+  a structured description and a type in English to check. *Translate to English* changes the language only,
+  and *Format Markdown* the layout only. It fills in the form, can be undone, and creates nothing by itself. Off until an
+  operator sets `KANBAN_LLM_BASE_URL` and `KANBAN_LLM_MODEL` (any service with an OpenAI-style chat API). See "Smart create" in `docs/OPERATIONS.md`.
 - **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
   its task there and must say in the note what it needs. These tasks come first in the Inbox, with the question, and have
   their own column on the board. **Answer** writes your text into the task and sends it back to To do. Agents never claim

@@ -124,6 +124,23 @@ runTests({
     await ui.press("Write with AI");
     assert.equal(ui.page.calls[0].body.images.length, 0);
   },
+  async formatLaysOutTheDescriptionOnly() {
+    const ui = open(async () => ({ title: "", description: "- mạng chậm\n- bị treo", type: "" }));
+    ui.title.value = "lỗi upload";
+    await ui.press("Format Markdown");
+    assert.equal(ui.page.calls.length, 0, "there is no description to format");
+    assert.match(ui.note(), /Write a description first/);
+    ui.desc.setValue("mạng chậm, bị treo");
+    ui.desc.addImages(files("a.png"));
+    await ui.press("Format Markdown");
+    const { body } = ui.page.calls[0];
+    assert.deepEqual([body.action, body.images.length], ["format", 0]);
+    assert.deepEqual([ui.title.value, ui.type.value], ["lỗi upload", "task"]);
+    assert.match(ui.desc.value(), /^- mạng chậm\n- bị treo\n\n!\[uploading a\.png…\]/);
+    assert.match(ui.note(), /Formatted by AI/);
+    await ui.press("Undo");
+    assert.match(ui.desc.value(), /mạng chậm, bị treo/);
+  },
   async translateSendsNoImages() {
     const ui = open(async () => ({ title: "", description: "slow network", type: "" }));
     ui.title.value = "giữ nguyên";

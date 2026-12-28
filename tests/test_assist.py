@@ -128,6 +128,21 @@ class TestAssist(LLMCase, TempDBTestCase):
         self.assertNotIn("Open questions", system)
         self.assertIsInstance(user, str)
 
+    def test_format_keeps_the_language_and_the_title(self):
+        self.llm.answer = "TITLE: Something else\nTYPE: bug\n---\n- mạng chậm\n- bị treo"
+        status, out = self.ask(action="format", title="lỗi upload", description="mạng chậm, bị treo", images=[b64(PNG)])
+        self.assertEqual((status, out), (200, {"title": "", "type": "", "description": "- mạng chậm\n- bị treo"}))
+        system, user = self.sent()
+        self.assertIn("Keep every word", system)
+        self.assertNotIn("in English", system)
+        self.assertNotIn("Open questions", system)
+        self.assertEqual(user, "<title>\nlỗi upload\n</title>\n<notes>\nmạng chậm, bị treo\n</notes>")
+
+    def test_the_other_actions_answer_in_english(self):
+        for action in ("draft", "translate"):
+            self.ask(action=action, title="x")
+            self.assertIn("Write in English", self.sent()[0], action)
+
     def test_images_go_along_by_their_real_type(self):
         self.assertEqual(self.ask(images=[b64(PNG)])[0], 200)
         text, image = self.sent()[1]
@@ -161,6 +176,7 @@ class TestAssist(LLMCase, TempDBTestCase):
             {"board": "*"},
             {"board": None},
             {"title": "", "description": "  "},
+            {"action": "format", "title": "only a title"},
             {"title": "", "description": "[[image-1]]\n\n[[image-2]]"},
             {"title": ["x"]},
             {"title": "x" * (assist.TITLE_MAX + 1)},

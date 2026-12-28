@@ -549,6 +549,7 @@ With a language model configured, the web UI's New task dialog has a **Smart cre
 - **Read image** does the same from a screenshot. With image storage the image is also attached to the task; without it,
   the model reads it and it is not kept.
 - **Translate to English** changes the language and nothing else.
+- **Format Markdown** lays the description out (headings, lists, code blocks, tables) and keeps its words and language.
 
 The notes may be in any language; the result is English. It only fills in the form: a person checks it, can undo it, and
 creates the task. Agents have no access to it: an API token gets a 403.
