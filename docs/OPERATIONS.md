@@ -766,14 +766,25 @@ The page never shows a board name, a task title or anything written in one, and 
 sees the boards they are a member of, like everybody else. It cannot change anything either. For other users and for API
 tokens, also those of a super admin, the page does not exist (404).
 
-Set `KANBAN_AUTH_SUPER_ADMINS` and restart; take an address off the list to end the role. The email must be one the
-identity provider verified. "Active" is a day (UTC) on which the person had a page open or one of their agents called
+Set `KANBAN_AUTH_SUPER_ADMINS`, restart, and sign in again; take an address off the list (and restart) to end the role.
+The identity provider must have verified the email at that sign-in: an address the account has from an earlier one is not
+enough. "Active" is a day (UTC) on which the person had a page open or one of their agents called
 the server; the server keeps only the day, for 400 days (`user_activity`).
 
 No account sees every board. Before schema v35 an `is_owner` user did. The upgrade makes such a user a member of the
 boards they created and of boards of the installation that have no member, so they keep those; to work on another board
 they need an invitation. Two ways to customers' data remain, both outside the app's accounts: `bootstrap_admins` (leave it
 empty on a shared server) and access to the server or its database.
+
+Somebody who was in `bootstrap_admins` **before** becoming a super admin keeps the memberships they got that way: nothing
+tells them from an invitation, so the upgrade does not guess. Look at them, and remove what is not theirs:
+
+```sql
+SELECT m.board FROM board_members m JOIN boards b ON b.name = m.board JOIN users u ON u.id = m.user_id
+WHERE lower(u.email) = 'admin@example.com' AND b.owner_user_id IS DISTINCT FROM u.id;
+```
+
+Any member of a board, they themselves included, can remove one under **Boards → Members**.
 
 ### Identity provider (OpenID Connect)
 

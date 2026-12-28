@@ -308,8 +308,11 @@ def _callback(h, q):
     if user["disabled"]:
         log.warning("login refused provider=%s reason=user_disabled user=%s", prov.name, user["id"])
         return _fail(h, "disabled", clear)
-    authz.apply_bootstrap(user)
-    raw = sessions.create(user["id"], provider=prov.name)
+    # Roles by address (super admin, owner, bootstrap admin) need one this login proved, not one the account still has.
+    proven = email if verified and email and email.lower() == user["email"].lower() else ""
+    if proven:
+        authz.apply_bootstrap(user)
+    raw = sessions.create(user["id"], provider=prov.name, verified_email=proven)
     log.info("login ok provider=%s user=%s", prov.name, user["id"])
     _redirect(h, safe_next(flow["next_path"]), [("Set-Cookie", sessions.session_cookie(raw, secure)), *clear])
 

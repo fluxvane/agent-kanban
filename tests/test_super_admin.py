@@ -56,6 +56,12 @@ class TestAccess(SuperAdminCase):
         self.assertFalse(authz.is_super_admin(""))
         self.assertFalse(authz.is_super_admin(None))
 
+    def test_the_address_of_an_older_login_is_not_enough(self):
+        """The account keeps an address the provider verified once; this login did not prove it again."""
+        raw = sessions.create(self.users["outsider"]["id"])
+        self.principals["root"] = authz.authenticate(cookie=f"{authz.SESSION_COOKIE}={raw}")
+        self.assertEqual(self.run_as("root", usage.overview)[0], "hidden")
+
     def test_it_gives_no_access_to_boards(self):
         # the outsider is a member of beta and default, not of alpha
         self.assertEqual(authz.visible_boards(self.principals["root"]), {"beta", "default"})
@@ -103,10 +109,13 @@ class TestOwnerIsAnOrdinaryUser(SuperAdminCase):
         self.sql("INSERT INTO boards(name, owner_user_id) VALUES('shared', NULL)")
         self.sql("INSERT INTO board_members(board, user_id, role) VALUES('shared', %s, 'admin')", (editor,))
         self.sql("DROP TABLE user_activity")
+        self.sql("ALTER TABLE sessions DROP COLUMN verified_email")
         with psycopg.connect(self.dbpath, autocommit=True) as c:
             c.execute(dict(db.MIGRATIONS)[35])
         rows = self.sql("SELECT board FROM board_members WHERE user_id=%s", (owner,))
         self.assertEqual({r["board"] for r in rows}, {"alpha", "beta", "default", "mine"})
+        known = self.sql("SELECT user_id, agent FROM user_activity ORDER BY user_id")
+        self.assertEqual({r["user_id"] for r in known if r["agent"]}, {editor, self.users["admin"]["id"]})
 
 
 class TestOverview(SuperAdminCase):
@@ -164,6 +173,27 @@ class TestOverview(SuperAdminCase):
         self.assertEqual((row["boards"], row["open_tasks"], row["agents"]), (3, 1, True))
         self.assertFalse(self.user("viewer")["agents"])
         self.assertEqual(self.overview()["work"]["tasks_new_7d"], 4)
+
+    def test_agents_that_signed_in_through_the_browser_count_after_their_token_is_gone(self):
+        clock = self.fake_clock()
+        self.sql("UPDATE api_tokens SET last_used_at=NULL")
+        self.sql("DELETE FROM user_activity")
+        tokens.clear_cache()
+        tokens.lookup(self.bearers["wtoken"])
+        self.sql("DELETE FROM api_tokens")  # what oauth.purge_expired() does to a short-lived one after a day
+        clock.advance(3 * DAY)
+        self.assertEqual((self.overview()["work"]["agent_users_30d"], self.user("editor")["agents"]), (1, True))
+        clock.advance(30 * DAY)
+        self.assertEqual((self.overview()["work"]["agent_users_30d"], self.user("editor")["agents"]), (0, False))
+
+    def test_a_day_with_a_page_open_and_an_agent_is_one_day_with_an_agent(self):
+        self.sql("DELETE FROM user_activity")
+        self.sql("UPDATE api_tokens SET last_used_at=NULL")
+        tokens.clear_cache()
+        sessions.create(self.users["editor"]["id"])
+        tokens.lookup(self.bearers["wtoken"])
+        sessions.create(self.users["editor"]["id"])
+        self.assertEqual([r["agent"] for r in self.sql("SELECT agent FROM user_activity")], [True])
 
     def test_one_round_trip(self):
         with authz.use(self.principals["root"]), db.count_round_trips() as n:

@@ -194,7 +194,8 @@ def super_admins():
 
 
 def is_super_admin(email):
-    """`email` is the address of a users row: one the identity provider verified, or ''."""
+    """`email` is the address the session's own login proved (sessions.verified_email), or ''. The one of the users row
+    is not enough: it stays there when the provider stops vouching for it."""
     return bool(email) and email.strip().lower() in super_admins()
 
 
@@ -548,7 +549,7 @@ def authenticate(authorization=None, cookie=None):
     user = sessions.lookup(raw)
     if user:
         name = user["name"] or user["email"] or ""
-        return Principal(user["id"], "user", bool(user["is_owner"]), None, name, is_super_admin(user["email"]))
+        return Principal(user["id"], "user", bool(user["is_owner"]), None, name, is_super_admin(user["verified_email"]))
     _remember_bad(key)
     return None
 
@@ -568,7 +569,7 @@ def apply_bootstrap(user):
     """Call after every login with the users row (dict from identity.upsert_user). Grants `is_owner`
     when the email is in `[auth] owners` (never revokes) with the boards that belong to nobody (see
     _ADOPT_BOARDS), and admin on EVERY existing board when it is in `[auth] bootstrap_admins`. Boards created later are covered at creation (boards.ensure_stmt).
-    Returns the refreshed user dict. The email must be one the IdP verified."""
+    Returns the refreshed user dict. The email must be one the IdP verified at this login."""
     email = (user.get("email") or "").lower()
     uid = user["id"]
     make_owner = bool(email) and email in owners()

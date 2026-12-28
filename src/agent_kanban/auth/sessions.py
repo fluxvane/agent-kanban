@@ -92,8 +92,9 @@ def _hash(raw):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider=""):
-    """Start a session for `user_id` (`provider`: the login provider, for IdP logout); returns the raw
+def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider="", verified_email=""):
+    """Start a session for `user_id` (`provider`: the login provider, for IdP logout; `verified_email`: the
+    address this login proved, which a super admin is recognized by); returns the raw
     cookie value (shown once, never stored)."""
     if ttl_secs <= 0:
         raise ValueError("ttl_secs must be positive")
@@ -101,10 +102,10 @@ def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider=""):
     now = _db._now()
     with _db.session("write") as c:
         insert = (
-            "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, ttl_secs, provider) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s)"
+            "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, ttl_secs, provider, "
+            "verified_email) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)"
         )
-        row = (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider)
+        row = (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider, verified_email)
         c.execute(*identity.activity_stmt(insert, row, now))
     return raw
 
@@ -121,7 +122,7 @@ def lookup(raw):
     with _db.session("auto") as c:
         row = c.execute(
             "SELECT u.id, u.email, u.name, u.is_owner, u.created_at, u.last_login_at, u.disabled, "
-            "s.last_seen_at, s.ttl_secs, s.created_at AS s_created FROM sessions s JOIN users u ON u.id = s.user_id "
+            "s.verified_email, s.last_seen_at, s.ttl_secs, s.created_at AS s_created FROM sessions s JOIN users u ON u.id = s.user_id "
             "WHERE s.id_hash=%s AND s.expires_at > %s AND s.created_at > %s AND NOT u.disabled",
             (h, now, now - max_age),
         ).fetchone()

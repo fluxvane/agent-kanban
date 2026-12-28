@@ -86,7 +86,7 @@ class AuthzCase(TempDBTestCase):
             )
 
     def cookie(self, user):
-        return f"{authz.SESSION_COOKIE}={sessions.create(user['id'])}"
+        return f"{authz.SESSION_COOKIE}={sessions.create(user['id'], verified_email=user['email'])}"
 
     def build_world(self):
         with authz.use(authz.system()):

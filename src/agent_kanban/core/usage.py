@@ -37,18 +37,18 @@ _WORK = """
 SELECT (SELECT count(*) FROM boards WHERE archived_at IS NULL) AS boards,
        (SELECT count(*) FROM tasks WHERE status NOT IN ('done', 'cancelled')) AS tasks_open,
        (SELECT count(*) FROM tasks WHERE created_at > %s) AS tasks_new_7d,
-       (SELECT count(DISTINCT user_id) FROM api_tokens WHERE last_used_at > %s) AS agent_users_30d"""
+       (SELECT count(DISTINCT user_id) FROM user_activity WHERE agent AND day > %s) AS agent_users_30d"""
 
 _USERS = """
 SELECT u.id, u.name, u.email, u.created_at AS joined_at, a.day AS last_active,
        CASE WHEN u.disabled THEN 'disabled' WHEN u.last_login_at IS NULL THEN 'invited' ELSE '' END AS status,
-       coalesce(m.n, 0) AS boards, coalesce(t.n, 0) AS open_tasks, coalesce(k.used, FALSE) AS agents
+       coalesce(m.n, 0) AS boards, coalesce(t.n, 0) AS open_tasks, coalesce(a.agent_day > %s, FALSE) AS agents
 FROM users u
-LEFT JOIN (SELECT user_id, max(day) AS day FROM user_activity GROUP BY user_id) a ON a.user_id = u.id
+LEFT JOIN (SELECT user_id, max(day) AS day, max(day) FILTER (WHERE agent) AS agent_day
+           FROM user_activity GROUP BY user_id) a ON a.user_id = u.id
 LEFT JOIN (SELECT user_id, count(*) AS n FROM board_members GROUP BY user_id) m ON m.user_id = u.id
 LEFT JOIN (SELECT user_id, count(*) AS n FROM tasks WHERE status NOT IN ('done', 'cancelled') GROUP BY user_id) t
        ON t.user_id = u.id
-LEFT JOIN (SELECT user_id, bool_or(last_used_at > %s) AS used FROM api_tokens GROUP BY user_id) k ON k.user_id = u.id
 ORDER BY a.day DESC NULLS LAST, u.last_login_at DESC NULLS LAST, u.id
 LIMIT %s"""
 
@@ -69,8 +69,8 @@ def overview():
             (_PEOPLE, (week, month)),
             (_ACTIVE, (ago(0), ago(7), ago(14), ago(7), ago(30), ago(30), ago(60))),
             (_DAILY, (ago(DAYS),)),
-            (_WORK, (week, month)),
-            (_USERS, (month, USERS_MAX)),
+            (_WORK, (week, ago(30))),
+            (_USERS, (ago(30), USERS_MAX)),
             last=True,
         )
         counts = dict(people.fetchone())

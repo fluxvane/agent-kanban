@@ -18,13 +18,16 @@ def utc_day(ts):
     return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d")
 
 
-def activity_stmt(sql, args, now):
+def activity_stmt(sql, args, now, agent=False):
     """The statement `sql` (a write of one row that has a user_id) that also notes that its user was active today: one
-    round trip for both. Only the day is kept, for the Admin page's counts (core/usage.py)."""
+    round trip for both. Only the day is kept, and whether one of their agents called (`agent`), for the Admin page's
+    counts (core/usage.py): tokens come and go, so they cannot tell."""
+    seen = "DO UPDATE SET agent=TRUE WHERE NOT user_activity.agent" if agent else "DO NOTHING"
     return (
         f"WITH seen AS ({sql} RETURNING user_id) "
-        "INSERT INTO user_activity(day, user_id) SELECT %s, user_id FROM seen ON CONFLICT DO NOTHING",
-        (*args, utc_day(now)),
+        "INSERT INTO user_activity(day, user_id, agent) SELECT %s, user_id, %s FROM seen "
+        f"ON CONFLICT (day, user_id) {seen}",
+        (*args, utc_day(now), agent),
     )
 
 

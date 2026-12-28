@@ -129,7 +129,8 @@ def lookup(raw):
 
 
 def _touch_stmt(token_id, now):
-    return identity.activity_stmt("UPDATE api_tokens SET last_used_at=%s WHERE id=%s", (now, token_id), now)
+    sql = "UPDATE api_tokens SET last_used_at=%s WHERE id=%s"
+    return identity.activity_stmt(sql, (now, token_id), now, agent=True)
 
 
 def _touch(token_id, now):

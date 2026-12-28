@@ -526,14 +526,18 @@ _V35_SUPER_ADMIN = """
 CREATE TABLE user_activity (
   day     TEXT NOT NULL,  -- YYYY-MM-DD, UTC
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent   BOOLEAN NOT NULL DEFAULT FALSE,  -- one of their agents called the server that day
   PRIMARY KEY (day, user_id)
 );
 CREATE INDEX idx_user_activity_user ON user_activity(user_id, day);
-INSERT INTO user_activity(day, user_id)
-SELECT DISTINCT to_char(to_timestamp(x.ts) AT TIME ZONE 'UTC', 'YYYY-MM-DD'), x.user_id
-FROM (SELECT ts, user_id FROM events WHERE user_id IS NOT NULL AND ts > extract(epoch FROM now()) - 90 * 86400
-      UNION ALL SELECT last_login_at, id FROM users WHERE last_login_at IS NOT NULL) x
-JOIN users u ON u.id = x.user_id;
+INSERT INTO user_activity(day, user_id, agent)
+SELECT to_char(to_timestamp(x.ts) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, x.user_id, bool_or(x.agent)
+FROM (SELECT ts, user_id, FALSE AS agent FROM events WHERE user_id IS NOT NULL AND ts > extract(epoch FROM now()) - 90 * 86400
+      UNION ALL SELECT last_login_at, id, FALSE FROM users WHERE last_login_at IS NOT NULL
+      UNION ALL SELECT last_used_at, user_id, TRUE FROM api_tokens WHERE last_used_at IS NOT NULL) x
+JOIN users u ON u.id = x.user_id GROUP BY 1, 2;
+-- the address a login proved: a super admin is recognized by it, so sessions from before have to sign in again
+ALTER TABLE sessions ADD COLUMN verified_email TEXT NOT NULL DEFAULT '';
 INSERT INTO board_members(board, user_id, role)
 SELECT b.name, u.id, 'admin' FROM boards b JOIN users u ON u.is_owner AND NOT u.disabled
 WHERE b.owner_user_id = u.id

@@ -15,7 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **An owner (`KANBAN_AUTH_OWNERS`) no longer sees every board.** Migration v35 makes each owner a member of the boards
   they created and of the installation's boards that have no member. On other boards, and for other people's tasks on a
   shared board, they now see what any member sees. It also adds the table `user_activity`.
-- On a server with customers, leave `KANBAN_AUTH_BOOTSTRAP_ADMINS` empty: it still puts its addresses on every board.
+- On a server with customers, leave `KANBAN_AUTH_BOOTSTRAP_ADMINS` empty: it still puts its addresses on every board. Somebody
+  who was in it keeps those boards also as a super admin: see "Super admin" in `docs/OPERATIONS.md`.
 
 ### Added
 - **A super admin and an Admin page.** The addresses in `KANBAN_AUTH_SUPER_ADMINS` can see how many people use the server,
