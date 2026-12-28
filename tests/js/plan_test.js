@@ -31,7 +31,7 @@ function load() {
   const stub = (name) => (...args) => el(name, {}, ...args.filter((a) => typeof a === "string"));
   const api = new Function(
     "Date", "el", "icon", "CLOSED", "state", "fk", "docBtn", "docsEmpty", "statusPill", "typeIcon", "prio", "plural", "releaseKey",
-    read("app-calendar.js") + read("app-plan.js") + "\nreturn { periodOf, planPeriod, dayAt, daysBetween, plan, planGroup, planBody, planTimeline, timelineMarks, reasonText, releaseDates, deadlineCell, PLAN_FILTERS };"
+    read("app-calendar.js") + read("app-plan.js") + "\nreturn { periodOf, planPeriod, dayAt, daysBetween, plan, planGroup, planBody, planTimeline, timelineMarks, addDays, reasonText, releaseDates, deadlineCell, PLAN_FILTERS };"
   )(
     FixedDate, el, () => null, new Set(["done", "cancelled"]), state, (key, node) => node,
     (ic, t) => el("button", { text: t }), (a, b) => el("div", { class: "empty", text: `${a} ${b}` }),
@@ -96,6 +96,33 @@ const tests = {
     plan.filter = "undated";
     assert.deepEqual(names(), ["Tasks due in this period"]);
   },
+  openBugsLeavesTheFixedOnesOut() {
+    const { PLAN_FILTERS } = load();
+    const test = PLAN_FILTERS.find(([key]) => key === "bugs")[2];
+    assert.deepEqual(["todo", "done", "cancelled"].map((status) => test(card(1, { type: "bug", status }))), [true, false, false]);
+  },
+  aMarkOpensExactlyItsTasksInThePlan() {
+    const { plan, planBody, timelineMarks, periodOf } = load();
+    const cards = [
+      card(1, { due_date: "2026-05-10", deadline: "done", status: "done" }),
+      card(2, { due_date: "2026-05-11", deadline: "overdue" }),
+      card(3, { due_date: "2026-05-12", deadline: "cancelled", status: "cancelled" }),
+      card(4, { due_date: "2026-06-12", deadline: "later" }),
+    ];
+    const d = (plan.data = payload({ tasks: cards, releases: [release("v", { target_date: "2026-06-01", cards: [card(9, { due_date: "2026-05-10", deadline: "overdue" })] })] }));
+    plan.pick = timelineMarks(periodOf("quarter", "2026-05-20"), cards, "loose")[0].pick;
+    const rows = byClass(planBody(d)[2], "plan-row").map((n) => n.attrs.title);
+    assert.deepEqual(rows, ["Open #1", "Open #2"]);
+  },
+  marksNeverSitOnEachOther() {
+    const { timelineMarks, periodOf, addDays } = load();
+    for (const [span, px] of [["quarter", 496], ["year", 496]]) {
+      const p = periodOf(span, "2026-05-20"); // 496 px: the track on a phone, the narrowest there is
+      const cards = Array.from({ length: 40 }, (_, i) => card(i + 1, { due_date: addDays("2026-04-10", i), deadline: "later" }));
+      const at = timelineMarks(p, cards, "loose").map((m) => (parseFloat(m.style.left) * px) / 100);
+      for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 16, `${span}: ${at[i] - at[i - 1]} px`);
+    }
+  },
   wording() {
     const { plan, reasonText, releaseDates, deadlineCell } = load();
     plan.data = payload();
@@ -126,15 +153,15 @@ const tests = {
     assert.equal(byClass(tl, "tl-out").length, 2);
     assert.equal(byClass(tl, "tl-now").length, 1);
   },
-  oneMarkPerDayInItsWorstColour() {
+  aMarkHasTheColourOfItsWorstTask() {
     const { timelineMarks, periodOf } = load();
     const marks = timelineMarks(periodOf("quarter", "2026-05-20"), [
       card(1, { due_date: "2026-05-10", deadline: "done", status: "done" }),
       card(2, { due_date: "2026-05-10", deadline: "overdue" }),
-      card(3, { due_date: "2026-05-11", deadline: "done", status: "done" }),
-      card(4, { due_date: "2026-05-12", deadline: "cancelled", status: "cancelled" }),
+      card(3, { due_date: "2026-05-15", deadline: "done", status: "done" }),
+      card(4, { due_date: "2026-05-20", deadline: "cancelled", status: "cancelled" }),
       card(5, { due_date: "2026-07-01", deadline: "later" }),
-    ]);
+    ], "loose");
     assert.deepEqual(marks.map((m) => m.attrs["data-due"]), ["overdue", "done"]);
     assert.match(marks[0].attrs.title, /2 deadlines, 1 open/);
   },

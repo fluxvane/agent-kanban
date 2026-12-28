@@ -108,9 +108,10 @@ def _release_window(start, end, today):
         "r.status != 'cancelled' AND ((r.target_date >= %s AND COALESCE(NULLIF(r.start_date, ''), r.target_date) <= %s)"
     )
     args = [start, end]
-    if end >= today:  # no end date yet: it runs on from its start
-        sql += " OR (r.target_date = '' AND r.start_date != '' AND r.start_date <= %s AND r.status != 'released')"
-        args.append(end)
+    # only a start date: it runs on until it ships, and then belongs to the period it started in
+    sql += " OR (r.target_date = '' AND r.start_date != '' AND r.start_date <= %s"
+    sql += " AND (r.status != 'released' OR r.start_date >= %s))"
+    args += [end, start]
     if start <= today <= end:
         sql += " OR (r.target_date != '' AND r.target_date < %s AND r.status != 'released')"
         sql += " OR (r.target_date = '' AND r.start_date = '' AND r.status = 'active')"

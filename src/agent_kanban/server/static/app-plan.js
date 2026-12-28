@@ -31,7 +31,7 @@ const PLAN_FILTERS = [
   ["overdue", "Overdue", (c) => c.deadline === "overdue"],
   ["soon", "Due in 7 days", (c) => c.deadline === "today" || c.deadline === "soon"],
   ["blocked", "Blocked", (c) => c.status === "blocked"],
-  ["bugs", "Bugs", (c) => c.type === "bug"],
+  ["bugs", "Open bugs", (c) => c.type === "bug" && isOpenCard(c)],
   ["undated", "No deadline", (c) => c.deadline === "none"],
   ["done", "Done", (c) => c.status === "done"],
 ];
@@ -41,6 +41,7 @@ const plan = {
   error: "",
   seq: 0,
   filter: "all",
+  pick: null, // {group, from, to}: the tasks behind a mark of the timeline, instead of a filter
   folded: new Map(), // group key -> folded or not, once the reader chose; otherwise finished releases are folded
   full: new Set(), // groups that show every row
 };
@@ -58,6 +59,7 @@ const daysBetween = (a, b) => Math.round((dayDate(b) - dayDate(a)) / 86400000);
 const dayAt = (p, iso, end) => (100 * (daysBetween(p.from, iso) + (end ? 1 : 0))) / (daysBetween(p.from, p.to) + 1);
 
 function goPlan(change) {
+  if (change.view !== "plan") plan.pick = null; // it belongs to the period and the view it was made in
   Object.assign(state.plan, change);
   const p = planPeriod();
   if (today() >= p.from && today() <= p.to) state.plan.day = ""; // follows the clock
@@ -87,7 +89,7 @@ async function loadPlan() {
   }
 }
 function leavePlan() {
-  Object.assign(plan, { data: null, url: "", error: "", filter: "all" });
+  Object.assign(plan, { data: null, url: "", error: "", filter: "all", pick: null });
   plan.folded.clear();
   plan.full.clear();
 }
@@ -175,7 +177,7 @@ function planSummary(d) {
   const figure = (filter, n, text, tone) =>
     fk(
       "plan-fig:" + filter,
-      el("button", { class: "plan-fig" + (n && tone ? " " + tone : ""), type: "button", "aria-pressed": String(plan.filter === filter), onclick: () => setPlanFilter(plan.filter === filter ? "all" : filter) }, el("b", { text: n }), el("span", { text }))
+      el("button", { class: "plan-fig" + (n && tone ? " " + tone : ""), type: "button", "aria-pressed": String(plan.filter === filter && !plan.pick), onclick: () => setPlanFilter(plan.filter === filter ? "all" : filter) }, el("b", { text: n }), el("span", { text }))
     );
   const open = d.bugs.length + f.bugs_open;
   return el(
@@ -204,8 +206,11 @@ function planSummary(d) {
 }
 function setPlanFilter(filter) {
   plan.filter = filter;
+  plan.pick = null;
   renderRoadmap();
 }
+const inDays = (c, { from, to }) => c.due_date >= from && c.due_date <= to && c.status !== "cancelled";
+const daysText = ({ from, to }) => (from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}`);
 
 function planRow(c, group) {
   return el(
@@ -228,10 +233,12 @@ function planRow(c, group) {
 
 // One foldable block of tasks. `head` is what stands next to the name, `extra` what comes under it.
 function planGroup(key, name, cards, { head, extra, folded, tone, open } = {}) {
+  const { pick } = plan;
+  const all = plan.filter === "all" && !pick;
   const test = PLAN_FILTERS.find(([k]) => k === plan.filter)[2];
-  const rows = cards.filter(test);
-  if (plan.filter !== "all" && !rows.length) return null;
-  const shut = plan.filter === "all" && (plan.folded.has(key) ? plan.folded.get(key) : !!folded);
+  const rows = pick ? cards.filter((c) => pick.group === key && inDays(c, pick)) : cards.filter(test);
+  if (!all && !rows.length) return null;
+  const shut = all && (plan.folded.has(key) ? plan.folded.get(key) : !!folded);
   const shown = plan.full.has(key) ? rows : rows.slice(0, PLAN_ROWS);
   const toggle = fk(
     "plan-group:" + key,
@@ -242,7 +249,7 @@ function planGroup(key, name, cards, { head, extra, folded, tone, open } = {}) {
         type: "button",
         "aria-expanded": String(!shut),
         onclick: () => {
-          if (plan.filter !== "all") return; // a filter shows what it finds
+          if (!all) return; // a filter shows what it finds
           plan.folded.set(key, !shut);
           renderRoadmap();
         },
@@ -299,16 +306,17 @@ function planBody(d) {
   const chips = el(
     "div",
     { class: "plan-filters", role: "group", "aria-label": "Show" },
+    plan.pick ? fk("plan-pick", el("button", { type: "button", "aria-pressed": "true", title: "Show all tasks", onclick: () => setPlanFilter("all") }, `Deadlines ${daysText(plan.pick)}`, icon("x", "sm"))) : null,
     PLAN_FILTERS.map(([key, text, test]) => {
       const n = (key === "bugs" ? everything : all).filter(test).length;
-      return fk("plan-filter:" + key, el("button", { type: "button", "aria-pressed": String(plan.filter === key), onclick: () => setPlanFilter(key) }, text, el("span", { class: "count", text: n })));
+      return fk("plan-filter:" + key, el("button", { type: "button", "aria-pressed": String(plan.filter === key && !plan.pick), onclick: () => setPlanFilter(key) }, text, el("span", { class: "count", text: n })));
     })
   );
   const groups = [
     ...d.releases.map(planRelease),
     d.tasks.length ? planGroup("loose", d.releases.length ? "Due in this period, in none of these releases" : "Tasks due in this period", d.tasks) : null,
     // not part of the percentage, so only where bugs are asked for or everything is shown
-    d.bugs.length && (plan.filter === "all" || plan.filter === "bugs")
+    d.bugs.length && !plan.pick && (plan.filter === "all" || plan.filter === "bugs")
       ? planGroup("bugs", "Open bugs outside the plan", d.bugs, { head: el("span", { class: "muted", text: `${d.bugs.length} · in no release or deadline of this period, not counted above` }), folded: true })
       : null,
   ].filter(Boolean);
@@ -352,18 +360,28 @@ function timelineWeeks(p) {
   for (let d = addDays(weekStart(p.from), 7); d <= p.to; d = addDays(d, 7)) out.push(at(el("span", { class: "tl-week", text: +d.slice(8) }), dayAt(p, d)));
   return out;
 }
-// Deadlines under a bar: one mark per day, in the colour of its most pressing task.
-function timelineMarks(p, cards) {
-  const days = new Map();
-  for (const c of cards) if (c.due_date >= p.from && c.due_date <= p.to && c.status !== "cancelled") days.set(c.due_date, [...(days.get(c.due_date) || []), c]);
-  return [...days].map(([day, due]) => {
+// Deadlines under a bar, in the colour of the most pressing task. Days too close to be told apart share a mark, which
+// stands on the first of them and says how many deadlines it holds; it opens exactly these tasks.
+const MARK_DAYS = { quarter: 3, year: 12 }; // at least 16 px on the narrowest track
+function timelineMarks(p, cards, group) {
+  const marks = [];
+  const gap = MARK_DAYS[p.label.startsWith("Q") ? "quarter" : "year"];
+  const inside = cards.filter((c) => c.due_date >= p.from && inDays(c, p)).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  for (const c of inside) {
+    const last = marks[marks.length - 1];
+    if (last && daysBetween(last.from, c.due_date) < gap) Object.assign(last, { to: c.due_date, due: [...last.due, c] });
+    else marks.push({ from: c.due_date, to: c.due_date, due: [c] });
+  }
+  return marks.map(({ from, to, due }) => {
+    const pick = { group, from, to };
     const tone = ["overdue", "today", "soon", "later"].find((s) => due.some((c) => c.deadline === s)) || "done";
-    const text = `${longDay(day)}: ${plural(due.length, "deadline")}, ${due.filter(isOpenCard).length} open`;
+    const text = `${daysText(pick)}: ${plural(due.length, "deadline")}, ${due.filter(isOpenCard).length} open`;
     const go = () => {
-      state.cal = { view: "today", day: day === today() ? "" : day };
-      switchTab("calendar");
+      plan.pick = pick;
+      goPlan({ view: "plan" });
     };
-    return at(el("button", { class: "tl-mark", type: "button", "data-due": tone, title: text, "aria-label": text, onclick: go }), dayAt(p, day) + 50 / (daysBetween(p.from, p.to) + 1));
+    const mark = el("button", { class: "tl-mark" + (due.length > 1 ? " many" : ""), type: "button", "data-due": tone, title: text, "aria-label": `${text}. Show them`, onclick: go }, due.length > 1 ? due.length : null);
+    return Object.assign(at(mark, dayAt(p, from) + 50 / (daysBetween(p.from, p.to) + 1)), { pick });
   });
 }
 function timelineRelease(p, r) {
@@ -387,7 +405,7 @@ function timelineRelease(p, r) {
     const x = dayAt(p, r.target_date, true);
     track.append(at(el("span", { class: "tl-stone" + (x > 70 ? " flip" : ""), "data-tone": tone, title: text }, el("i"), el("span", { text: `${shortDay(r.target_date)}${f.percent === null ? "" : ` · ${f.percent}%`}` })), x));
   } else track.append(el("span", { class: "tl-out", text: "No dates" }));
-  track.append(...timelineMarks(p, r.cards));
+  track.append(...timelineMarks(p, r.cards, "release:" + releaseKey(r)));
   const name = fk(
     "tl:" + releaseKey(r),
     el("button", { class: "tl-name", type: "button", "aria-label": `${text}. Show its tasks`, onclick: () => showInPlan("release:" + releaseKey(r)) }, el("b", { text: r.name }), el("span", { class: "tl-sub" }, healthPill(r.health), state.board === "*" ? el("span", { class: "tag", text: r.board }) : null))
@@ -396,6 +414,7 @@ function timelineRelease(p, r) {
 }
 function showInPlan(key) {
   plan.filter = "all";
+  plan.pick = null;
   plan.folded.set(key, false);
   goPlan({ view: "plan" });
   const node = $$("#view-roadmap .plan-group").find((n) => n.dataset.key === key);
@@ -407,7 +426,7 @@ function planTimeline(d) {
   const rows = d.releases.map((r) => timelineRelease(p, r));
   if (d.tasks.length) {
     const name = fk("tl:loose", el("button", { class: "tl-name", type: "button", onclick: () => showInPlan("loose") }, el("b", { text: "Other tasks" }), el("span", { class: "tl-sub muted", text: plural(d.tasks.length, "deadline") })));
-    rows.push(el("div", { class: "tl-row" }, name, el("div", { class: "tl-track" }, timelineMarks(p, d.tasks))));
+    rows.push(el("div", { class: "tl-row" }, name, el("div", { class: "tl-track" }, timelineMarks(p, d.tasks, "loose"))));
   }
   let now_ = null;
   if (d.today >= p.from && d.today <= p.to) {

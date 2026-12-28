@@ -436,7 +436,8 @@ and done; releases are created and edited there. Put a card into a release from 
 are computed from releases, statuses and deadlines (`GET /api/roadmap`).
 
 **What is in a period**
-- Every release whose time touches it: from its start date to its target date, or its target date alone.
+- Every release whose time touches it: from its start date to its target date, or its target date alone. One with only a
+  start date runs on until it is released, and then belongs to the period it started in.
 - Tasks whose deadline is in it but that are in none of those releases.
 - In the current period also what is left from before: unreleased releases and open tasks past their date, and active
   releases without dates.

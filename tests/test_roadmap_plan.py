@@ -76,6 +76,18 @@ class TestWhatIsInThePlan(Case):
         before = k.roadmap_plan(start="2026-01-01", end="2026-03-31")
         self.assertEqual([r["name"] for r in before["releases"]], ["shipped", "slipped"])
 
+    def test_a_release_with_only_a_start_runs_until_it_ships_and_stays_where_it_started(self):
+        make("open end", start_date="2026-02-01")
+        add("undated", release="open end", status="done")
+        quarters = [("2026-01-01", "2026-03-31"), ("2026-04-01", "2026-06-30"), ("2026-07-01", "2026-09-30")]
+
+        def seen():
+            return [k.roadmap_plan(start=a, end=b)["figures"]["done"] for a, b in quarters]
+
+        self.assertEqual(seen(), [1, 1, 1])
+        k.write_release("open end", "MAIN", status="released")
+        self.assertEqual(seen(), [1, 0, 0])
+
     def test_cards_due_in_the_period_without_such_a_release(self):
         make("next", target_date="2026-08-01")
         make("now", target_date="2026-06-01")
