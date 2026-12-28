@@ -58,7 +58,7 @@ class TestCalendarTab(unittest.TestCase):
         src = read("app-state.js")
         self.assertIn('p.set("cal", state.cal.view);', src)
         self.assertIn('if (state.cal.day) p.set("day", state.cal.day);', src)
-        self.assertIn('const calDay = p.get("day") || "";', src)
+        self.assertIn('day: state.tab === "calendar" ? day : "",', src)
 
     def test_a_deadline_is_set_in_the_drawer_and_the_new_task_dialog_and_shown_on_cards(self):
         self.assertIn("dueField(t)", read("app-drawer.js"))

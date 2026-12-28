@@ -421,6 +421,7 @@ function selectBoard(name) {
   state.release = "";
   leaveDoc(); // a doc belongs to one board
   leaveReleases(); // and so does a release
+  leavePlan();
   agentsData = null;
   metricsData = null;
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);

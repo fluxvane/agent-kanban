@@ -191,6 +191,41 @@ Notes: <b>html</b> must render as text, not markup."""
     for title, days in dated:
         k.update(ids[title], "OWNER", due_date=(date.today() + timedelta(days=days)).isoformat())
 
+    # releases around the day it is seeded, for the Roadmap tab: one late, one at risk, one on track, one shipped
+    def day(offset):
+        return (date.today() + timedelta(days=offset)).isoformat()
+
+    for name, first, last, goal in (
+        ("2.4", -50, -4, "Uploads that never lose a photo"),
+        ("2.5", -20, 24, "Album sharing without an account"),
+        ("Mobile beta", -5, 60, "The viewer on phones"),
+        ("2.3", -80, -40, "Faster search"),
+    ):
+        k.write_release(
+            name, "MAIN", board="acme-demo", create=True, start_date=day(first), target_date=day(last), goal=goal
+        )
+    k.write_release("Pricing page", "MAIN", board="acme-demo", create=True, target_date=day(2))
+    k.write_release("Someday", "MAIN", board="acme-demo", create=True)
+    for release, title, status, kind, due in (
+        ("2.4", "Resume interrupted uploads", "done", "story", -10),
+        ("2.4", "Upload hangs on a slow network", "todo", "bug", -5),
+        ("2.4", "Keep EXIF data on resize", "done", "task", -12),
+        ("2.5", "Share links with an expiry date", "done", "story", -3),
+        ("2.5", "Shared album shows deleted photos", "todo", "bug", 4),
+        ("2.5", "Revoke a share link", "todo", "story", 12),
+        ("2.5", "Limit links per plan", "todo", "task", None),
+        ("Mobile beta", "Pinch to zoom", "done", "story", -1),
+        ("Mobile beta", "Swipe between photos", "todo", "story", 20),
+        ("Pricing page", "Compare the plans", "done", "task", -1),
+        ("2.3", "Index the captions", "done", "task", -45),
+        (None, "Login loops on an expired session", "todo", "bug", None),
+        (None, "Renew the TLS certificate", "todo", "task", 3),
+    ):
+        k.add_task(
+            title, board="acme-demo", type=kind, status=status, release=release, due_date=day(due) if due else None
+        )
+    k.write_release("2.3", "MAIN", board="acme-demo", status="released")
+
     # stale agents holding open tasks
     t = k.add_task("Stale holder: thumbnail worker", lane="worker", board="acme-demo")
     k.claim("W_STALE1", task_id=t["id"])
