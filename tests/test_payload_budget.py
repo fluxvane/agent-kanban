@@ -32,13 +32,15 @@ BUDGET = {
     # argument schemas; 7510 B measured) -> 9200 (releases: the three kanban_release_* tools and the `release`
     # property of add/update/list, +1.6 KB, again mostly argument schemas; 9112 B measured) -> 9450 (kanban_update
     # edits an existing card: title, description, parent_id, add/remove_depends_on; 9366 B measured on the merged tree)
-    # -> 9550 (the `due_date` property of add/update and its format; 9467 B measured).
-    "tools_list": 9550,
+    # -> 9550 (the `due_date` property of add/update and its format; 9467 B measured) -> 9850 (the human status, the
+    # history of a doc, and when a list is paged; 9749 B measured).
+    "tools_list": 9850,
     # 148 -> 173 B (raised 170 -> 185): a leased row now carries lease_expires_at, so a second
     # orchestrator sees the holder AND until when before claiming (ticket #8039).
     "list_item": 185,  # one compact kanban_list item as it appears on the wire
     "agents_row": 100,  # one compact kanban_agents row
-    "skill_md": 3700,
+    # 3700 -> 3950: when to hand a task to a person (status human), the step every stuck agent needs.
+    "skill_md": 3950,
 }
 LIST_KEYS = ["id", "status", "priority", "lane", "title", "updated_at"]  # guaranteed keys; empty fields drop
 

@@ -156,6 +156,12 @@ class TestFigures(Case):
         self.assertEqual([f[x] for x in ("done", "in_progress", "blocked", "todo", "cancelled")], [2, 1, 1, 2, 1])
         self.assertEqual((f["total"], f["percent"]), (6, 33))
 
+    def test_every_status_has_a_group_and_waiting_for_a_person_is_not_progress(self):
+        groups = {s: roadmap._GROUP.get(s, "in_progress") for s in k.STATUSES}
+        working = {s for s, group in groups.items() if group == "in_progress"}
+        self.assertEqual(working, {"claimed", "in_progress", "waiting_ci", "review", "paused"})
+        self.assertEqual(groups["human"], "human")
+
     def test_a_hundred_percent_means_everything(self):
         make("v1", target_date=day(20))
         for i in range(200):
@@ -191,6 +197,9 @@ class TestHealth(Case):
         self.assertEqual(self.health(), ("at_risk", {"after_target": 1}))
         k.update(t, "MAIN", due_date="", status="blocked", blocker_kind="decision")
         self.assertEqual(self.health(), ("at_risk", {"blocked": 1}))
+        k.update(t, "MAIN", status="human", note="which plan?")
+        self.assertEqual(self.health(), ("at_risk", {"human": 1}))
+        k.update(t, "MAIN", status="blocked", blocker_kind="decision")
         k.write_release("v1", "MAIN", target_date=day(-1))
         self.assertEqual(self.health(), ("off_track", {"late": 1, "blocked": 1}))
         k.update(t, "MAIN", status="done")

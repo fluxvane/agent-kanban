@@ -46,9 +46,9 @@ function newTaskModal(parent) {
   prioSel.value = "2";
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
   const due = el("input", { type: "date", "aria-label": "Deadline" });
-  // Where the task starts: To do (agents may claim it now) or the backlog (planned for later). Opened from the
+  // Where the task starts: To do (agents may claim it now), Human (for a person) or the backlog (later). Opened from the
   // Backlog tab, the dialog parks by default.
-  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
+  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", HUMAN, BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
   statusSel.value = state.tab === "backlog" ? BACKLOG : "todo";
   const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
 
@@ -151,9 +151,7 @@ function helpModal() {
   const rows = [
     ["Search tasks", ["/"]],
     ["New task", ["n"]],
-    ["Inbox · Board · Backlog · Agents", ["1", "2", "3", "4"]],
-    ["Docs", ["8"]],
-    ["Roadmap", ["9"]],
+    [TABS.slice(0, 9).map(([, text]) => text).join(" · "), TABS.slice(0, 9).map((_, i) => i + 1)],
     ["Calendar", ["c"]],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
@@ -204,8 +202,8 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();
-  } else if (["1", "2", "3", "4", "8", "9"].includes(e.key)) {
-    switchTab(TABS[+e.key - 1][0]);
+  } else if (/^[1-9]$/.test(e.key) && TABS[e.key - 1]) {
+    switchTab(TABS[e.key - 1][0]); // the number of its place in the tab bar
   }
 });
 

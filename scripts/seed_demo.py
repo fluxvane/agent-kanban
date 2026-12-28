@@ -266,7 +266,9 @@ Notes: <b>html</b> must render as text, not markup."""
     print(f"seeded {where}" + (f" (schema {a.schema})" if a.schema else ""))
     for r in counts:
         print(f"  {r['status']}: {r['n']}")
-    print(f"serve with: {URL_ENV}='{_public(info)}' (+ password=...) uv run agent-kanban serve --port 18765")
+    print(
+        f'serve with (add password=... if needed):\n{URL_ENV}="{_public(info)}" uv run agent-kanban serve --port 18765'
+    )
     return 0
 
 

@@ -22,6 +22,7 @@ const PLAN_PARTS = [
   ["done", "Done"],
   ["in_progress", "In progress"],
   ["blocked", "Blocked"],
+  ["human", "Waits for a person"],
   ["todo", "To do"],
 ];
 const isOpenCard = (c) => !CLOSED.has(c.status);
@@ -31,6 +32,7 @@ const PLAN_FILTERS = [
   ["overdue", "Overdue", (c) => c.deadline === "overdue"],
   ["soon", "Due in 7 days", (c) => c.deadline === "today" || c.deadline === "soon"],
   ["blocked", "Blocked", (c) => c.status === "blocked"],
+  ["human", "Waits for a person", (c) => c.status === "human"],
   ["bugs", "Open bugs", (c) => c.type === "bug" && isOpenCard(c)],
   ["undated", "No deadline", (c) => c.deadline === "none"],
   ["done", "Done", (c) => c.status === "done"],
@@ -145,6 +147,7 @@ function reasonText({ kind, n }) {
     late: `${plural(n, "open task")} past the target date`,
     overdue: `${n} overdue`,
     blocked: `${n} blocked`,
+    human: `${n} ${n === 1 ? "waits" : "wait"} for a person`,
     after_target: `${n} due after the target date`,
     behind: `behind: ${n}% of the time has gone`,
   }[kind];
@@ -194,7 +197,7 @@ function planSummary(d) {
         el(
           "ul",
           { class: "bd-legend" },
-          PLAN_PARTS.map(([key, text]) => el("li", {}, el("span", { class: "plan-dot", "data-part": key }), el("span", { text }), el("b", { text: f[key] }))),
+          PLAN_PARTS.filter(([key]) => key !== "human" || f.human).map(([key, text]) => el("li", {}, el("span", { class: "plan-dot", "data-part": key }), el("span", { text }), el("b", { text: f[key] }))),
           f.cancelled ? el("li", { class: "muted", title: "Cancelled tasks are not part of the percentage", text: `${f.cancelled} cancelled, not counted` }) : null
         ),
         el("div", { class: "plan-time", "aria-hidden": "true" }, gone),
@@ -309,6 +312,7 @@ function planBody(d) {
     plan.pick ? fk("plan-pick", el("button", { type: "button", "aria-pressed": "true", title: "Show all tasks", onclick: () => setPlanFilter("all") }, `Deadlines ${daysText(plan.pick)}`, icon("x", "sm"))) : null,
     PLAN_FILTERS.map(([key, text, test]) => {
       const n = (key === "bugs" ? everything : all).filter(test).length;
+      if (key === "human" && !n && plan.filter !== key) return null; // rare: only when there are some
       return fk("plan-filter:" + key, el("button", { type: "button", "aria-pressed": String(plan.filter === key && !plan.pick), onclick: () => setPlanFilter(key) }, text, el("span", { class: "count", text: n })));
     })
   );

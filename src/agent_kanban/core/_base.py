@@ -18,6 +18,7 @@ STATUSES = [
     "in_progress",
     "waiting_ci",
     "review",
+    "human",
     "blocked",
     "paused",
     "done",
@@ -27,8 +28,8 @@ STATUSES = [
 # Why a task is blocked, structured (#8041): '' means no kind recorded (unblocked, or blocked without one).
 BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"]
 
-# List paging (#8050): a --full list defaults to one page of this size (compact lists stay unbounded);
-# no list may ask for more than LIST_PAGE_MAX rows in one call.
+# List paging (#8050): a list defaults to one page of this size (a compact list that fits in it stays a
+# bare list); no list may ask for more than LIST_PAGE_MAX rows in one call.
 LIST_PAGE_DEFAULT = 100
 LIST_PAGE_MAX = 1000
 
@@ -37,7 +38,8 @@ DESCRIPTION_PREVIEW_CHARS = 200
 
 
 # Every status that is not closed. `backlog` is open but parked: planned work nobody is asked to do yet.
-OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+# `human` waits for a person's answer or action: nobody leases it, and it keeps its assignee, who asked.
+OPEN = ("backlog", "todo", "claimed", "in_progress", "waiting_ci", "review", "human", "blocked", "paused")
 # The working set: open minus the backlog. Lists show it by default, and claim-next only draws from `todo`.
 ACTIVE = tuple(s for s in OPEN if s != "backlog")
 # Finished work: done or cancelled.

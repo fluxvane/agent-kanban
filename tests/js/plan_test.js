@@ -40,7 +40,7 @@ function load() {
   return { ...api, state };
 }
 const card = (id, more) => ({ id, board: "acme", title: "t" + id, status: "todo", type: "task", priority: 2, assignee: "", blocker_kind: "", due_date: "", release: "", deadline: "none", ...more });
-const figures = (more) => ({ total: 2, done: 1, in_progress: 0, blocked: 0, todo: 1, cancelled: 0, percent: 50, overdue: 0, due_soon: 0, no_deadline: 1, bugs: 0, bugs_open: 0, ...more });
+const figures = (more) => ({ total: 2, done: 1, in_progress: 0, blocked: 0, human: 0, todo: 1, cancelled: 0, percent: 50, overdue: 0, due_soon: 0, no_deadline: 1, bugs: 0, bugs_open: 0, ...more });
 const release = (name, more) => ({ board: "acme", name, status: "active", start_date: "", target_date: "", goal: "", doc: null, health: "on_track", reasons: [], figures: figures(), cards: [], ...more });
 const payload = (more) => ({ board: "acme", start: "2026-04-01", end: "2026-06-30", today: "2026-05-20", elapsed: 54, figures: figures(), releases: [], tasks: [], bugs: [], undated: [], ...more });
 

@@ -113,14 +113,13 @@ def _sections(body):
     return out
 
 
-def _outline(body):
-    return [
-        {"n": s["n"], "level": s["level"], "title": s["title"], "chars": s["end"] - s["start"]} for s in _sections(body)
-    ]
+def _outline(sections):
+    return [{"n": s["n"], "level": s["level"], "title": s["title"], "chars": s["end"] - s["start"]} for s in sections]
 
 
-def _section(body, wanted):
-    """The text of one section, named by its number in the outline or its title."""
+def _section(body, wanted, full):
+    """{body} of one section, named by its number in the outline or its title. Over OUTLINE_OVER_CHARS, unless `full`,
+    only its start (its own text, up to its first subsection), plus the `outline` of its subsections and a `hint`."""
     wanted = str(wanted).strip()
     sections = _sections(body)
     hits = [s for s in sections if str(s["n"]) == wanted]
@@ -131,7 +130,18 @@ def _section(body, wanted):
         raise ValueError(f"no section {wanted!r}; read the doc without `section` to see its outline")
     if len(hits) > 1:
         raise ValueError(f"section {wanted!r} is ambiguous: use its number ({', '.join(str(s['n']) for s in hits)})")
-    return body[hits[0]["start"] : hits[0]["end"]]
+    start, end = hits[0]["start"], hits[0]["end"]
+    if full or end - start <= OUTLINE_OVER_CHARS:
+        return {"body": body[start:end]}
+    inner = [s for s in sections if start < s["start"] < end]
+    own = min(inner[0]["start"] if inner else end, start + OUTLINE_OVER_CHARS)
+    return {
+        "body": body[start:own],
+        "outline": _outline(inner),
+        "hint": f"the section has {end - start} characters, this is its start ({own - start}): "
+        + ("read its subsections, " if inner else "")
+        + "or pass full=true",
+    }
 
 
 # ---- reads -------------------------------------------------------------------------------------
@@ -244,7 +254,7 @@ def list_docs(board=None, kind=None, status=None, task_id=None, q=None, limit=No
 
 def get_doc(slug, board=None, section=None, full=False, rev=None):
     """One doc with its text. Over OUTLINE_OVER_CHARS the text is replaced by an `outline`, unless `section` (number
-    or title) or `full` is given. `rev` reads an older revision. Without `section` and `rev` a doc with linked tasks also
+    or title) or `full` is given; a long section is cut the same way, see _section. `rev` reads an older revision. Without `section` and `rev` a doc with linked tasks also
     has `work` (see _work) and its `progress` {done, total}."""
     board, slug = _board(board), _slug(slug)
     authz.require(board, "read")
@@ -289,9 +299,9 @@ def get_doc(slug, board=None, section=None, full=False, rev=None):
     if work:
         out["progress"], out["work"] = _progress(work), work
     if section is not None:
-        out["body"] = _section(body, section)
+        out.update(_section(body, section, full))
     elif len(body) > OUTLINE_OVER_CHARS and not full:
-        out["outline"] = _outline(body)
+        out["outline"] = _outline(_sections(body))
         out["hint"] = f"{len(body)} characters: read one `section` (number or title), or pass full=true"
     else:
         out["body"] = body
@@ -360,8 +370,8 @@ def _check_base(row, slug, base_rev, replaces):
         )
     if base_rev is None and replaces:
         raise ValueError(
-            f"doc {slug!r} already exists at rev {row['rev']}: pass base_rev={row['rev']} after reading it, "
-            "or use edits/append"
+            f"doc {slug!r} already exists at rev {row['rev']}: pass base_rev={row['rev']} (--base-rev) after reading "
+            "it, or use edits/append"
         )
 
 
@@ -386,7 +396,7 @@ def write_doc(
     """Create or change a doc. The text comes from one of `body` (new doc, or a full replacement: needs `base_rev`),
     `edits` ([{old, new}], each `old` exactly once in the latest text) or `append`. `superseded_by` (a slug) also sets
     the status. `tasks`/`remove_tasks` link and unlink tasks of the board. Returns the doc's state without its text;
-    `redacted_lines` names the lines where a secret was removed."""
+    `redacted_lines` names the lines where a secret was removed, `linked`/`unlinked` the task links that changed."""
     slug, board = _slug(slug), _board(board)
     if not _text(agent, "agent", 100).strip():
         raise ValueError("agent is required")
@@ -436,11 +446,16 @@ def write_doc(
                 f"UNION SELECT task_id FROM task_archive WHERE task_id = ANY(%s::bigint[]) AND board=%s{old_scope}",
                 (link, board, *scope_args, link, board, *old_args),
             ),
+            (
+                "SELECT task_id FROM doc_tasks WHERE doc_id = (SELECT id FROM docs WHERE board=%s AND slug=%s) "
+                "AND task_id = ANY(%s::bigint[])",
+                (board, slug, link + unlink),
+            ),
         )
         hit, result = _op_replay(curs, op_id, "write_doc")
         if hit:
             return result
-        _, lanes_cur, doc_cur, by_cur, task_cur = curs[len(prefix) :]
+        _, lanes_cur, doc_cur, by_cur, task_cur, had_cur = curs[len(prefix) :]
         row, by = doc_cur.fetchone(), by_cur.fetchone()
         lost = set(link) - {r["id"] for r in task_cur}
         if lost:
@@ -470,9 +485,9 @@ def write_doc(
                 text = body
             if text != row["body"]:
                 text, redacted = _clean_body(_normalize(text))
-            if text != row["body"] or base_rev is not None and body is None:
-                _check_base(row, slug, base_rev, body is not None)
             title = title or row["title"]
+            if (title, text) != (row["title"], row["body"]) or base_rev is not None and body is None:
+                _check_base(row, slug, base_rev, body is not None and text != row["body"])
         kind, status = kind or old["kind"], status or old["status"]
         replaced_by = by["id"] if by else old["superseded_by"] if status == "superseded" else None
         if status == "superseded" and replaced_by is None:
@@ -480,6 +495,9 @@ def write_doc(
         new_text = (title, text) != (old["title"], old["body"])
         rev = old["rev"] + new_text
         changed = new_text or (kind, status, replaced_by) != (old["kind"], old["status"], old["superseded_by"])
+        had = {r["task_id"] for r in had_cur}
+        linked = sorted(set(link) - had - set(unlink))
+        unlinked = sorted(set(unlink) & had)
         doc_id = row["id"] if row else None
         if row is None:
             made = c.execute(
@@ -525,8 +543,12 @@ def write_doc(
             "status": status,
             "rev": rev,
             "created": row is None,
-            "changed": bool(changed),
+            "changed": bool(changed or linked or unlinked),
         }
+        if linked:
+            out["linked"] = linked
+        if unlinked:
+            out["unlinked"] = unlinked
         if redacted:
             out["redacted_lines"] = redacted
         writes += _store_op_stmts(op_id, out, "write_doc")
@@ -535,3 +557,34 @@ def write_doc(
     if new_board:
         authz.invalidate()
     return out
+
+
+def delete_doc(slug, board=None):
+    """Remove a doc for good: its text, its whole history and its task links. Needs the admin role, which every member of a board has. A doc that replaces
+    another one stays, or that one would lead nowhere."""
+    slug, board = _slug(slug), _board(board)
+    authz.require(board, "admin")
+    with _session(write=True) as c:
+        doc_cur, old_cur = c.batch(
+            ("SELECT id FROM docs WHERE board=%s AND slug=%s FOR UPDATE", (board, slug)),
+            (
+                "SELECT o.slug FROM docs o JOIN docs d ON o.superseded_by = d.id WHERE d.board=%s AND d.slug=%s "
+                "ORDER BY o.slug",
+                (board, slug),
+            ),
+        )
+        row, replaced = doc_cur.fetchone(), [r["slug"] for r in old_cur]
+        if row is None:
+            raise _missing(slug, board)
+        if replaced:
+            names = ", ".join(map(repr, replaced))
+            raise ValueError(f"doc {slug!r} replaces {names}: delete or change that first")
+        c.batch(
+            (
+                "DELETE FROM doc_tasks WHERE doc_id=%s",
+                (row["id"],),
+            ),  # before the doc: its notify trigger reads the board
+            ("DELETE FROM docs WHERE id=%s", (row["id"],)),  # the revisions go with it (cascade)
+            last=True,
+        )
+    return {"ok": True, "board": board, "slug": slug}

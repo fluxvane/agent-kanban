@@ -28,7 +28,7 @@ from agent_kanban import config
 from agent_kanban.core.docs import KEEP_REVISIONS
 from agent_kanban.storage import db as _db
 
-OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "human", "blocked", "paused")
 OPS_TTL_SECS = 24 * 3600
 WEBHOOK_DELIVERY_TTL_SECS = 7 * 24 * 3600
 REPO_MR_TTL_SECS = 90 * 24 * 3600

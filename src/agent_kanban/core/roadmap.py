@@ -3,7 +3,7 @@ the period that are in none of them, the open bugs nobody planned, and how all o
 
 Everything is computed, nothing is entered by hand. A release is
 - `off_track` when its target date has passed and cards are still open;
-- `at_risk` when a card is overdue, blocked or due after the target date, or when much less is done than time has gone;
+- `at_risk` when a card is overdue, blocked, waits for a person or is due after the target date, or when much less is done than time has gone;
 - `on_track` otherwise, `ready` when every card is closed, `empty` without cards, `released` once it is.
 `reasons` says why. Percentages leave cancelled cards out: a dropped card is not work left to do.
 """
@@ -19,7 +19,7 @@ from agent_kanban.core.reaper import _session
 SOON_DAYS = 7
 BEHIND_POINTS = 25  # percentage points the work may trail the time before a release is at risk
 MAX_DAYS = 1100
-_GROUP = {"done": "done", "cancelled": "cancelled", "blocked": "blocked", "todo": "todo", "backlog": "todo"}
+_GROUP = {s: s for s in ("done", "cancelled", "blocked", "human", "todo")} | {"backlog": "todo"}  # else in_progress
 _CLOSED_SQL = "('done','cancelled')"
 
 
@@ -49,8 +49,9 @@ def deadline_state(card, today):
 
 
 def _figures(cards):
-    """Counts of cards that carry `deadline`. The four groups done, in_progress, blocked and todo add up to `total`."""
-    groups = dict.fromkeys(("done", "in_progress", "blocked", "todo", "cancelled"), 0)
+    """Counts of cards that carry `deadline`. The groups done, in_progress, blocked, human and todo add up to
+    `total`."""
+    groups = dict.fromkeys(("done", "in_progress", "blocked", "human", "todo", "cancelled"), 0)
     for c in cards:
         groups[_GROUP.get(c["status"], "in_progress")] += 1
     cancelled = groups.pop("cancelled")
@@ -92,6 +93,7 @@ def _health(row, cards, figures, today):
         ("late", left if late else 0),
         ("overdue", figures["overdue"]),
         ("blocked", figures["blocked"]),
+        ("human", figures["human"]),
         ("after_target", after),
     ]
     if start and target and not late and start <= today:

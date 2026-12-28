@@ -499,8 +499,22 @@ _V32_TASK_DUE_DATE = """
 ALTER TABLE tasks ADD COLUMN due_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no deadline
 """
 
-# v33: the first day of a release, for its bar on the roadmap; and the archived tasks by deadline (core/roadmap.py).
-_V33_ROADMAP = """
+# v33: a deleted doc reaches the open pages too (core/docs.py delete_doc removes the task links first: their trigger
+# reads the board from the docs row).
+_V33_DOC_DELETE_NOTIFY = """
+CREATE FUNCTION kanban_notify_doc_deleted() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  PERFORM pg_notify('kanban_events', json_build_object(
+    's', current_schema(), 'seq', 0, 'board', OLD.board, 'kind', 'doc')::text);
+  RETURN NULL;
+END
+$fn$;
+CREATE TRIGGER docs_deleted_notify AFTER DELETE ON docs
+  FOR EACH ROW EXECUTE FUNCTION kanban_notify_doc_deleted();
+"""
+
+# v34: the first day of a release, for its bar on the roadmap; and the archived tasks by deadline (core/roadmap.py).
+_V34_ROADMAP = """
 ALTER TABLE releases ADD COLUMN start_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM-DD, '' = no date
 CREATE INDEX idx_task_archive_due ON task_archive ((payload::jsonb #>> '{task,due_date}'));
 """
@@ -529,7 +543,8 @@ MIGRATIONS: list[tuple[int, str]] = [
     (30, _V30_DOC_NOTIFY),
     (31, _V31_RELEASES),
     (32, _V32_TASK_DUE_DATE),
-    (33, _V33_ROADMAP),
+    (33, _V33_DOC_DELETE_NOTIFY),
+    (34, _V34_ROADMAP),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

@@ -106,7 +106,7 @@ def _parser():
         help="with --json, print the full task shape instead of a compact summary (paged at 100 by default; "
         "descriptions ship as previews unless --with-description)",
     )
-    x.add_argument("--limit", type=int, help="page size (with --offset); a --full list defaults to 100")
+    x.add_argument("--limit", type=int, help="page size (with --offset); default 100")
     x.add_argument("--offset", type=int, default=0, help="skip this many matching tasks")
     x.add_argument("--fields", help="comma-separated fields to keep per task (with --json)")
     x.add_argument("--with-description", action="store_true", help="with --full, ship full descriptions, not previews")
@@ -128,7 +128,9 @@ def _parser():
     x.add_argument(
         "--status",
         default="todo",
-        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo",
+        help="todo (default), or backlog to park planned work that no agent picks up until it moves to todo, "
+        "or human for a task a person has to do; "
+        "with --assignee also claimed or in_progress",
     )
     x.add_argument("--op-id")
     x.add_argument("--release", help="put the new task into this release")
@@ -302,7 +304,7 @@ def _parser():
     x = s.add_parser("doc", help="the board's shared docs: plans, decisions, notes")
     _globals(x, suppress=True)
     ds = x.add_subparsers(dest="doc_cmd", required=True)
-    y = ds.add_parser("list")
+    y = ds.add_parser("list", help="the board's docs, newest change first")
     _globals(y, suppress=True)
     y.add_argument("--kind", help="plan, decision or note")
     y.add_argument("--status", help="active (default), superseded, archived or all")
@@ -320,12 +322,20 @@ def _parser():
     y.add_argument("--agent", help="who writes (default: the worktree binding, else MAIN)")
     y.add_argument("--kind", help="plan, decision or note (default for a new doc: note)")
     y.add_argument("--task", type=int, action="append", help="link this task (repeatable)")
+    y.add_argument("--remove-task", type=int, action="append", help="unlink this task (repeatable)")
     y.add_argument("--base-rev", type=int, help="the revision your text replaces (default: `rev` in the file's header)")
     y.add_argument("--summary", help="what changed, for the history")
     y = ds.add_parser("export", help="write every doc of the board into a folder, as <slug>.md")
     _globals(y, suppress=True)
     y.add_argument("folder")
     y.add_argument("--force", action="store_true", help="overwrite files that differ")
+    y = ds.add_parser("history", help="the revisions of a doc, newest first (read one: doc show SLUG --rev N)")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y = ds.add_parser("delete", help="remove a doc with its whole history, for good")
+    _globals(y, suppress=True)
+    y.add_argument("slug")
+    y.add_argument("--yes", action="store_true", help="really delete it")
     x = s.add_parser("release", help="the board's roadmap: releases and the cards in them")
     _globals(x, suppress=True)
     rl = x.add_subparsers(dest="release_cmd", required=True)
@@ -534,13 +544,20 @@ def _doc(a, k, board, as_json):
             left = "".join(f" #{t['id']}" for t in d["work"] if t["status"] not in ("done", "cancelled"))
             done = f"{d['progress']['done']}/{d['progress']['total']} tasks done"
             print(done + (f"; open:{left}" if left else ""), file=sys.stderr)
+        cut = "body" in d and "outline" in d  # a long section: its start, and what is in it on stderr
         if "body" in d:
             sys.stdout.write(d["body"])
         else:
             print(f"{d['title']} (rev {d['rev']})")
-            for s in d["outline"]:
-                indent = "  " * max(0, s["level"] - 1)
-                print(f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)")
+        for s in d.get("outline", []):
+            indent = "  " * max(0, s["level"] - 1)
+            print(
+                f"{s['n']:>4}  {indent}{s['title'] or '(before the first heading)'}  ({s['chars']} chars)",
+                file=sys.stderr if cut else sys.stdout,
+            )
+        if cut:
+            print("long section, only its start is shown: use --section N|TITLE or --full", file=sys.stderr)
+        elif "outline" in d:
             print("long doc: use --section N|TITLE or --full")
     elif a.doc_cmd == "push":
         if a.base_rev is not None and len(a.files) > 1:
@@ -553,7 +570,7 @@ def _doc(a, k, board, as_json):
         results, failed = [], 0
         for path in a.files:
             try:
-                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task)
+                out = docfiles.push(k, path, agent, board, a.kind, a.base_rev, a.summary, a.task, a.remove_task)
             except ValueError as e:  # the other files are independent of this one
                 failed += 1
                 print(f"error: {path}: {e}", file=sys.stderr)
@@ -561,7 +578,10 @@ def _doc(a, k, board, as_json):
             results.append({"file": path, **out})
             if not as_json:
                 what = "created" if out["created"] else "updated" if out["changed"] else "unchanged"
-                print(f"{what} {out['slug']} (rev {out['rev']})")
+                links = "".join(
+                    f", {key} " + " ".join(f"#{t}" for t in out[key]) for key in ("linked", "unlinked") if out.get(key)
+                )
+                print(f"{what} {out['slug']} (rev {out['rev']}){links}")
             if out.get("redacted_lines"):
                 lines = ", ".join(map(str, out["redacted_lines"]))
                 print(f"warning: {path}: a secret was removed from the stored doc, line {lines}", file=sys.stderr)
@@ -577,6 +597,23 @@ def _doc(a, k, board, as_json):
         else:
             print(f"{len(written)} written, {len(unchanged)} unchanged, {len(skipped)} skipped")
         return 2 if skipped else 0
+    elif a.doc_cmd == "history":
+        out = k.list_revisions(a.slug, board=board)
+        if as_json:
+            print(k.dumps(out))
+            return 0
+        import time
+
+        for r in out["revisions"]:
+            day = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"]))
+            who = r["agent"] + (f" ({r['user']})" if r["user"] else "")
+            why = f": {r['summary']}" if r["summary"] else ""
+            print(f"{r['rev']:>4}  {day}  {who}  {r['size']} B  {r['title']}{why}")
+    elif a.doc_cmd == "delete":
+        if not a.yes:
+            raise ValueError(f"this removes {a.slug!r} and its whole history for good: repeat it with --yes")
+        out = k.delete_doc(a.slug, board=board)
+        print(k.dumps(out) if as_json else f"deleted {out['slug']} from board {out['board']}")
     return 0
 
 
@@ -698,7 +735,36 @@ def _hook(event):
     os._exit(0)
 
 
+BROKEN_PIPE_EXIT = 141  # 128 + SIGPIPE: what a shell reports for any tool whose reader went away
+
+
+def _drop_stdout():
+    """Point stdout at /dev/null, so the interpreter's own flush at exit has nothing left to complain about."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def main(argv=None):
+    """_main, ending quietly when the reader of our output went away (`agent-kanban list | head`). Short output is
+    still buffered when _main returns, so it is flushed here, where that can be caught. A connection to the
+    server or the database that breaks never gets here as BrokenPipeError: its client wraps it."""
+    try:
+        out = _main(argv)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+        return out
+    except BrokenPipeError:
+        _drop_stdout()
+        sys.exit(BROKEN_PIPE_EXIT)
+    except SystemExit:  # an exit code of its own (an error, --help) stays what it is
+        try:
+            if sys.stdout is not None:
+                sys.stdout.flush()
+        except BrokenPipeError:
+            _drop_stdout()
+        raise
+
+
+def _main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # The installed hook command carries a marker flag (hooks.MARKER_FLAG) so the entry stays
     # recognisable in settings.json whatever the program is called. It is not an argument of the
@@ -753,8 +819,10 @@ def main(argv=None):
                 rc = remote.from_config()  # same call surface as core: everything below is unchanged
                 k, boards = rc, rc.boards
         if a.cmd == "list":
-            paged = a.limit is not None or a.full
-            eff_limit = a.limit if a.limit is not None else (k.LIST_PAGE_DEFAULT if paged else None)
+            # Same rule as kanban_list: a compact list is capped at one page, and only says so (footer or
+            # envelope) when more tasks match; one row more than the page shows that.
+            paged = a.limit is not None or a.full or a.offset > 0
+            eff_limit = a.limit if a.limit is not None else k.LIST_PAGE_DEFAULT
             rows = k.list_tasks(
                 a.status,
                 a.lane,
@@ -763,10 +831,12 @@ def main(argv=None):
                 board=board_arg,
                 q=a.query or None,
                 blocker_kind=a.blocker_kind,
-                limit=eff_limit,
+                limit=eff_limit if paged else eff_limit + 1,
                 offset=a.offset,
                 **release_kw,
             )
+            if not paged and len(rows) > eff_limit:
+                rows, paged = rows[:eff_limit], True
             total = (
                 k.count_tasks(
                     a.status,
@@ -785,12 +855,13 @@ def main(argv=None):
                 items = rows if a.full else [k.compact_list_item(t) for t in rows]
                 if a.full and not a.with_description:
                     items = k.preview_descriptions(items)
-                if a.fields:
-                    items = k.project_fields(items, a.fields.split(","))
+                fields = a.fields.split(",") if a.fields else None
+                if fields:
+                    items = k.project_fields(items, fields)
                 if a.format == "table":  # one minified line: the point of the table is fewer tokens
                     import json
 
-                    payload = k.list_table(items, a.full)
+                    payload = k.list_table(items, a.full, fields)
                     if paged:
                         payload = {"tasks": payload, "total": total, "limit": eff_limit, "offset": a.offset}
                     print(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str))
@@ -813,6 +884,7 @@ def main(argv=None):
                 else:
                     print(f"{len(rows)} task(s)")
         elif a.cmd == "add":
+            k.check_new_status(a.status, handing_out=True)
             t = k.add_task(
                 a.title,
                 a.desc,
@@ -958,7 +1030,7 @@ def main(argv=None):
             out = k.heartbeat(agent, task, a.note)
             print(k.dumps(out) if as_json else "ok")
         elif a.cmd in ("show", "get"):
-            t = k.get_task(a.id, a.events_limit)
+            t = k.read_task(a.id, a.events_limit)
             print(k.dumps(t if a.full and not a.compact else k.compact(t)))
         elif a.cmd == "agents":
             rows = k.agents(board=board_arg)
@@ -1171,6 +1243,8 @@ def main(argv=None):
                 else config.setting("server", "host", "127.0.0.1", env="KANBAN_HOST", cast=str),
                 a.allow_host,
             )
+    except BrokenPipeError:  # a ConnectionError, but of our own stdout: see main()
+        raise
     except Exception as e:
         # Bad input and database trouble (driver missing, server down, pool timeout) are
         # user-facing errors; anything else is a bug and keeps its traceback.

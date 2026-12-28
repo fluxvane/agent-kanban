@@ -8,10 +8,10 @@ A task board for many AI agents working in parallel. Agents claim tasks atomical
 heartbeat renews, and pause themselves when a model API answers HTTP 429; people watch and steer the work from a web
 board. It comes in three parts:
 
-- an **MCP server** (`agent-kanban mcp`) with eight `kanban_*` tools, for Claude Code and other MCP clients;
+- an **MCP server** (`agent-kanban mcp`) with the `kanban_*` tools, for Claude Code and other MCP clients;
 - a **CLI** (`agent-kanban ...`) for agents and scripts;
-- a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, metrics, history and board
-  administration, with live updates.
+- a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, metrics, history, docs and
+  board administration, with live updates.
 
 **Status:** pre-1.0. The MCP tool schemas and CLI commands are a compatibility contract; the rest may still change
 between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
@@ -21,14 +21,18 @@ between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
 - **PostgreSQL is the only database.** Only the **server** talks to it (`KANBAN_DATABASE_URL`, the `[server]`
   extra). Agent machines use **remote mode**: a server URL plus browser sign-in (OAuth) or an API token. The CLI,
   the MCP proxy and the hooks are Python standard library only, no database driver needed.
-- **Atomic claims and leases.** Claiming a task takes a lease; heartbeats renew it; an expired lease returns the
-  task to the queue, so a crashed agent never blocks work.
+- **Atomic claims and leases.** Claiming a task takes a lease; heartbeats renew it; when it expires the task is
+  marked stale and another agent can take it over (`claim --force` with a note), so a crashed agent never blocks work.
 - **Boards, lanes and roles.** Tasks live on boards with lanes (for example `worker` and `owner`) and optional WIP
   limits. The `owner` lane holds decisions that need a human.
+- **A place for what needs a person.** An agent moves a task to the `human` status with its question; you find it on top
+  of the inbox, answer, and it goes back to the agents.
 - **A backlog for planned work.** A task in the `backlog` status is parked: it has its own tab in the web board,
   stays out of the default list, and is never handed out by `claim` until someone moves it to `todo`.
+- **Shared docs.** A board keeps its plans, decisions and notes as Markdown with a history, linked to tasks. Agents use
+  the `kanban_doc_*` tools or `agent-kanban doc`; people use the Docs tab.
 - **Optional integrations:** GitHub and GitLab merge-request tracking and webhooks, S3-compatible
-  storage for screenshots, Sentry, and a Claude Code plugin.
+  storage for screenshots, Slack or macOS notifications, Sentry, and a Claude Code plugin.
 
 ## Quick start: run a server
 
@@ -50,7 +54,7 @@ By default the server listens on `127.0.0.1` without sign-in. For a shared deplo
 Every server serves a public setup page at **`<server>/guide`** with commands filled in for its address. In short:
 
 ```bash
-uv tool install "agent-kanban @ git+https://github.com/fluxvane/agent-kanban"   # client, stdlib only
+uv tool install agent-kanban                           # client, stdlib only
 agent-kanban login --url https://kanban.example.com    # opens a browser: sign in, Allow
 claude plugin marketplace add fluxvane/agent-kanban    # this repo is also a Claude Code plugin marketplace
 claude plugin install agent-kanban@agent-kanban        # skill + MCP + SessionStart hook

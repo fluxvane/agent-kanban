@@ -155,10 +155,10 @@ class BoardRoutes:
         if self.path == "/api/add":
             if a.get("board") == "*":
                 return self._send(400, '{"error":"board required"}')
-            # The page creates work to do now or parks it for later; every other status is reached by a move.
+            # The page creates work to do now, for a person or for later; every other status is reached by a move.
             status = a.get("status") or "todo"
-            if status not in ("todo", "backlog"):
-                return self._send(400, '{"error":"status must be todo or backlog"}')
+            if status not in k.NEW_STATUSES:
+                return self._send(400, '{"error":"status must be human, todo or backlog"}')
             out = k.add_task(
                 a["title"],
                 a.get("description", ""),
