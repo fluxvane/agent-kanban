@@ -551,7 +551,7 @@ With a language model configured, the web UI's New task dialog has a **Smart cre
 - **Translate to English** changes the language and nothing else.
 
 The notes may be in any language; the result is English. It only fills in the form: a person checks it, can undo it, and
-creates the task. Agents have no access to it.
+creates the task. Agents have no access to it: an API token gets a 403.
 
 ```bash
 KANBAN_LLM_BASE_URL=https://llm.example.com/v1   # POST <base>/chat/completions, OpenAI style
@@ -636,7 +636,7 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_SESSION_MAX_AGE_SECS` | `2592000` (`[auth] session_max_age_secs`)   | absolute session lifetime from login (30 days); the 7-day expiry slides only inside it |
 | `KANBAN_LOGIN_MAX_PER_IP`   | `20` (`[auth] login_max_per_ip`)              | login starts (and OAuth registrations/authorizations) per client IP per 10 minutes, more get 429; `0` = no cap |
 | `KANBAN_OAUTH_REDIRECT_HOSTS` | `claude.ai,www.cursor.com,api.devin.ai` (`[oauth] redirect_hosts`) | https hosts an OAuth client may use as redirect URI (comma-separated); loopback http is always allowed |
-| `KANBAN_LLM_BASE_URL`       | (none) (`[llm] base_url`)                     | AI writing help (see Smart create): base URL of an OpenAI-style API, e.g. `https://llm.example.com/v1` |
+| `KANBAN_LLM_BASE_URL`       | (none) (`[llm] base_url`)                     | AI writing help (see Smart create): base URL of an OpenAI-style API, e.g. `https://llm.example.com/v1` (`http://` only for loopback) |
 | `KANBAN_LLM_MODEL`          | (none) (`[llm] model`)                        | the model to ask |
 | `KANBAN_LLM_VISION_MODEL`   | the model above (`[llm] vision_model`)        | the model for requests with images; `none` when no model reads images, which hides "Read image" |
 | `KANBAN_LLM_API_KEY`        | (none) (`[llm] api_key`)                      | sent as a bearer token to that URL only; never logged. Keep a config file that holds it at `0600` |

@@ -16,6 +16,7 @@ class FakeLLM:
         self.status = 200
         self.location = None
         self.raw = None  # an exact body instead of a well-formed answer
+        self.garbled = False  # answer with something that is not HTTP
         self.hold = None  # an Event: the answer waits for it
         self.requests = []  # (path, headers, body)
         self.arrived = threading.Semaphore(0)
@@ -55,6 +56,10 @@ class FakeLLM:
                 llm.arrived.release()
                 if llm.hold:
                     llm.hold.wait(10)
+                if llm.garbled:
+                    self.close_connection = True
+                    self.wfile.write(b"not http\r\n\r\n")
+                    return
                 message = {"role": "assistant", "content": llm.answer}
                 out = json.dumps({"choices": [{"message": message, "finish_reason": llm.finish}]}).encode()
                 if llm.status != 200:

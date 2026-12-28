@@ -4,7 +4,8 @@ POST /api/assist  {board, action, title, description, images, types} -> {title, 
   action "draft":     write the task from rough notes in any language, and from images
   action "translate": the same text in English, nothing added
 Nothing is stored and no task is created: the page fills in the form, and a person checks it. `images` are base64 and go
-to the model only. The caller must be allowed to add tasks to `board`.
+to the model only. The caller is a person at the page who may add tasks to `board`: an API token gets a 403, as agents
+can write for themselves and each call costs the operator money.
 """
 
 import base64
@@ -70,11 +71,12 @@ TITLE: <title, empty if the draft has none>
 ---
 <notes>"""
 
+_IMAGE_TOKEN = re.compile(r"\[\[image-\d+\]\]")
 _HEADER = re.compile(r"^\**(TITLE|TYPE)\**\s*:\**[ \t]*(.*)$", re.IGNORECASE)
 _FENCE = re.compile(r"\A```[a-z]*\n(.*)\n```\Z", re.DOTALL)
 
 
-def parse_answer(text):
+def parse_answer(text, title_max=ANSWER_TITLE_MAX):
     """{title, type, description} from the answer format. An answer without its header lines is all description: the
     text is worth more to the reader than the format."""
     text = text.replace("\r\n", "\n").strip()
@@ -89,7 +91,7 @@ def parse_answer(text):
         at += 1
     if at < len(lines) and re.fullmatch(r"-{3,}", lines[at].strip()):
         at += 1
-    out["title"] = " ".join(out["title"].split())[:ANSWER_TITLE_MAX]
+    out["title"] = " ".join(out["title"].split())[:title_max]
     out["type"] = out["type"].lower().strip(".`")
     out["description"] = "\n".join(lines[at:]).strip()
     return out
@@ -174,13 +176,15 @@ def assist(a):
     authz.require(boards.resolve(board)[0], "write")
     title, notes = _text(a, "title", TITLE_MAX), _text(a, "description", TEXT_MAX)
     images = _images(a) if action == "draft" else []
-    if not (title or notes or images):
+    if not (title or _IMAGE_TOKEN.sub("", notes).strip() or images):
         raise ValueError("Write a few words or add an image first")
     types = [t for t in _TYPES if t in (a.get("types") or _TYPES)] or list(_TYPES)
     rules = _RULES + (_DRAFT.format(types=", ".join(types)) if action == "draft" else _TRANSLATE)
     draft = f"<title>\n{title}\n</title>\n<notes>\n{notes}\n</notes>"
     with _gate(authz.effective().user_id):
-        answer = parse_answer(llm.chat(rules, [{"type": "text", "text": draft}, *images] if images else draft))
+        text = llm.chat(rules, [{"type": "text", "text": draft}, *images] if images else draft)
+    # a translation is as long as it is; only a title the model made up is held to a length
+    answer = parse_answer(text) if action == "draft" else parse_answer(text, title_max=None)
     if action == "translate" or answer["type"] not in types:
         answer["type"] = ""
     return answer
@@ -192,6 +196,9 @@ def dispatch_write(h, method, path, a):
         return False
     if not isinstance(a, dict):
         raise ValueError("JSON object body required")
+    if authz.effective().kind == "token":
+        h._send(403, '{"error":"the AI help is for people at the web page, not for API tokens"}')
+        return True
     if not llm.enabled():
         h._send(503, '{"error":"AI help is not set up on this server"}')
         return True

@@ -161,6 +161,7 @@ class TestAssist(LLMCase, TempDBTestCase):
             {"board": "*"},
             {"board": None},
             {"title": "", "description": "  "},
+            {"title": "", "description": "[[image-1]]\n\n[[image-2]]"},
             {"title": ["x"]},
             {"title": "x" * (assist.TITLE_MAX + 1)},
             {"description": "x" * (assist.TEXT_MAX + 1)},
@@ -216,6 +217,22 @@ class TestAssist(LLMCase, TempDBTestCase):
         self.llm.stop()
         self.assertIn("cannot be reached", self.ask(title="x")[1]["error"])
 
+    def test_a_broken_setting_does_not_stop_the_board_from_loading(self):
+        for env in ({"KANBAN_LLM_BASE_URL": "https://[llm.example.com/v1"}, {"KANBAN_LLM_TIMEOUT_SECS": "a minute"}):
+            with self.subTest(env), mock.patch.dict(os.environ, env):
+                self.assertEqual(self.web.request("GET", "/api/meta")[0], 200)
+
+    def test_something_that_does_not_speak_http_counts_as_not_reached(self):
+        self.llm.garbled = True
+        status, out = self.ask(title="x")
+        self.assertEqual((status, out["error"]), (502, "The AI service cannot be reached"))
+
+    def test_a_translated_title_is_not_shortened(self):
+        long = "Error: " + "x" * 300
+        self.llm.answer = f"TITLE: {long}\n---\n"
+        self.assertEqual(self.ask(action="translate", title=long)[1]["title"], long)
+        self.assertEqual(len(self.ask(title=long)[1]["title"]), assist.ANSWER_TITLE_MAX)
+
     def test_over_the_limit_is_a_429(self):
         with mock.patch.object(assist, "PER_MINUTE", 1):
             self.assertEqual([self.ask(title="x")[0] for _ in range(2)], [200, 429])
@@ -242,6 +259,12 @@ class TestSettings(unittest.TestCase):
             ("", "m", False),
             ("file:///etc/passwd", "m", False),
             ("llm.example.com/v1", "m", False),
+            ("http://127.0.0.1:4000/v1", "m", True),
+            ("http://localhost:4000/v1", "m", True),
+            ("http://[::1]:4000/v1", "m", True),
+            ("http://llm.example.com/v1", "m", False),  # the key and the drafts would cross the network in the open
+            ("https://[llm.example.com/v1", "m", False),
+            ("https://llm.example.com:port/v1", "m", False),
         ):
             with self.subTest(url=url, model=model):
                 self.assertEqual(llm.enabled({"base_url": url, "model": model}), on)
@@ -262,6 +285,16 @@ class TestAccess(LLMCase, AuthzCase):
             self.assertEqual(hidden[2]["error"].replace("alpha", "nowhere"), missing[2]["error"])
             self.assertEqual(self.llm.requests, [])
             self.assertEqual(ask("editor", "alpha")[0], 200)
+
+    def test_an_agent_s_token_cannot_spend_it(self):
+        self.start_llm()
+        with WebServer() as web:
+            for actor in ("wtoken", "otoken"):
+                headers = {"Authorization": f"Bearer {self.bearers[actor]}"}
+                body = {"board": "alpha", "action": "draft", "title": "x"}
+                status, _, out = web.request("POST", "/api/assist", body, headers)
+                self.assertEqual(status, 403, out)
+        self.assertEqual(self.llm.requests, [])
 
 
 if __name__ == "__main__":

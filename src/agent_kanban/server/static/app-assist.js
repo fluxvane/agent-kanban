@@ -11,7 +11,9 @@ const smartCreateOn = () => !!(meta && meta.llm && meta.llm.enabled);
 function hideMarks(text) {
   const marks = [];
   const out = text.replace(STAGED_RE, (mark) => `[[image-${marks.push(mark)}]]`);
-  return { text: out, restore: (answer) => marks.reduce((acc, mark, i) => (acc.includes(`[[image-${i + 1}]]`) ? acc.replace(`[[image-${i + 1}]]`, () => mark) : `${acc}\n\n${mark}`), answer).trim() };
+  // the staged numbers in the order of the text: [[image-1]] is the first image that is sent
+  const order = marks.map((mark) => +mark.match(/\(staged-(\d+)\)$/)[1]);
+  return { text: out, order, words: out.replace(/\[\[image-\d+\]\]/g, "").trim(), restore: (answer) => marks.reduce((acc, mark, i) => (acc.includes(`[[image-${i + 1}]]`) ? acc.replace(`[[image-${i + 1}]]`, () => mark) : `${acc}\n\n${mark}`), answer).trim() };
 }
 
 // The images as base64, small enough together for one request (base64 adds a third).
@@ -53,8 +55,9 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
   async function run(action) {
     const before = { title: title.value, text: descField.value(), type: typeSel.value };
     const hidden = hideMarks(before.text);
-    const images = action === "draft" && max ? [...descField.stagedFiles().map(([, f]) => f), ...only] : [];
-    if (!before.title.trim() && !hidden.text.trim() && !images.length) {
+    const attached = new Map(descField.stagedFiles());
+    const images = action === "draft" && max ? [...hidden.order.map((n) => attached.get(n)).filter(Boolean), ...only] : [];
+    if (!before.title.trim() && !hidden.words && !images.length) {
       say(max ? "Write a few words or add an image first." : "Write a few words first.");
       return title.focus();
     }

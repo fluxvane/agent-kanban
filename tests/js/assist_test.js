@@ -96,6 +96,27 @@ runTests({
     assert.match(ui.desc.value(), /see\n!\[uploading a\.png…\]\(staged-1\)\nend\n\n!\[uploading b\.png…\]\(staged-2\)$/);
     assert.equal(ui.desc.stagedFiles().length, 2);
   },
+  async imagesGoInTheOrderOfTheirMarks() {
+    const ui = open(async () => ANSWER);
+    const one = files("actual.png")[0], two = files("expected.png")[0];
+    one.arrayBuffer = async () => Uint8Array.from([1]).buffer;
+    two.arrayBuffer = async () => Uint8Array.from([2]).buffer;
+    ui.desc.addImages([one]);
+    ui.desc.textarea.selectionStart = ui.desc.textarea.selectionEnd = 0; // the second goes above the first
+    ui.desc.addImages([two]);
+    await ui.press("Write with AI");
+    assert.match(ui.page.calls[0].body.description, /^\[\[image-1\]\]\n+\[\[image-2\]\]/);
+    assert.deepEqual([...ui.page.calls[0].body.images], [btoa("\x02"), btoa("\x01")]);
+  },
+  async anAttachedImageAloneIsNoText() {
+    for (const [button, images] of [["Translate to English", 4], ["Write with AI", 0]]) {
+      const ui = open(async () => ANSWER, { images });
+      ui.desc.addImages(files("a.png"));
+      await ui.press(button);
+      assert.equal(ui.page.calls.length, 0, button);
+      assert.match(ui.note(), /Write a few words/);
+    }
+  },
   async anImageWhoseMarkWasDeletedIsNotSent() {
     const ui = open(async () => ANSWER);
     ui.desc.addImages(files("a.png"));

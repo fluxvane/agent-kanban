@@ -5,15 +5,18 @@ The operator chooses the service; a caller chooses neither its address nor the m
 nowhere else (redirects are refused), and neither the key nor what was sent or answered is ever logged.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
 from agent_kanban import config
+from agent_kanban.auth.sessions import is_loopback_url
 
 MAX_ANSWER_BYTES = 1_048_576
 NO_VISION = "none"
+TIMEOUT_SECS = 60
 
 
 class LLMError(Exception):
@@ -30,19 +33,30 @@ def settings():
 
     model = text("model", "KANBAN_LLM_MODEL")
     vision = text("vision_model", "KANBAN_LLM_VISION_MODEL") or model
+    try:
+        timeout = config.setting("llm", "timeout_secs", TIMEOUT_SECS, env="KANBAN_LLM_TIMEOUT_SECS")
+    except ValueError:  # /api/meta reads these settings: a typo here must not keep the board from loading
+        timeout = TIMEOUT_SECS
     return {
         "base_url": text("base_url", "KANBAN_LLM_BASE_URL").rstrip("/"),
         "api_key": text("api_key", "KANBAN_LLM_API_KEY"),
         "model": model,
         "vision_model": "" if vision.lower() == NO_VISION else vision,
-        "timeout": config.setting("llm", "timeout_secs", 60, env="KANBAN_LLM_TIMEOUT_SECS"),
+        "timeout": timeout,
     }
 
 
 def enabled(cfg=None):
+    """Whether there is a model at a usable address: https, or http on this machine. Over plain http to another one the
+    key and the drafts could be read on the way."""
     cfg = cfg or settings()
-    url = urlsplit(cfg["base_url"])
-    return url.scheme in ("http", "https") and bool(url.hostname) and bool(cfg["model"])
+    try:
+        url = urlsplit(cfg["base_url"])
+        url.port  # noqa: B018 - raises for a port that is no number
+    except ValueError:
+        return False
+    secure = url.scheme == "https" or (url.scheme == "http" and is_loopback_url(cfg["base_url"]))
+    return secure and bool(url.hostname) and bool(cfg["model"])
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -105,7 +119,8 @@ def chat(system, content):
         raise LLMError(_refusal(e.code, images)) from None
     except TimeoutError:
         raise LLMError("The AI service took too long to answer: try again") from None
-    except (OSError, ValueError) as e:  # URLError is an OSError; a timeout while connecting is wrapped in one
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        # URLError is an OSError; a timeout while connecting is wrapped in one
         if isinstance(getattr(e, "reason", None), TimeoutError):
             raise LLMError("The AI service took too long to answer: try again") from None
         raise LLMError("The AI service cannot be reached") from None
