@@ -640,7 +640,7 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_LLM_MODEL`          | (none) (`[llm] model`)                        | the model to ask |
 | `KANBAN_LLM_VISION_MODEL`   | the model above (`[llm] vision_model`)        | the model for requests with images; `none` when no model reads images, which hides "Read image" |
 | `KANBAN_LLM_API_KEY`        | (none) (`[llm] api_key`)                      | sent as a bearer token to that URL only; never logged. Keep a config file that holds it at `0600` |
-| `KANBAN_LLM_TIMEOUT_SECS`   | `60` (`[llm] timeout_secs`)                   | how long to wait for an answer (keep at or below the ingress read timeout) |
+| `KANBAN_LLM_TIMEOUT_SECS`   | `120` (`[llm] timeout_secs`)                   | how long to wait for an answer (keep at or below the ingress read timeout) |
 | `KANBAN_HOME_URL`           | (none) (`[server] home_url`)                  | the operator's own site (absolute http(s) URL), linked from the sign-in screen and the sidebar; public via `GET /auth/site` |
 | `KANBAN_HOME_LABEL`         | the URL's host (`[server] home_label`)        | text of that link ("Back to <label>" on the sign-in screen) |
 | `LOG_FORMAT`                | text                                          | `json` = one JSON object per log/access line |

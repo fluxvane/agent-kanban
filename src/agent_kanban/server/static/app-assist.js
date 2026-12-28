@@ -65,7 +65,7 @@ function smartCreate({ title, descField, typeSel, board, onBusy }) {
     running = new AbortController();
     const mine = running;
     lock(true);
-    say(el("span", { class: "ai-spin", "aria-hidden": "true" }), action === "draft" ? (images.length ? "Reading the image and writing…" : "Writing…") : "Translating…", fk("ai-stop", el("button", { class: "linkish", type: "button", text: "Stop", onclick: () => mine.abort() })));
+    say(el("span", { class: "ai-spin", "aria-hidden": "true" }), action === "draft" ? (images.length ? "Reading the image and writing: this can take half a minute…" : "Writing…") : "Translating…", fk("ai-stop", el("button", { class: "linkish", type: "button", text: "Stop", onclick: () => mine.abort() })));
     try {
       const body = { action, board: board(), title: before.title, description: hidden.text, images: await assistImages(images), types: [...typeSel.options].map((o) => o.value) };
       const out = await api("/api/assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mine.signal });

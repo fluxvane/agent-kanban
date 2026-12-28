@@ -16,7 +16,7 @@ from agent_kanban.auth.sessions import is_loopback_url
 
 MAX_ANSWER_BYTES = 1_048_576
 NO_VISION = "none"
-TIMEOUT_SECS = 60
+TIMEOUT_SECS = 120  # reading images can take a minute
 
 
 class LLMError(Exception):

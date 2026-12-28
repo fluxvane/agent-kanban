@@ -31,6 +31,8 @@ class TestModalFitsViewport(unittest.TestCase):
         self.assertIn(".modal-wrap { grid-template-columns: minmax(0, 1fr); }", css)
         self.assertIn(".opt { min-width: 0; max-width: 100%; }", css)
         self.assertIn(".opt select { min-width: 0;", css)
+        # the list that opens is drawn by the browser, as wide as its longest text
+        self.assertIn("${shortTitle(t.title)}`", (STATIC / "app.js").read_text(encoding="utf-8"))
 
     def test_phone_wrapper_has_its_own_height(self):
         css = (STATIC / "app.css").read_text(encoding="utf-8")

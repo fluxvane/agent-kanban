@@ -39,7 +39,8 @@ Always:
 - Write in English, whatever the language of the draft.
 - Keep code, commands, identifiers, file paths, URLs, error messages, numbers, #123 references and @names exactly as \
 they are.
-- Keep the words of a user interface as they are shown; if they are not English, add the English in brackets.
+- Keep the words of a user interface as they are shown. If they are not English, add the English in brackets the first \
+time, and only the first time.
 - Keep every token like [[image-1]] unchanged, on a line of its own.
 - Answer in the format below only: no introduction, no code fence around the answer, no closing remark.
 """
@@ -47,13 +48,16 @@ they are.
 _DRAFT = """
 Write the draft as a clear task that somebody can start on without asking.
 - Use only what the draft and the images say, and keep every fact in them. Never invent a cause, a file name, a number, \
-a step or a requirement. If something a worker needs is missing, ask for it under "## Open questions".
+a step or a requirement. If something a worker needs is missing, or a word can mean different things \
+(a colour, a name, "it"), do not choose: ask under "## Open questions".
+- Say everything once. A later section never repeats an earlier one, and "## Evidence" holds only what no other \
+section says: leave it out when it would be a copy.
 - The title says what to do, starts with a verb, and has at most 80 characters.
 - The description is short Markdown without a heading for the title. For a bug use the headings "## What happens", \
 "## Expected", "## Steps" and "## Evidence"; otherwise "## Goal", "## Acceptance criteria" (as "- [ ]" items) and \
 "## Notes". Leave out a heading you have nothing for. A short draft makes a short description.
-- From an image take what matters for the task: copy its error messages and texts exactly, and say what is wrong or \
-wanted in it.
+- From an image take what matters for the task and nothing else: quote its error messages, codes and ids exactly, and \
+say what is wrong or wanted in it. Do not list every text you see.
 - The type is one of: {types}.
 
 Format:

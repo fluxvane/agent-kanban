@@ -81,7 +81,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the reader sees has changed.
 - **A doc editor you have not typed in follows the newest revision** instead of reporting a conflict, and "Replaced by"
   lists only active docs.
-- On a phone the New task dialog no longer runs off the right edge when a possible parent has a long title.
+- The New task dialog keeps its size when a possible parent has a long title. It used to grow with it and run off the
+  screen.
 - **Number keys open every tab:** `5` Metrics, `6` History and `7` Boards did nothing.
 - **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
   its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states
