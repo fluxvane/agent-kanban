@@ -19,6 +19,7 @@ const state = {
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
+  section: "overview", // the open section of that page, see BD_SECTIONS
   doc: null, // slug of the open doc (tab "docs")
   cal: { view: "month", day: "" }, // tab "calendar": today, week or month, and the day it is on ("" = the current one)
   agentFilter: "all",
@@ -51,6 +52,9 @@ function readURL() {
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
+  // back from connecting a provider: the picker opens over the repositories
+  const section = p.has("connect") ? "repos" : p.get("section");
+  state.section = BD_SECTIONS.some(([key]) => key === section) ? section : BD_SECTIONS[0][0];
   state.doc = state.tab === "docs" ? p.get("doc") : null;
   const calView = p.get("cal") || store.get("ak-calendar", "");
   const calDay = p.get("day") || "";
@@ -87,6 +91,7 @@ function writeURL() {
     p.set("tab", "boards");
     p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
     p.set("panel", "details");
+    if (state.section !== BD_SECTIONS[0][0]) p.set("section", state.section);
   }
   if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
   if (state.tab === "calendar") {
