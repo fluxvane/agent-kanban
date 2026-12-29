@@ -51,6 +51,7 @@ function readURL() {
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
+  if (p.get("tab") === "admin") state.tab = "admin"; // renderAdmin() sends anybody else to the board
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
   // back from connecting a provider: the picker opens over the repositories
@@ -464,6 +465,8 @@ const TABS = [
   ["roadmap", "Roadmap", "flag"],
   ["calendar", "Calendar", "calendar-days"],
 ];
+// for the super admin only, in the sidebar and in the account menu (app-admin.js)
+const ADMIN_TAB = ["admin", "Admin", "shield"];
 // the tabs that show the tasks of the board payload through the shared filter bar (CSS hides what a tab has no use for)
 const TASK_TABS = new Set(["board", "backlog", "calendar"]);
 // the tabs that show releases: they reload them with every refresh
@@ -476,8 +479,9 @@ function renderTabs() {
   const planned = data ? data.tasks.filter((t) => t.status === BACKLOG).length : 0;
   // the same tab list feeds the sidebar (desktop) and the bottom bar (phones); CSS shows one of them
   for (const nav of $$("nav.tabs")) {
+    const tabs = isSuperAdmin() && !nav.classList.contains("bottom-nav") ? [...TABS, ADMIN_TAB] : TABS;
     nav.replaceChildren(
-      ...TABS.map(([key, text, ic]) => {
+      ...tabs.map(([key, text, ic]) => {
         const b = el("button", { class: "tab", role: "tab", type: "button", title: text, "aria-selected": String(state.tab === key) }, icon(ic), el("span", { class: "tab-label", text }));
         if (key === "needs" && n > 0) {
           const badge = el("span", { class: "count hot", text: n > 99 ? "99+" : n });
@@ -509,6 +513,7 @@ function switchTab(tab) {
   if (tab === "docs") loadDocs();
   if (RELEASE_TABS.has(tab)) loadReleases().then(render).catch(fail);
   if (tab === "roadmap") loadPlan().then(render).catch(fail);
+  if (tab === "admin") loadUsage();
   closeSide();
   render();
 }
@@ -533,6 +538,7 @@ function render() {
   $("#subbar").hidden = !taskView;
   $("#subbar").dataset.view = state.tab;
   for (const [v] of TABS) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
+  $("#view-admin").hidden = state.tab !== "admin";
   $("#view-board-details").hidden = state.tab !== "boards" || !state.panel;
   $("#board-info-btn").hidden = state.board === "*";
   if (taskView) renderTaskView();
@@ -542,5 +548,6 @@ function render() {
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
   else if (state.tab === "docs") renderDocs();
   else if (state.tab === "roadmap") renderRoadmap();
+  else if (state.tab === "admin") renderAdmin();
   else renderHistory();
 }

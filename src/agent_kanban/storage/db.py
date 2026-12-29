@@ -519,6 +519,32 @@ ALTER TABLE releases ADD COLUMN start_date TEXT NOT NULL DEFAULT '';  -- YYYY-MM
 CREATE INDEX idx_task_archive_due ON task_archive ((payload::jsonb #>> '{task,due_date}'));
 """
 
+# v35: the days on which a user was active (a page open, or an agent's call), for the super admin's counts
+# (core/usage.py); filled from what is known already. And an owner no longer sees every board (auth/authz.py): they
+# become a member of the ones they created and of those of the installation itself that have no member.
+_V35_SUPER_ADMIN = """
+CREATE TABLE user_activity (
+  day     TEXT NOT NULL,  -- YYYY-MM-DD, UTC
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent   BOOLEAN NOT NULL DEFAULT FALSE,  -- one of their agents called the server that day
+  PRIMARY KEY (day, user_id)
+);
+CREATE INDEX idx_user_activity_user ON user_activity(user_id, day);
+INSERT INTO user_activity(day, user_id, agent)
+SELECT to_char(to_timestamp(x.ts) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, x.user_id, bool_or(x.agent)
+FROM (SELECT ts, user_id, FALSE AS agent FROM events WHERE user_id IS NOT NULL AND ts > extract(epoch FROM now()) - 90 * 86400
+      UNION ALL SELECT last_login_at, id, FALSE FROM users WHERE last_login_at IS NOT NULL
+      UNION ALL SELECT last_used_at, user_id, TRUE FROM api_tokens WHERE last_used_at IS NOT NULL) x
+JOIN users u ON u.id = x.user_id GROUP BY 1, 2;
+-- the address a login proved: a super admin is recognized by it, so sessions from before have to sign in again
+ALTER TABLE sessions ADD COLUMN verified_email TEXT NOT NULL DEFAULT '';
+INSERT INTO board_members(board, user_id, role)
+SELECT b.name, u.id, 'admin' FROM boards b JOIN users u ON u.is_owner AND NOT u.disabled
+WHERE b.owner_user_id = u.id
+   OR (b.owner_user_id IS NULL AND NOT EXISTS (SELECT 1 FROM board_members m WHERE m.board = b.name))
+ON CONFLICT DO NOTHING;
+"""
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -545,6 +571,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (32, _V32_TASK_DUE_DATE),
     (33, _V33_DOC_DELETE_NOTIFY),
     (34, _V34_ROADMAP),
+    (35, _V35_SUPER_ADMIN),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

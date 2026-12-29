@@ -74,8 +74,10 @@ function renderUserMenu() {
   $("#user-id").replaceChildren(
     el("strong", { text: name }),
     u.email ? el("span", { class: "muted", text: u.email }) : el("span", { class: "muted", text: "No verified email" }),
-    auth.me.is_owner ? el("span", { class: "tag", text: "owner" }) : null
+    auth.me.super_admin ? el("span", { class: "tag", text: "super admin" }) : null
   );
+  $("#admin-btn").hidden = !auth.me.super_admin;
+  $("#admin-btn").addEventListener("click", () => switchTab("admin"));
   $("#user-menu").hidden = false;
   const pop = $("#user-pop");
   const toggle = (open) => {
@@ -198,6 +200,7 @@ async function authInit() {
   $("#members-btn").addEventListener("click", () => membersModal());
   renderUserMenu();
   updateControls();
+  render(); // the Admin tab, or away from it
   $("#f-board").addEventListener("change", updateControls);
   new MutationObserver(updateControls).observe($("#f-board"), { childList: true }); // options arrive after the first fetch
 }

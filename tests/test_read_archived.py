@@ -175,7 +175,7 @@ class TestRemoteReadTask(RemoteCase):
             archive(mine["id"])
         self.assertIsNone(self.run_as("viewer", lambda: k.read_task(mine["id"]))[1])
         self.assertIsNotNone(self.run_as("editor", lambda: k.read_task(mine["id"]))[1])
-        self.assertIsNotNone(self.run_as("owner", lambda: k.read_task(mine["id"]))[1])
+        self.assertIsNone(self.run_as("owner", lambda: k.read_task(mine["id"]))[1])
 
     def test_no_principal_no_answer(self):
         tid = self.archived()

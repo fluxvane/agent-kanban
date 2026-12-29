@@ -7,6 +7,7 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
 from agent_kanban import config
+from agent_kanban.auth import identity
 from agent_kanban.storage import db as _db
 
 TTL_SECS_DEFAULT = 7 * 86400
@@ -91,19 +92,21 @@ def _hash(raw):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider=""):
-    """Start a session for `user_id` (`provider`: the login provider, for IdP logout); returns the raw
+def create(user_id, ttl_secs=TTL_SECS_DEFAULT, provider="", verified_email=""):
+    """Start a session for `user_id` (`provider`: the login provider, for IdP logout; `verified_email`: the
+    address this login proved, which a super admin is recognized by); returns the raw
     cookie value (shown once, never stored)."""
     if ttl_secs <= 0:
         raise ValueError("ttl_secs must be positive")
     raw = secrets.token_urlsafe(32)  # 256 bits
     now = _db._now()
     with _db.session("write") as c:
-        c.execute(
-            "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, ttl_secs, provider) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-            (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider),
+        insert = (
+            "INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, ttl_secs, provider, "
+            "verified_email) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)"
         )
+        row = (_hash(raw), user_id, now, now + ttl_secs, now, int(ttl_secs), provider, verified_email)
+        c.execute(*identity.activity_stmt(insert, row, now))
     return raw
 
 
@@ -119,17 +122,16 @@ def lookup(raw):
     with _db.session("auto") as c:
         row = c.execute(
             "SELECT u.id, u.email, u.name, u.is_owner, u.created_at, u.last_login_at, u.disabled, "
-            "s.last_seen_at, s.ttl_secs, s.created_at AS s_created FROM sessions s JOIN users u ON u.id = s.user_id "
+            "s.verified_email, s.last_seen_at, s.ttl_secs, s.created_at AS s_created FROM sessions s JOIN users u ON u.id = s.user_id "
             "WHERE s.id_hash=%s AND s.expires_at > %s AND s.created_at > %s AND NOT u.disabled",
             (h, now, now - max_age),
         ).fetchone()
         if row is None:
             return None
         if now - row["last_seen_at"] >= SLIDE_MIN_INTERVAL_SECS:
-            c.execute(
-                "UPDATE sessions SET last_seen_at=%s, expires_at=%s WHERE id_hash=%s",
-                (now, min(now + row["ttl_secs"], row["s_created"] + max_age), h),
-            )
+            slide = (now, min(now + row["ttl_secs"], row["s_created"] + max_age), h)
+            sql = "UPDATE sessions SET last_seen_at=%s, expires_at=%s WHERE id_hash=%s"
+            c.execute(*identity.activity_stmt(sql, slide, now))
         user = dict(row)
         del user["last_seen_at"], user["ttl_secs"], user["s_created"]
         return user

@@ -253,7 +253,7 @@ class TestAccess(AuthzCase):
             k.roadmap_plan(board="alpha")
 
     def test_cards_another_user_may_not_see_are_not_counted(self):
-        with authz.use(self.principals["owner"]):
+        with authz.use(self.principals["admin"]):
             make("v1", board="alpha", target_date="2026-05-30")
         with authz.use(self.principals["editor"]):
             add("theirs", board="alpha", release="v1")

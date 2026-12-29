@@ -669,8 +669,9 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_CLOSED_DAYS`        | `7`                                           | web board: show closed tasks from the last N days (0 = any age) |
 | `KANBAN_CLOSED_LIMIT`       | `200`                                         | web board: show at most N closed tasks       |
 | `KANBAN_AUTH`               | `off` (`[auth] mode`)                         | `required` = hosted: every web/MCP call needs a session or `akt_` token; anything but `off` fails closed |
-| `KANBAN_AUTH_OWNERS`        | (none) (`[auth] owners`)                      | emails that become `is_owner` at login, comma-separated |
-| `KANBAN_AUTH_BOOTSTRAP_ADMINS` | (none) (`[auth] bootstrap_admins`)         | emails that are admin of every board, existing and future |
+| `KANBAN_AUTH_SUPER_ADMINS`  | (none) (`[auth] super_admins`)                | emails that may open the Admin page, comma-separated (see Super admin) |
+| `KANBAN_AUTH_OWNERS`        | (none) (`[auth] owners`)                      | emails that become `is_owner` at login, comma-separated: members of the boards the operator creates; no access to anybody else's |
+| `KANBAN_AUTH_BOOTSTRAP_ADMINS` | (none) (`[auth] bootstrap_admins`)         | emails that are a member of every board, existing and future, customers' boards included; ignored for a super admin |
 | `KANBAN_OAUTH_<NAME>_<KEY>` | (none) (`[auth.providers.<name>] <key>`)      | identity provider settings, e.g. `KANBAN_OAUTH_ACME_CLIENT_SECRET` (see Identity provider) |
 
 ### `~/.agent-kanban/config.toml`
@@ -729,7 +730,7 @@ Priority: env var > config.toml > default. Role lists are matched case-insensiti
 ### Authorization (`KANBAN_AUTH=required`)
 
 Signing in is the gate. A signed-in user and an API token of that user can read and change every board they are a
-member of (an `is_owner` user: every board), reassign, move lanes and act on the owner lane. Every signed-in user may
+member of, reassign, move lanes and act on the owner lane. Every signed-in user may
 create boards; the former `board_creators` setting has no effect. There is no viewer /
 editor / admin split and no worker / orchestrator token split. A token still cannot create or revoke
 tokens (that stays in the web UI). A disabled user cannot sign in. The agent-name rules (`MAIN` / `OWNER`
@@ -739,8 +740,9 @@ orchestrator's does not - with the auth on and with the auth off.
 ```toml
 [auth]
 mode = "required"
+super_admins = ["admin@example.com"]      # may open the Admin page: numbers, never content
 owners = ["owner@example.com"]            # is_owner at login (granted, never revoked by config: UPDATE users to demote)
-bootstrap_admins = ["ops@example.com"]    # admin of every board that exists at login or is created later
+bootstrap_admins = ["ops@example.com"]    # member of every board, also of customers: leave empty on a shared server
 ```
 
 Board access is cached per user for 5 s: a membership change made through the API applies at once on that
@@ -750,6 +752,39 @@ need a principal per call/request. REST: `GET /api/me`, `GET /api/boards/<board>
 `PUT|DELETE /api/boards/<board>/members/<user_id>` and `POST /api/boards/<board>/invites`
 (`{"email": "..."}`). Membership is flat: every member administers the board, there is no role to pick,
 and the last member of a board cannot be removed.
+
+### Super admin
+
+There are two roles: `super_admin` and ordinary user. A super admin is an ordinary user who can also open the **Admin**
+page (`GET /api/admin/usage`):
+
+- how many people have signed in, are invited, are new, and were active today, in 7 and in 30 days, and a chart by day;
+- how many boards, open tasks and new tasks there are, and how many people have agents in use;
+- one line per person: name, email, day joined, last active day, number of boards and of open tasks, agents in use.
+
+The page never shows a board name, a task title or anything written in one, and the role opens no board: a super admin
+sees the boards they are a member of, like everybody else. It cannot change anything either. For other users and for API
+tokens, also those of a super admin, the page does not exist (404).
+
+Set `KANBAN_AUTH_SUPER_ADMINS`, restart, and sign in again; take an address off the list (and restart) to end the role.
+The identity provider must have verified the email at that sign-in: an address the account has from an earlier one is not
+enough. "Active" is a day (UTC) on which the person had a page open or one of their agents called
+the server; the server keeps only the day, for 400 days (`user_activity`).
+
+No account sees every board. Before schema v35 an `is_owner` user did. The upgrade makes such a user a member of the
+boards they created and of boards of the installation that have no member, so they keep those; to work on another board
+they need an invitation. Two ways to customers' data remain, both outside the app's accounts: `bootstrap_admins` (leave it
+empty on a shared server) and access to the server or its database.
+
+Somebody who was in `bootstrap_admins` **before** becoming a super admin keeps the memberships they got that way: nothing
+tells them from an invitation, so the upgrade does not guess. Look at them, and remove what is not theirs:
+
+```sql
+SELECT m.board FROM board_members m JOIN boards b ON b.name = m.board JOIN users u ON u.id = m.user_id
+WHERE lower(u.email) = 'admin@example.com' AND b.owner_user_id IS DISTINCT FROM u.id;
+```
+
+Any member of a board, they themselves included, can remove one under **Boards → Members**.
 
 ### Identity provider (OpenID Connect)
 
@@ -773,11 +808,11 @@ claim_email_verified = true               # trust the IdP's `email_verified` cla
   `scopes` (default `openid profile email`), `claim_email`, `claim_name`, `trust_email`.
 - A provider with a missing key, or an `http` URL outside loopback, is not offered on the sign-in screen.
 - Without `claim_email_verified`, or `trust_email = true` for an IdP whose emails are always verified, the email is not
-  used: `owners`, `bootstrap_admins` and invitations then never match.
+  used: `super_admins`, `owners`, `bootstrap_admins` and invitations then never match.
 
 ### Per-user data scope
 
-A signed-in user (other than an `is_owner` user) sees only the rows they are responsible for: the tasks they
+A signed-in user sees only the rows they are responsible for: the tasks they
 created, the tasks one of their agents holds (`tasks.assignee_user_id` - the *user*, not the agent name: two users
 may run agents with the same name on one board) and the rows an owner created. Rows without a stamp (imported, system)
 stay shared. Another user's row answers exactly like a missing one.

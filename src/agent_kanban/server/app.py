@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from agent_kanban import __version__, config
 from agent_kanban import core as k
-from agent_kanban.auth import authlimit, authz, oauth, sessions
+from agent_kanban.auth import authlimit, authz, identity, oauth, sessions
 from agent_kanban.core.transitions import WORKER_TRANSITIONS
 from agent_kanban.integrations import merge_poller, notify, webhooks
 from agent_kanban.server import mcp_http, rpc, runtime
@@ -45,6 +45,7 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
     public_url,
     require_ipv4_host,
 )
+from agent_kanban.server.routes import admin as admin_routes
 from agent_kanban.server.routes import assist as assist_routes
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
@@ -85,6 +86,7 @@ ROUTE_AUTH = {
     ("GET", "/api/health"): "any",
     ("GET", "/api/me"): "any",
     ("GET", "/api/meta"): "any",
+    ("GET", "/api/admin/usage"): "any",  # a super admin only, checked in core/usage.py
     ("GET", "/api/boards"): "read",
     ("GET", "/api/board"): "read",
     ("GET", "/api/needs-me"): "read",
@@ -217,6 +219,7 @@ def _jobs():
         auth_routes.purge_flows()
         sessions.purge_expired()
         oauth.purge_expired()
+        identity.purge_activity()
         connect.purge_grants()
 
     return [
@@ -570,9 +573,11 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         if path == "/api/health":
             p = authz.effective()
             out = {"ok": True, "version": __version__, "db": _db.describe() if p.kind == "system" else ""}
-            if p.kind == "system" or (p.is_owner and p.kind != "token"):  # process details: operators only
+            if p.kind == "system" or p.super_admin:  # process details: operators only
                 out.update(schema_version=k.LATEST_SCHEMA, pid=os.getpid(), leader=runtime.is_leader())
             return self._send(200, k.dumps(out))
+        if admin_routes.handle_get(self, path):
+            return
         if path == "/api/me":
             return self._send(200, k.dumps(authz.me()))
         if path == "/api/meta":

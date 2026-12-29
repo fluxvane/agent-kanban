@@ -58,6 +58,7 @@ class TestSchema(TempDBTestCase):
             tables,
             {
                 "schema_version",
+                "user_activity",
                 "boards",
                 "docs",
                 "doc_revisions",

@@ -280,6 +280,7 @@ function finishBoot() {
   else if (state.task) openDrawer(state.task);
   if (state.tab === "boards") openBoardsManager();
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
+  if (state.tab === "admin" && !usageData) loadUsage();
   // a reload lands back on the pinned tab: History must fetch its own payload or it stays on the skeleton
   if (state.tab === "history" && !historyData) loadHistory().then(render).catch(fail);
 }

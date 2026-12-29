@@ -590,6 +590,25 @@ class TestAccountLinking(LoginCase):
         b2.login("sub-b")
         self.assertTrue(b2.me().json()["is_owner"])
 
+    def test_only_a_login_that_proves_the_address_makes_a_super_admin(self):
+        self.set_env(KANBAN_AUTH_SUPER_ADMINS="boss@example.com", KANBAN_AUTH_OWNERS="boss@example.com")
+        self.trust_verified_claim()
+        self.idp_user("sub-b", "boss@example.com", verified=True)
+        b = self.browser()
+        b.login("sub-b")
+        me = b.me().json()
+        self.assertEqual((me["super_admin"], me["is_owner"]), (True, True))
+        self.sql("UPDATE users SET is_owner=FALSE")
+        # the provider no longer vouches for the address the account still has
+        for address, verified in (("boss@example.com", False), ("other@example.com", False), ("", False)):
+            with self.subTest(address=address):
+                self.idp_user("sub-b", address, verified=verified)
+                again = self.browser()
+                again.login("sub-b")
+                me = again.me().json()
+                self.assertEqual(me["user"]["email"], "boss@example.com")
+                self.assertEqual((me["super_admin"], me["is_owner"]), (False, False))
+
     def test_disabled_user_cannot_log_in(self):
         self.idp_user("sub-dis", "editor@example.com", verified=True)
         self.trust_verified_claim()

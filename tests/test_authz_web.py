@@ -130,12 +130,13 @@ class TestReads(WebCase):
         return {t["id"] for t in body["tasks"]}
 
     def test_board_listing_is_membership_scoped(self):
-        for who in ("viewer", "editor", "wtoken", "otoken", "owner"):
+        for who in ("viewer", "editor", "wtoken", "otoken"):
             self.assertEqual({self.alpha, self.beta} & self.ids(who), {self.alpha, self.beta}, who)
-        # outsider is a member of beta/default only: alpha tasks never reach the wire
-        outsider_ids = self.ids("outsider")
-        self.assertNotIn(self.alpha, outsider_ids)
-        self.assertIn(self.beta, outsider_ids)  # beta member; the un-stamped beta seed is shared too
+        # these are members of beta/default only, the owner like anybody else: alpha tasks never reach the wire
+        for who in ("outsider", "owner"):
+            ids = self.ids(who)
+            self.assertNotIn(self.alpha, ids)
+            self.assertIn(self.beta, ids)  # beta member; the un-stamped beta seed is shared too
 
     def test_task_by_id_requires_board_membership(self):
         self.assertEqual(self.status("GET", f"/api/task/{self.alpha}", "outsider"), 404)
@@ -147,7 +148,7 @@ class TestReads(WebCase):
         _, _, boards = self.call("GET", "/api/boards", "outsider")
         self.assertEqual({x["name"] for x in boards}, {"beta", "default"})
         _, _, boards = self.call("GET", "/api/boards", "owner")
-        self.assertEqual({x["name"] for x in boards}, {"alpha", "beta", "default"})
+        self.assertEqual({x["name"] for x in boards}, {"beta", "default"})
         _, _, nm = self.call("GET", "/api/needs-me?board=*", "viewer")
         self.assertEqual([t["id"] for t in nm["owner_todo"]], [self.alpha_owner])
 
@@ -166,9 +167,9 @@ class TestReads(WebCase):
             self.assertEqual(self.status("GET", "/api/s3-list?card=987654", "viewer"), 404)
             self.assertEqual(self.status("GET", f"/api/s3/{self.alpha}/a.png", "viewer"), 503)
             self.assertEqual(self.status("GET", f"/api/s3/{self.beta}/a.png", "viewer"), 503)
-            # non-card keys belong to no board: only unrestricted principals (owner) reach s3
+            # non-card keys belong to no board: only the system reaches s3
             self.assertEqual(self.status("GET", "/api/s3/secrets/other.txt", "viewer"), 404)
-            self.assertEqual(self.status("GET", "/api/s3/secrets/other.txt", "owner"), 503)
+            self.assertEqual(self.status("GET", "/api/s3/secrets/other.txt", "owner"), 404)
 
     def test_stream_receives_the_visible_board_set_once_at_connect(self):
         seen = {}
@@ -182,7 +183,7 @@ class TestReads(WebCase):
                 ("viewer", {"alpha", "beta", "default"}),
                 ("wtoken", {"alpha", "beta", "default"}),
                 ("outsider", {"beta", "default"}),
-                ("owner", None),
+                ("owner", {"beta", "default"}),
             ):
                 seen.clear()
                 self.assertEqual(self.status("GET", "/api/stream", who), 200)
@@ -227,7 +228,7 @@ class TestWrites(WebCase):
 
     def test_board_members_can_write(self):
         add = {"title": "from web", "board": "alpha"}
-        for who in ("viewer", "editor", "admin", "owner", "wtoken", "otoken"):
+        for who in ("viewer", "editor", "admin", "wtoken", "otoken"):
             with self.subTest(who=who):
                 s, _, t = self.post("/api/add", who, add)
                 self.assertEqual(s, 200, t)
@@ -265,8 +266,8 @@ class TestMembersApi(WebCase):
         newbie = self.new_user("newbie")["id"]
         listing = "/api/boards/alpha/members"
         one = f"/api/boards/alpha/members/{newbie}"
-        expect = {who: (200, 200, 200) for who in ("admin", "owner", "viewer", "editor", "wtoken", "otoken")}
-        expect["outsider"] = (404, 404, 404)  # a non-member gets a hidden 'not found'
+        expect = {who: (200, 200, 200) for who in ("admin", "viewer", "editor", "wtoken", "otoken")}
+        expect["outsider"] = expect["owner"] = (404, 404, 404)  # a non-member gets a hidden 'not found'
         for who, (s_get, s_put, s_del) in expect.items():
             with self.subTest(who=who):
                 self.assertEqual(self.status("GET", listing, who), s_get)

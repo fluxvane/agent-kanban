@@ -192,8 +192,8 @@ class TestUploadAccess(BucketMixin, AuthzCase):
         self.alpha = self.fresh_task()
 
     def test_board_members_can_upload(self):
-        # outsider is not a member of alpha: upload on that board's task is hidden
-        expect = {"anonymous": 401, "outsider": 404, "viewer": 201, "editor": 201, "wtoken": 201, "owner": 201}
+        # outsider and owner are not members of alpha: upload on that board's task is hidden
+        expect = {"anonymous": 401, "outsider": 404, "viewer": 201, "editor": 201, "wtoken": 201, "owner": 404}
         for who, want in expect.items():
             with self.subTest(who=who):
                 h = {"Content-Type": "image/png"}
@@ -203,7 +203,7 @@ class TestUploadAccess(BucketMixin, AuthzCase):
                     h["Authorization"] = f"Bearer {self.bearers[who]}"
                 status, _, body = self.web.request("POST", f"/api/s3-upload?card={self.alpha}", body=PNG, headers=h)
                 self.assertEqual(status, want, body)
-        self.assertEqual(len(self.puts), 4)
+        self.assertEqual(len(self.puts), 3)
 
     def test_a_missing_card_is_not_found(self):
         h = {"Content-Type": "image/png", "Cookie": self.cookies["outsider"]}
