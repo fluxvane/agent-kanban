@@ -42,8 +42,8 @@ docker rm -f ak-test-pg                              # when finished
 ```
 
 Run the suite against a **local** server: it issues thousands of statements and a 12 ms round trip
-would multiply its runtime. Without `KANBAN_TEST_DATABASE_URL` DB tests are skipped with a message
-(CI always sets it).
+would multiply its runtime. Without `KANBAN_TEST_DATABASE_URL` DB tests are skipped with a message,
+so always set it before a merge: CI only lints.
 
 ## Register the MCP server
 

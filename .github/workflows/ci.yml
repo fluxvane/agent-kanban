@@ -1,12 +1,14 @@
 name: CI
 
+# Lint only. The tests need PostgreSQL and take minutes: they run on the developer's machine before a merge
+# (CONTRIBUTING.md > Workflow), not here.
+
 on:
   push:
-    # A push to main is tested and deploys nothing: production is released by a GitHub Release (release-prod.yml).
+    # A push to main is linted and deploys nothing: production is released by a GitHub Release (release-prod.yml).
     branches: [main]
     # Docs-only pushes skip CI. Deliberately NOT applied to pull_request: if branch protection requires the CI
-    # check, a path-skipped PR run would sit "pending" forever and block the merge. skills/** and plugin/** are
-    # not ignored: tests read SKILL.md (size budget, plugin copy must be identical).
+    # check, a path-skipped PR run would sit "pending" forever and block the merge.
     paths-ignore:
       - "docs/**"
       - "*.md"
@@ -22,60 +24,23 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: py${{ matrix.python-version }}
+  lint:
+    name: lint
     # Self-hosted runner. Pull requests from forks must never execute here (untrusted code on our network),
     # so those runs are skipped; maintainers push branches to this repository.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, lan]
-    timeout-minutes: 40
-    # Real PostgreSQL for the suite (Postgres is the only runtime database). Every test makes its own schema,
-    # so one server per job is enough. The password is a throwaway for this job-scoped container, not a secret.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-only-throwaway
-          POSTGRES_DB: ak_test
-        ports:
-          - 5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d ak_test"
-          --health-interval 3s
-          --health-timeout 5s
-          --health-retries 20
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.14"]
-
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
-
-      # tests/js/ runs the web UI scripts under node; the runner's system node is too old for their syntax
-      # (`??`) and browser globals (`Event`), so pin a current LTS instead of using whatever is on PATH.
-      - name: Install Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - name: Sync dependencies
-        run: uv sync --extra server --python ${{ matrix.python-version }}
-
-      - name: Run tests
-        env:
-          CI: "true" # a missing KANBAN_TEST_DATABASE_URL fails the DB tests instead of skipping them
-          KANBAN_TEST_DATABASE_URL: postgresql://postgres:ci-only-throwaway@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/ak_test
-        run: uv run python -m unittest discover -s tests -v
+      - name: Install Python
+        run: uv python install 3.13
 
       - name: Lint
         run: |
           uv run ruff check .
           uv run ruff format --check .
-

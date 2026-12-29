@@ -127,5 +127,5 @@ Tests run against local Postgres (`KANBAN_TEST_DATABASE_URL`), one schema per te
 
 `unittest`, one file per area (`tests/test_<area>.py`). `tests/test_compat_*.py` are the compatibility contract
 and must not be edited. Helpers: `TempDBTestCase` (fresh schema, `fake_clock()`), `WebServer` (port 0),
-`AuthzCase` (users, boards, tokens). `tests/js/` runs under node (16 or newer; CI pins 24) when it is installed;
+`AuthzCase` (users, boards, tokens). `tests/js/` runs under node (16 or newer) when it is installed;
 `tests/js/ui_stub.js` loads the real UI scripts under a small DOM stub, for behavior tests of a view.

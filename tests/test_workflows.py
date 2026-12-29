@@ -66,9 +66,15 @@ class TestJobPermissionsKeepCheckout(unittest.TestCase):
                     offenders.append(f"{path.name}: job {name}")
         self.assertEqual(offenders, [])
 
-    def test_ci_runs_the_oldest_supported_python_and_latest(self):
+    def test_ci_only_lints_and_the_docs_say_who_runs_the_tests(self):
         text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        self.assertRegex(text, r'python-version:\s*\["3\.11", "3\.14"\]')
+        self.assertEqual([name for name, _ in _jobs(text)], ["lint"])
+        self.assertIn("uv run ruff check .", text)
+        contributing = (WORKFLOWS.parent.parent / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        self.assertIn("CI only lints", contributing)
+        self.assertIn("uv run --python 3.11", contributing)  # nothing else checks the oldest supported Python
+
+    def test_the_oldest_supported_python(self):
         pyproject = (WORKFLOWS.parent.parent / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('requires-python = ">=3.11"', pyproject)
 
