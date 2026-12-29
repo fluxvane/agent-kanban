@@ -3,6 +3,9 @@
    the app-*.js files (see app-base.js); auth.js loads before them, tokens.js after. */
 
 // ---------------------------------------------------------------- new task + help
+// The list of a select opens as wide as its longest option: a title is cut to what still tells tasks apart.
+const shortTitle = (title) => (title.length > 64 ? title.slice(0, 63).trimEnd() + "…" : title);
+
 // `parent`: a task row to create the new task under (the drawer's "Add child"); it fixes the board.
 function newTaskModal(parent) {
   const choices = visibleBoards();
@@ -45,9 +48,10 @@ function newTaskModal(parent) {
   const prioSel = el("select", { "aria-label": "Priority" }, [1, 2, 3].map((n) => el("option", { value: n, text: PRIO_LABEL[n] })));
   prioSel.value = "2";
   const repo = el("input", { placeholder: "optional", "aria-label": "Repo" });
-  // Where the task starts: To do (agents may claim it now) or the backlog (planned for later). Opened from the
+  const due = el("input", { type: "date", "aria-label": "Deadline" });
+  // Where the task starts: To do (agents may claim it now), Human (for a person) or the backlog (later). Opened from the
   // Backlog tab, the dialog parks by default.
-  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
+  const statusSel = el("select", { "aria-label": "Add to" }, ["todo", HUMAN, BACKLOG].map((s) => el("option", { value: s, text: label(s) })));
   statusSel.value = state.tab === "backlog" ? BACKLOG : "todo";
   const submit = el("button", { class: "btn btn-primary", type: "submit", text: "Create task" });
 
@@ -62,7 +66,7 @@ function newTaskModal(parent) {
   const fillParents = () => {
     const keep = parentSel.value || (parent ? String(parent.id) : "");
     const rows = parents();
-    parentSel.replaceChildren(el("option", { value: "", text: "None" }), ...rows.map((t) => el("option", { value: t.id, text: `${TYPE_META[typeOf(t)].label} #${t.id} ${t.title}` })));
+    parentSel.replaceChildren(el("option", { value: "", text: "None" }), ...rows.map((t) => el("option", { value: t.id, title: t.title, text: `${TYPE_META[typeOf(t)].label} #${t.id} ${shortTitle(t.title)}` })));
     parentSel.value = rows.some((t) => String(t.id) === keep) ? keep : "";
     fillTypes();
   };
@@ -77,6 +81,7 @@ function newTaskModal(parent) {
   parentSel.addEventListener("change", fillTypes);
   fillParents();
   if (parent) boardSel.disabled = true;
+  const assist = smartCreate({ title, descField, typeSel, board: () => boardSel.value, onBusy: (on) => (submit.disabled = on) });
 
   const form = el(
     "form",
@@ -87,6 +92,7 @@ function newTaskModal(parent) {
       { class: "modal-body" },
       title,
       descField.root,
+      assist && assist.root,
       el(
         "div",
         { class: "modal-opts" },
@@ -97,6 +103,7 @@ function newTaskModal(parent) {
         el("label", { class: "opt" }, "Board", boardSel),
         el("label", { class: "opt" }, "Lane", laneSel),
         el("label", { class: "opt" }, "Priority", prioSel),
+        el("label", { class: "opt" }, "Deadline", due),
         el("label", { class: "opt" }, "Repo", repo)
       )
     ),
@@ -104,12 +111,14 @@ function newTaskModal(parent) {
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (assist && assist.busy()) return; // ⌘↵ while the model writes
     if (!title.value.trim()) return title.focus();
     submit.disabled = true;
     let created = null; // set once /api/add answers: from then on the modal is spent, never resubmittable
     try {
       // staged image marks can't persist: the create stores the text without them, the flush patches it back in
       const body = { title: title.value.trim(), description: descField.clean(), board: boardSel.value, lane: laneSel.value, priority: +prioSel.value, repo: repo.value.trim(), type: typeSel.value, status: statusSel.value };
+      if (due.value) body.due_date = due.value;
       if (parentSel.value) body.parent_id = +parentSel.value;
       created = await post("/api/add", body);
       const t = created;
@@ -148,9 +157,8 @@ function helpModal() {
   const rows = [
     ["Search tasks", ["/"]],
     ["New task", ["n"]],
-    ["Inbox · Board · Backlog · Agents", ["1", "2", "3", "4"]],
-    ["Docs", ["8"]],
-    ["Roadmap", ["9"]],
+    [TABS.slice(0, 9).map(([, text]) => text).join(" · "), TABS.slice(0, 9).map((_, i) => i + 1)],
+    ["Calendar", ["c"]],
     ["Manage boards", ["b"]],
     ["Open focused card", ["Enter"]],
     ["Save description / note", ["⌘", "↵"]],
@@ -194,11 +202,14 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "b") {
     e.preventDefault();
     switchTab("boards");
+  } else if (e.key === "c") {
+    e.preventDefault();
+    switchTab("calendar");
   } else if (e.key === "?") {
     e.preventDefault();
     helpModal();
-  } else if (["1", "2", "3", "4", "8", "9"].includes(e.key)) {
-    switchTab(TABS[+e.key - 1][0]);
+  } else if (/^[1-9]$/.test(e.key) && TABS[e.key - 1]) {
+    switchTab(TABS[e.key - 1][0]); // the number of its place in the tab bar
   }
 });
 
@@ -269,6 +280,7 @@ function finishBoot() {
   else if (state.task) openDrawer(state.task);
   if (state.tab === "boards") openBoardsManager();
   if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
+  if (state.tab === "admin" && !usageData) loadUsage();
   // a reload lands back on the pinned tab: History must fetch its own payload or it stays on the skeleton
   if (state.tab === "history" && !historyData) loadHistory().then(render).catch(fail);
 }

@@ -60,7 +60,10 @@ const ICONS = {
   unlock: [["rect", { x: 3, y: 11, width: 18, height: 11, rx: 2 }], P("M7 11V7a5 5 0 0 1 9.9-1")],
   home: [P("M3 10.5 12 3l9 7.5"), P("M5 9.5V21h14V9.5"), P("M10 21v-6h4v6")],
   calendar: [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18")],
+  "calendar-days": [["rect", { x: 3, y: 4, width: 18, height: 18, rx: 2 }], P("M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01")],
   flag: [P("M4 22V3"), P("M4 4h13l-2.5 4L17 12H4")],
+  sparkles: [P("M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8L12 3Z"), P("M19 15v4M21 17h-4M5 3v3M6.5 4.5h-3")],
+  translate: [P("M4 5h9M8.5 3v2M11 5c-.8 4-3.2 6.8-7 8.5M6 8.5c1.2 2.2 3 3.7 5.5 4.5"), P("m12.5 21 4-9.5 4 9.5M14 18h5")],
   // issue types
   bolt: [P("M13 2 4 14h7l-1 8 9-12h-7l1-8Z")],
   bookmark: [P("M6 3h12v18l-6-4-6 4V3Z")],
@@ -283,6 +286,7 @@ const STATUS_LABEL = {
   in_progress: "In progress",
   waiting_ci: "Waiting (CI)",
   review: "Review",
+  human: "Human",
   blocked: "Blocked",
   paused: "Paused",
   done: "Done",
@@ -293,6 +297,8 @@ const PRIO_LABEL = { 1: "Urgent", 2: "Normal", 3: "Low" };
 const CLOSED = new Set(["done", "cancelled"]);
 // Planned work parked for later: open, but off the board and never handed out by claim. It has its own tab.
 const BACKLOG = "backlog";
+// Waits for a person: an agent asked something, or the task was made for a person.
+const HUMAN = "human";
 const LEASED = new Set(["claimed", "in_progress", "waiting_ci"]);
 
 function hue(name) {
@@ -353,11 +359,43 @@ const fail = (e) => {
   if (!e.authRequired) toast(e.message || String(e), "err");
 };
 
+const FOCUSABLE_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+function focusableIn(root) {
+  return [...root.querySelectorAll(FOCUSABLE_SELECTOR)].filter(
+    (n) => !n.disabled && !n.hidden && n.getClientRects().length > 0
+  );
+}
+function trapFocus(e, root) {
+  if (e.key !== "Tab") return;
+  const items = focusableIn(root);
+  if (!items.length) return e.preventDefault();
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 let modalOnClose = null;
 let modalReturnFocus = null;
+let modalInert = [];
 function openModal(node, onClose) {
   const m = $("#modal");
   modalReturnFocus = document.activeElement;
+  if (m.hidden) {
+    modalInert = [...document.body.children]
+      .filter((n) => n !== m && n.id !== "toasts" && n.tagName !== "SCRIPT")
+      .map((n) => [n, n.inert]);
+    for (const [n] of modalInert) n.inert = true;
+  }
   m.replaceChildren(node);
   m.hidden = false;
   modalOnClose = onClose || null;
@@ -369,6 +407,8 @@ function closeModal(result) {
   if (m.hidden) return;
   m.hidden = true;
   m.replaceChildren();
+  for (const [n, wasInert] of modalInert) n.inert = wasInert;
+  modalInert = [];
   const cb = modalOnClose;
   modalOnClose = null;
   if (cb) cb(result);
@@ -377,6 +417,7 @@ function closeModal(result) {
 $("#modal").addEventListener("mousedown", (e) => {
   if (e.target === e.currentTarget) closeModal(false);
 });
+$("#modal").addEventListener("keydown", (e) => trapFocus(e, $("#modal")));
 
 const BLOCKER_KINDS = ["decision", "credential", "external", "upstream", "infra"];
 // Blocking needs a reason (core refuses the transition without one): ask for it before the write.
@@ -402,6 +443,34 @@ function blockerKindDialog() {
     cancel.addEventListener("click", () => closeModal(null));
     openModal(node, (r) => resolve(r || null));
     sel.focus();
+  });
+}
+
+/* Answer a task that waits for a person. The answer goes into its history and the task back to To do, where the
+   next agent (or the one that asked) reads it. Resolves to the text, or null when cancelled. */
+function answerDialog(t, question) {
+  return new Promise((resolve) => {
+    const text = el("textarea", { class: "input", rows: 5, "aria-label": "Your answer", placeholder: "What you decided or did" });
+    const ok = el("button", { class: "btn btn-primary", type: "button", text: "Send back to agents" });
+    const cancel = el("button", { class: "btn btn-ghost", type: "button", text: "Cancel" });
+    const send = () => (text.value.trim() ? closeModal(text.value.trim()) : text.focus());
+    ok.addEventListener("click", send);
+    text.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send();
+    });
+    cancel.addEventListener("click", () => closeModal(null));
+    const title = `Answer #${t.id}`;
+    openModal(
+      el(
+        "div",
+        { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
+        el("div", { class: "modal-head" }, el("h2", { text: title })),
+        el("div", { class: "modal-body" }, el("p", { class: "human-q", text: question || t.title }), text),
+        el("div", { class: "modal-foot" }, el("span"), el("div", { class: "row-actions" }, cancel, ok))
+      ),
+      (r) => resolve(r || null)
+    );
+    text.focus();
   });
 }
 

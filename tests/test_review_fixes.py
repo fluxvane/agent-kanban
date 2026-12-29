@@ -107,7 +107,8 @@ class TestPresenceIsPerUser(AuthzCase):
         _, mine = self.run_as("editor", lambda: k.agents(board="*"))
         self.assertEqual([a["name"] for a in mine], ["W1"])
         self.assertEqual(mine[0]["user"], "editor@example.com")
-        _, every = self.run_as("owner", lambda: k.agents(board="*"))
+        with self.as_system():
+            every = k.agents(board="*")
         self.assertEqual(
             sorted(a["user"] for a in every if a["name"] == "W1"),
             ["admin@example.com", "editor@example.com"],

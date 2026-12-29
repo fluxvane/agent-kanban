@@ -96,14 +96,16 @@ def handle_get(h, path, q):
         api, prov = _configured((q.get("provider") or ["gitlab"])[0])
         query = (q.get("q") or [""])[0].strip()[:200]
         # A GitHub repository without the App's events (linked by an operator, or the App was removed) can be added.
-        linked = {
-            (r["host"], r["path"].lower())
+        # The provider's id decides: after a rename the board may still have the old path. Without an id, the path does.
+        linked = [
+            r["external_id"] or (r["host"], r["path"].lower())
             for r in repos.list_repos(board)
             if r["provider"] == prov.name and (r["webhook"] or prov.name == "gitlab")
-        }
+        ]
         projects = api.list_projects(_token(h, prov.name), query)
         for p in projects:
-            p["linked"] = tuple(x.lower() for x in repos.parse_repo(p["url"], prov.name)[1:]) in linked
+            host_path = tuple(x.lower() for x in repos.parse_repo(p["url"], prov.name)[1:])
+            p["linked"] = str(p["id"]) in linked or host_path in linked
         out = {"projects": projects}
         if api is github_app:
             out["install_url"] = github_app.install_url()

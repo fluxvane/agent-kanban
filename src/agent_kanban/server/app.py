@@ -8,6 +8,7 @@ SIGTERM drains and exits 0. Stdlib only."""
 
 import fnmatch
 import gzip
+import hashlib
 import html
 import json
 import mimetypes
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from agent_kanban import __version__, config
 from agent_kanban import core as k
-from agent_kanban.auth import authlimit, authz, oauth, sessions
+from agent_kanban.auth import authlimit, authz, identity, oauth, sessions
 from agent_kanban.core.transitions import WORKER_TRANSITIONS
 from agent_kanban.integrations import merge_poller, notify, webhooks
 from agent_kanban.server import mcp_http, rpc, runtime
@@ -44,6 +45,8 @@ from agent_kanban.server.net import (  # noqa: F401  (client_ip: authlimit finds
     public_url,
     require_ipv4_host,
 )
+from agent_kanban.server.routes import admin as admin_routes
+from agent_kanban.server.routes import assist as assist_routes
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
 from agent_kanban.server.routes import oauth as oauth_routes
@@ -83,6 +86,7 @@ ROUTE_AUTH = {
     ("GET", "/api/health"): "any",
     ("GET", "/api/me"): "any",
     ("GET", "/api/meta"): "any",
+    ("GET", "/api/admin/usage"): "any",  # a super admin only, checked in core/usage.py
     ("GET", "/api/boards"): "read",
     ("GET", "/api/board"): "read",
     ("GET", "/api/needs-me"): "read",
@@ -91,6 +95,7 @@ ROUTE_AUTH = {
     ("GET", "/api/docs/*"): "read",
     ("GET", "/api/releases"): "read",
     ("GET", "/api/release"): "read",
+    ("GET", "/api/roadmap"): "read",
     ("GET", "/api/history"): "read",
     ("GET", "/api/agent-log"): "read",
     ("GET", "/api/task/*"): "read",
@@ -99,9 +104,13 @@ ROUTE_AUTH = {
     ("GET", "/api/stream"): "read",
     ("GET", "/api/boards/*/members"): "admin",
     ("GET", "/api/boards/*/connect/projects"): "admin",
-    ("GET", "/api/boards/*"): "read",
+    ("GET", "/api/boards/*/repos"): "read",
+    ("GET", "/api/boards/*"): "read",  # `*` also matches "/": keep it below the longer patterns, the first match wins
     ("POST", "/api/boards"): "write",
+    ("PUT", "/api/boards/*/repos/*"): "admin",
     ("PUT", "/api/boards/*"): "admin",
+    ("DELETE", "/api/boards/*/repos/*"): "admin",
+    ("DELETE", "/api/boards/*/connect"): "admin",
     ("DELETE", "/api/boards/*"): "admin",
     ("POST", "/api/boards/*/rename"): "admin",
     ("POST", "/api/boards/*/archive"): "admin",
@@ -109,8 +118,10 @@ ROUTE_AUTH = {
     ("POST", "/api/boards/*/connect"): "admin",
     ("POST", "/api/boards/*/repos"): "admin",
     ("POST", "/api/docs/*"): "write",
+    ("DELETE", "/api/docs/*"): "admin",
     ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
+    ("POST", "/api/assist"): "write",
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
     ("POST", "/api/blocker-kind"): "write",
@@ -143,8 +154,8 @@ EXTRA_WRITE = {
 MACHINE_PATHS = frozenset({"/mcp", "/api/rpc"})
 # Served without credentials: the static shell, and the paths other subsystems authenticate themselves
 # (health probes, signature-checked webhooks, the login flow).
-EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide"})
-# /guide: public client/MCP setup page
+EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide", "/privacy"})
+# /guide: public client/MCP setup page; /privacy: public privacy policy
 EXEMPT_PREFIXES = ("/static/", "/healthz", "/readyz", "/hooks/", "/auth/", *oauth_routes.PREFIXES)
 
 
@@ -179,6 +190,7 @@ def meta_payload():
             "bucket": cfg["bucket"],
             "upload_max_bytes": MAX_UPLOAD_BYTES,
         },
+        "llm": assist_routes.meta(),
     }
 
 
@@ -207,6 +219,7 @@ def _jobs():
         auth_routes.purge_flows()
         sessions.purge_expired()
         oauth.purge_expired()
+        identity.purge_activity()
         connect.purge_grants()
 
     return [
@@ -356,25 +369,55 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         lands in between only makes the next request see a newer tag."""
         etag = _etag(self.path + extra)
         if etag and _if_none_match(self.headers.get("If-None-Match"), etag):
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Vary", "Accept-Encoding")
-            self.end_headers()
-            return
+            return self._send_not_modified(etag)
         self._send(200, build(), etag=etag)
 
-    def _send_file(self, path, csp=False, fill=None, cache="no-cache"):
+    def _send_hashed(self, body):
+        """_send_tagged() for an answer the change token does not cover: the tag is a hash of `body`, which was built
+        for this caller. So a 304 saves the transfer, not the query, and only ever confirms what the 200 would say."""
+        etag = '"' + hashlib.sha256(body.encode()).hexdigest()[:32] + '"'
+        if _if_none_match(self.headers.get("If-None-Match"), etag):
+            return self._send_not_modified(etag)
+        self._send(200, body, etag=etag)
+
+    def _send_not_modified(self, etag):
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+
+    def _send_file(self, path, csp=False, fill=None, cache="no-cache", compress=False):
         with open(path, "rb") as f:
             b = f.read()
         for marker, value in (fill or {}).items():
             b = b.replace(marker.encode(), html.escape(value).encode())
+        ctype = _ctype_for(path)
+        compressible = compress and ctype in ("text/css", "text/javascript", "image/svg+xml")
+        gz = compressible and len(b) > GZIP_MIN_BYTES and _accepts_gzip(self)
+        etag = '"' + hashlib.sha1(b).hexdigest()[:20] + ("-gzip" if gz else "") + '"'
+        if _if_none_match(self.headers.get("If-None-Match"), etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", cache)
+            if compressible:
+                self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+        if gz:
+            b = gzip.compress(b, 6, mtime=0)
         self.send_response(200)
-        self.send_header("Content-Type", _ctype_for(path) + "; charset=utf-8")
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache)
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("ETag", etag)
         if csp:
             self.send_header("Content-Security-Policy", CSP)
             self.send_header("X-Frame-Options", "DENY")
@@ -405,7 +448,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         idp_return = self.command == "GET" and path in ("/auth/callback", repo_routes.CALLBACK)
         opens_shell = (
             self.command == "GET"
-            and path in ("/", "/index.html", "/guide", "/oauth/authorize", "/oauth/consent", "/auth/login")
+            and path in ("/", "/index.html", "/guide", "/privacy", "/oauth/authorize", "/oauth/consent", "/auth/login")
             and self.headers.get("Sec-Fetch-Mode") == "navigate"
             and self.headers.get("Sec-Fetch-Dest") == "document"
         )
@@ -474,7 +517,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             self.close_connection = True
             self._send(400, '{"error":"bad content-length"}')
             return False
-        if n > (MAX_UPLOAD_BYTES if self.path.partition("?")[0] == UPLOAD_PATH else MAX_BODY_BYTES):
+        carries_images = self.path.partition("?")[0] in (UPLOAD_PATH, assist_routes.PATH)
+        if n > (MAX_UPLOAD_BYTES if carries_images else MAX_BODY_BYTES):
             self.close_connection = True
             self._send(413, '{"error":"body too large"}')
             return False
@@ -518,19 +562,22 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return EXTRA_GET[path](self)
         if path in ("/", "/index.html"):
             return self._send_file(os.path.join(STATIC_DIR, "index.html"), csp=True)
-        if path == "/guide":  # the version is the only server-side value; guide.js fills in the address
-            return self._send_file(os.path.join(STATIC_DIR, "guide.html"), csp=True, fill={"{{VERSION}}": __version__})
+        if path in ("/guide", "/privacy"):  # guide.js fills in the address on /guide
+            page = "guide.html" if path == "/guide" else "privacy.html"
+            return self._send_file(os.path.join(STATIC_DIR, page), csp=True, fill={"{{VERSION}}": __version__})
         if path.startswith("/static/"):
             p = _static_path(path[len("/static/") :])
             if p is None:
                 return self._send(404, '{"error":"not found"}')
-            return self._send_file(p)
+            return self._send_file(p, compress=True)
         if path == "/api/health":
             p = authz.effective()
             out = {"ok": True, "version": __version__, "db": _db.describe() if p.kind == "system" else ""}
-            if p.kind == "system" or (p.is_owner and p.kind != "token"):  # process details: operators only
+            if p.kind == "system" or p.super_admin:  # process details: operators only
                 out.update(schema_version=k.LATEST_SCHEMA, pid=os.getpid(), leader=runtime.is_leader())
             return self._send(200, k.dumps(out))
+        if admin_routes.handle_get(self, path):
+            return
         if path == "/api/me":
             return self._send(200, k.dumps(authz.me()))
         if path == "/api/meta":
@@ -615,7 +662,9 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
                 return
             if doc_routes.dispatch_write(self, method, path, a) or self._boards_write(method, path, a):
                 return
-            if release_routes.dispatch_write(self, method, path, a):
+            if release_routes.dispatch_write(self, method, path, a) or assist_routes.dispatch_write(
+                self, method, path, a
+            ):
                 return
             if method != "POST":
                 return self._members_write(method, a)

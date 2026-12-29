@@ -68,7 +68,15 @@ from agent_kanban.core.claims import (  # noqa: F401
     set_blocker_kind,
     update,
 )
-from agent_kanban.core.docs import DOC_KINDS, DOC_STATUSES, get_doc, list_docs, write_doc  # noqa: F401
+from agent_kanban.core.docs import (  # noqa: F401
+    DOC_KINDS,
+    DOC_STATUSES,
+    delete_doc,
+    get_doc,
+    list_docs,
+    list_revisions,
+    write_doc,
+)
 from agent_kanban.core.hierarchy import TYPES  # noqa: F401  (re-export)
 from agent_kanban.core.ops import (  # noqa: F401
     _op_replay,
@@ -107,11 +115,15 @@ from agent_kanban.core.releases import (  # noqa: F401
     list_releases,
     write_release,
 )
+from agent_kanban.core.roadmap import roadmap_plan  # noqa: F401
 from agent_kanban.core.tasks import (  # noqa: F401
     _TABLE_OPTIONAL,
     HYDRATE_STMTS,
+    NEW_STATUSES,
     TASK_STMTS,
     _apply_mr_state,
+    _docs_from,
+    _docs_stmt,
     _get_task,
     _hydrate,
     _hydrate_stmts,
@@ -121,6 +133,7 @@ from agent_kanban.core.tasks import (  # noqa: F401
     _task_from,
     _task_stmts,
     add_task,
+    check_new_status,
     compact,
     compact_list_item,
     count_tasks,
@@ -131,6 +144,7 @@ from agent_kanban.core.tasks import (  # noqa: F401
     mr_links_for_sync,
     preview_descriptions,
     project_fields,
+    read_task,
     set_mr_state,
     sync_mr_state,
     task_board,

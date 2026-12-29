@@ -213,8 +213,8 @@ class TestBadCredentialsAreCheap(AuthzCase):
         self.assertIsNotNone(authz.authenticate(f"Bearer {self.bearers['wtoken']}", None))
 
 
-class TestHealthDetailsForOwners(AuthzCase):
-    """N-08: process details of /api/health (pid, schema version, leader) are for owners, not every signed-in user."""
+class TestHealthDetailsForSuperAdmins(AuthzCase):
+    """N-08: process details of /api/health (pid, schema version, leader) are for super admins, not every signed-in user."""
 
     def health(self, header):
         with WebServer() as web:
@@ -229,8 +229,9 @@ class TestHealthDetailsForOwners(AuthzCase):
                 self.assertEqual(set(body), {"ok", "version", "db"})
                 self.assertEqual(body["db"], "")
 
-    def test_owners_see_the_details(self):
-        status, _, body = self.health(f"Cookie: {self.cookies['owner']}")
+    def test_super_admins_see_the_details(self):
+        with mock.patch.dict(os.environ, {"KANBAN_AUTH_SUPER_ADMINS": "admin@example.com"}):
+            status, _, body = self.health(f"Cookie: {self.cookies['admin']}")
         self.assertEqual(status, 200)
         self.assertTrue({"pid", "schema_version", "leader"} <= set(body))
 

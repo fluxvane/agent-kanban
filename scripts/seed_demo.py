@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import time
+from datetime import date, timedelta
 
 URL_ENV = "KANBAN_DATABASE_URL"
 SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
@@ -179,6 +180,52 @@ Notes: <b>html</b> must render as text, not markup."""
     k.add_task("Old experiment", lane="worker", status="cancelled", board="acme-demo")
     k.add_task("Archive 2024 albums", lane="worker", status="done", board="acme-demo")
 
+    # deadlines for the Calendar tab, around the day it is seeded
+    dated = [
+        ("Fix EXIF rotation on upload", -2),
+        ("Approve new pricing tier", 0),
+        ("Migrate album shares to v2 API", 0),
+    ]
+    dated += [("Add retry to S3 uploads", 1), ("Review: face-tagging opt-out", 3), ("Support HEIC uploads", 9)]
+    ids = {t["title"]: t["id"] for t in k.list_tasks(board="acme-demo", include_backlog=True)}
+    for title, days in dated:
+        k.update(ids[title], "OWNER", due_date=(date.today() + timedelta(days=days)).isoformat())
+
+    # releases around the day it is seeded, for the Roadmap tab: one late, one at risk, one on track, one shipped
+    def day(offset):
+        return (date.today() + timedelta(days=offset)).isoformat()
+
+    for name, first, last, goal in (
+        ("2.4", -50, -4, "Uploads that never lose a photo"),
+        ("2.5", -20, 24, "Album sharing without an account"),
+        ("Mobile beta", -5, 60, "The viewer on phones"),
+        ("2.3", -80, -40, "Faster search"),
+    ):
+        k.write_release(
+            name, "MAIN", board="acme-demo", create=True, start_date=day(first), target_date=day(last), goal=goal
+        )
+    k.write_release("Pricing page", "MAIN", board="acme-demo", create=True, target_date=day(2))
+    k.write_release("Someday", "MAIN", board="acme-demo", create=True)
+    for release, title, status, kind, due in (
+        ("2.4", "Resume interrupted uploads", "done", "story", -10),
+        ("2.4", "Upload hangs on a slow network", "todo", "bug", -5),
+        ("2.4", "Keep EXIF data on resize", "done", "task", -12),
+        ("2.5", "Share links with an expiry date", "done", "story", -3),
+        ("2.5", "Shared album shows deleted photos", "todo", "bug", 4),
+        ("2.5", "Revoke a share link", "todo", "story", 12),
+        ("2.5", "Limit links per plan", "todo", "task", None),
+        ("Mobile beta", "Pinch to zoom", "done", "story", -1),
+        ("Mobile beta", "Swipe between photos", "todo", "story", 20),
+        ("Pricing page", "Compare the plans", "done", "task", -1),
+        ("2.3", "Index the captions", "done", "task", -45),
+        (None, "Login loops on an expired session", "todo", "bug", None),
+        (None, "Renew the TLS certificate", "todo", "task", 3),
+    ):
+        k.add_task(
+            title, board="acme-demo", type=kind, status=status, release=release, due_date=day(due) if due else None
+        )
+    k.write_release("2.3", "MAIN", board="acme-demo", status="released")
+
     # stale agents holding open tasks
     t = k.add_task("Stale holder: thumbnail worker", lane="worker", board="acme-demo")
     k.claim("W_STALE1", task_id=t["id"])
@@ -219,7 +266,9 @@ Notes: <b>html</b> must render as text, not markup."""
     print(f"seeded {where}" + (f" (schema {a.schema})" if a.schema else ""))
     for r in counts:
         print(f"  {r['status']}: {r['n']}")
-    print(f"serve with: {URL_ENV}='{_public(info)}' (+ password=...) uv run agent-kanban serve --port 18765")
+    print(
+        f'serve with (add password=... if needed):\n{URL_ENV}="{_public(info)}" uv run agent-kanban serve --port 18765'
+    )
     return 0
 
 

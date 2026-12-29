@@ -15,6 +15,7 @@ from contextlib import contextmanager
 
 from agent_kanban import core as _k  # the _now seam, see core/__init__.py
 from agent_kanban.auth import authz
+from agent_kanban.core.redact import redact
 from agent_kanban.core.transitions import PRIVILEGED, role_of
 
 BOARD_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -172,7 +173,8 @@ def _session(write):
 def ensure_stmt(name, description="", returning=False):
     """Statement that creates the board with default lanes if it does not exist yet. A board created
     on behalf of a user records `owner_user_id` and makes the creator (plus every `[auth]
-    bootstrap_admins` user that already exists) an admin member, in the same statement.
+    bootstrap_admins` user that already exists) an admin member, in the same statement. One the operator
+    creates (SYSTEM: the CLI on the server, or no auth) belongs to the `[auth] owners` who signed in before.
     `returning=True` makes the statement yield one row (the name) only when it created the board."""
     creator, admin_emails = authz.board_creation_stamp()
     insert = (
@@ -180,19 +182,17 @@ def ensure_stmt(name, description="", returning=False):
         "ON CONFLICT (name) DO NOTHING"
     )
     args = (name, json.dumps(DEFAULT_LANES), _k._now(), creator, description)
-    if creator is None and not admin_emails:
-        return (insert + (" RETURNING name" if returning else ""), args)
     members = (
         "INSERT INTO board_members(board, user_id, role) SELECT ins.name, u.id, 'admin' FROM ins "
-        "JOIN users u ON u.id = %s::bigint OR lower(u.email) = ANY(%s::text[]) "
+        "JOIN users u ON u.id = %s::bigint OR lower(u.email) = ANY(%s::text[]) OR (%s AND u.is_owner) "
         "ON CONFLICT (board, user_id) DO NOTHING"
     )
     if returning:
         return (
             f"WITH ins AS ({insert} RETURNING name), m AS ({members}) SELECT name FROM ins",
-            (*args, creator, admin_emails),
+            (*args, creator, admin_emails, creator is None),
         )
-    return (f"WITH ins AS ({insert} RETURNING name) {members}", (*args, creator, admin_emails))
+    return (f"WITH ins AS ({insert} RETURNING name) {members}", (*args, creator, admin_emails, creator is None))
 
 
 def ensure_board(c, name):
@@ -393,7 +393,7 @@ def _valid_name(name):
 def _description(value):
     if not isinstance(value, str):
         raise ValueError("description must be a string")
-    value = value.strip()
+    value = redact(value.strip())[0]
     if len(value) > DESCRIPTION_MAX:
         raise ValueError(f"description is too long ({len(value)} > {DESCRIPTION_MAX} characters)")
     return value

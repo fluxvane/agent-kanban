@@ -16,7 +16,7 @@ class TestGzip(TempDBTestCase):
         for i in range(12):
             k.add_task(f"task {i}", description="lorem ipsum " * 30, board="b1")
 
-    def get(self, web, path, accept=None):
+    def get(self, web, path, accept=None, inm=None):
         # WebServer.request already sends Accept-Encoding: identity via http.client
         conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=HANG_GUARD_SECS)
         try:
@@ -24,6 +24,8 @@ class TestGzip(TempDBTestCase):
             conn.putheader("Host", f"127.0.0.1:{web.port}")
             if accept is not None:
                 conn.putheader("Accept-Encoding", accept)
+            if inm is not None:
+                conn.putheader("If-None-Match", inm)
             conn.endheaders()
             res = conn.getresponse()
             return res.status, dict(res.getheaders()), res.read()
@@ -63,7 +65,7 @@ class TestGzip(TempDBTestCase):
         self.assertNotIn("Content-Encoding", headers)
         json.loads(raw)
 
-    def test_304_is_unaffected_and_static_files_are_not_gzipped(self):
+    def test_304_is_unaffected_and_static_assets_are_gzipped_and_revalidated(self):
         with WebServer() as web:
             _, headers, _ = self.get(web, "/api/board?board=b1", "gzip")
             conn = http.client.HTTPConnection("127.0.0.1", web.port, timeout=HANG_GUARD_SECS)
@@ -77,8 +79,16 @@ class TestGzip(TempDBTestCase):
             self.assertEqual(res.read(), b"")
             self.assertEqual(res.getheader("Vary"), "Accept-Encoding")
             conn.close()
-            _, h, _ = self.get(web, "/static/app.js", "gzip")
-            self.assertNotIn("Content-Encoding", h)
+            _, plain_h, plain = self.get(web, "/static/app.js")
+            st, h, raw = self.get(web, "/static/app.js", "gzip")
+            self.assertEqual(st, 200)
+            self.assertEqual(h["Content-Encoding"], "gzip")
+            self.assertEqual(h["Vary"], "Accept-Encoding")
+            self.assertEqual(gzip.decompress(raw), plain)
+            self.assertNotEqual(h["ETag"], plain_h["ETag"])
+            st, h304, raw304 = self.get(web, "/static/app.js", "gzip", h["ETag"])
+            self.assertEqual((st, raw304), (304, b""))
+            self.assertEqual(h304["ETag"], h["ETag"])
             _, h, _ = self.get(web, "/", "gzip")
             self.assertIn("Content-Security-Policy", h)
             self.assertNotIn("Content-Encoding", h)

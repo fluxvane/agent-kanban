@@ -1,6 +1,6 @@
 "use strict";
-/* The Roadmap tab (releases in date order, their progress and blockers, create and edit), and what the drawer and the
-   backlog use to put cards into a release.
+/* The Roadmap tab: its "Releases" view (every release in date order, its progress and blockers, create and edit), and
+   what the drawer and the backlog use to put cards into a release. The Plan and Timeline views are in app-plan.js.
    Backend: GET /api/releases, GET /api/release, POST /api/releases. Loaded after app-docs.js. */
 
 const RELEASE_STATUS = { planned: "Planned", active: "Active", released: "Released", cancelled: "Cancelled" };
@@ -192,13 +192,12 @@ function releaseItem(r) {
 }
 
 function renderRoadmap() {
+  if (state.plan.view !== "releases") return renderPlan();
   const v = $("#view-roadmap");
   const { list, error } = roadmap;
   setBusy(v, !list && !error);
-  const add = fk("new", docBtn("plus", "New release", () => releaseDialog(null), "btn"));
-  add.id = "release-new";
   const where = state.board === "*" ? "all boards" : state.board;
-  const head = el("div", { class: "page-head" }, el("div", {}, el("h1", { text: "Roadmap" }), el("p", { text: `Releases of ${where} by target date; those without a date come last.` })), add);
+  const head = roadmapHead(`Every release of ${where} by target date; those without a date come last.`);
   const cancelled = (list || []).filter((r) => r.status === "cancelled").length;
   const toggle = cancelled
     ? fk(
@@ -226,6 +225,7 @@ function releaseDialog(r) {
   board.disabled = !!r || state.board !== "*";
   const name = el("input", { class: "input", maxlength: 80, value: r ? r.name : "", placeholder: "v1.0", autofocus: true });
   const date = el("input", { class: "input", type: "date", value: r ? r.target_date : "" });
+  const start = el("input", { class: "input", type: "date", value: r ? r.start_date : "" });
   const status = el("select", { class: "input" }, Object.entries(RELEASE_STATUS).map(([value, text]) => el("option", { value, text })));
   status.value = r ? r.status : "planned";
   const goal = el("textarea", { class: "input", rows: 3, maxlength: 500, value: r ? r.goal : "", placeholder: "What this release is for" });
@@ -251,14 +251,14 @@ function releaseDialog(r) {
   });
   const form = dialogForm(
     r ? `Edit release ${r.name}` : "New release",
-    [fld("Board", board), fld("Name", name), fld("Target date", date, el("span", { class: "fld-hint", text: "Leave empty when there is no date." })), fld("Status", status), fld("Goal", goal), fld("Doc", doc)],
+    [fld("Board", board), fld("Name", name), el("div", { class: "fld-pair" }, fld("Start date", start), fld("Target date", date)), el("span", { class: "fld-hint", text: "Both are optional. With both, the timeline shows a bar and compares progress with the time that has gone." }), fld("Status", status), fld("Goal", goal), fld("Doc", doc)],
     [cancelBtn(), el("button", { class: "btn btn-primary", type: "submit", text: r ? "Save" : "Create release" })]
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const title = name.value.trim();
     if (!title) return name.focus();
-    const body = { board: r ? r.board : board.value, release: r ? r.name : title, target_date: date.value, status: status.value, goal: goal.value, doc: doc.value };
+    const body = { board: r ? r.board : board.value, release: r ? r.name : title, start_date: start.value, target_date: date.value, status: status.value, goal: goal.value, doc: doc.value };
     if (!r) body.create = true;
     else if (title !== r.name) body.name = title;
     try {
@@ -276,7 +276,7 @@ function releaseDialog(r) {
         if (roadmap.open.delete(releaseKey(r))) roadmap.open.add(releaseKey({ board: r.board, name: out.release }));
         if (state.release === r.name) state.release = out.release;
       }
-      loadReleases().then(render).catch(fail);
+      Promise.all([loadReleases(), loadPlan()]).then(render).catch(fail);
       scheduleRefresh(0);
     } catch (err) {
       if ($("#modal").hidden) openModal(form); // keep what was typed

@@ -17,6 +17,7 @@ const EVENT = {
   blocker_kind: ["alert", "warn", "set the blocker reason"],
   redacted: ["shield", "warn", "had secrets redacted"],
   release: ["flag", "accent", "changed the release"],
+  due_date: ["calendar-days", "accent", "changed the deadline"],
   session_end: ["x", "", "ended their session"],
   deps: ["link", "", "changed the dependencies"],
   title: ["file", "", "renamed the task, which was"],
@@ -249,6 +250,15 @@ async function renderDrawer(id, quiet) {
     go.addEventListener("click", () => save(id, { status: "todo" }, `Moved #${id} to To do`));
     alerts.push(el("div", { class: "d-alert planned" }, icon("calendar"), el("div", {}, el("div", { text: "In the backlog: planned for later." }), el("div", { text: "Agents will not pick it up until it moves to To do." })), go));
   }
+  if (t.status === HUMAN) {
+    const asked = (t.events || []).find((e) => e.kind === "status:human" && e.message); // newest first
+    const go = el("button", { class: "btn btn-sm btn-primary", type: "button", text: "Answer" });
+    go.addEventListener("click", async () => {
+      const note = await answerDialog(t, asked && asked.message);
+      if (note) save(id, { status: "todo", note }, `#${id} answered, back in To do`);
+    });
+    alerts.push(el("div", { class: "d-alert human" }, icon("message"), el("div", { class: "grow" }, el("div", { text: asked ? `${asked.agent} asks:` : "Waiting for a person." }), asked ? el("div", { class: "human-q", text: asked.message }) : null), go));
+  }
   if (t.status === "paused" && t.paused_until)
     alerts.push(el("div", { class: "d-alert warn" }, icon("pause"), el("div", {}, el("span", { class: "until", "data-until": t.paused_until, text: "Resumes in " + dur(t.paused_until - now()) }), ` (${absTime(t.paused_until)})` + (t.resume_hint ? ` · will be handed back to ${t.resume_hint}` : ""))));
   if (t.reaped_at && t.status === "todo" && now() - t.reaped_at < 86400)
@@ -316,6 +326,8 @@ async function renderDrawer(id, quiet) {
     el("dd", {}, t.assignee ? avatar(t.assignee, p ? p.level : null) : null, assignee, names),
     el("dt", { text: "Priority" }),
     el("dd", {}, prio(t.priority), prioSel),
+    el("dt", { text: "Deadline" }),
+    el("dd", {}, dueField(t), isOverdue(t) ? el("span", { class: "tag due-tag late", text: "Overdue" }) : null),
     el("dt", { text: "Lane" }),
     el("dd", {}, laneSel),
     el("dt", { text: "Board" }),

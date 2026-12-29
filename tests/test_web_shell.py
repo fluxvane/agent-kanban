@@ -44,6 +44,31 @@ class TestShell(unittest.TestCase):
         src = (STATIC / "app.js").read_text()
         self.assertIn('if (state.tab === "history" && !historyData) loadHistory().then(render).catch(fail);', src)
 
+    def test_no_two_scripts_declare_the_same_global_name(self):
+        """The scripts share one global scope: a second `const x` stops its whole file from loading."""
+        page = (STATIC / "index.html").read_text()
+        owner = {}
+        for name in re.findall(r'<script src="/static/([a-z0-9_-]+\.js)"></script>', page):
+            src = (STATIC / name).read_text(encoding="utf-8")
+            names = re.findall(r"^(?:const|let|var|class|(?:async )?function\*?) (\w+)", src, re.M)
+            for group in re.findall(r"^(?:const|let|var) \{([^}]*)\} =", src, re.M):
+                names += [part.split(":")[-1].strip() for part in group.split(",") if part.strip()]
+            for declared in names:
+                self.assertIsNone(owner.get(declared), f"{declared} is declared in {owner.get(declared)} and {name}")
+                owner[declared] = name
+        self.assertGreater(len(owner), 200)
+
+    def test_number_keys_follow_the_tab_order(self):
+        """The first nine tabs open with the number of their place, and the help dialog lists them from the same table."""
+        tabs = re.search(r"const TABS = \[\n(.*?)\n\];", (STATIC / "app-state.js").read_text(), re.S)[1]
+        names = re.findall(r'^  \["([a-z]+)"', tabs, re.M)
+        self.assertEqual(names[9:], ["calendar"], "a tab after the ninth needs a key of its own: calendar has c")
+        self.assertEqual([names.index(t) + 1 for t in ("backlog", "agents", "docs")], [3, 4, 8], "documented keys")
+        src = (STATIC / "app.js").read_text()
+        self.assertIn("/^[1-9]$/.test(e.key) && TABS[e.key - 1]", src)
+        self.assertIn("switchTab(TABS[e.key - 1][0]);", src)
+        self.assertIn("TABS.slice(0, 9).map((_, i) => i + 1)", src)
+
     def test_hidden_checkbox_stays_inside_its_toggle(self):
         """An absolutely positioned input with no positioned ancestor escapes the scrolling filter bar and
         widens the page on phones."""

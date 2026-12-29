@@ -38,6 +38,7 @@
           <div class="user-id" id="user-id"></div>
           <!-- hook for the API-tokens page: add its link/button inside this element -->
           <div class="user-hook" id="menu-tokens-hook" data-hook="tokens"></div>
+          <button class="user-item" id="admin-btn" type="button" hidden>Admin</button>
           <button class="user-item" id="signout-btn" type="button">Sign out</button>
         </div>
       </div>
@@ -90,6 +91,8 @@
       <section id="view-boards" class="view view-boards" hidden aria-label="Boards"></section>
       <section id="view-docs" class="view view-docs" hidden aria-label="Docs"></section>
       <section id="view-roadmap" class="view view-roadmap" hidden aria-label="Roadmap"></section>
+      <section id="view-calendar" class="view view-calendar" hidden aria-label="Calendar"></section>
+      <section id="view-admin" class="view view-admin" hidden aria-label="Admin"></section>
       <section id="view-board-details" class="view view-boards view-bdetails" hidden aria-label="Board details"></section>
     </main>
 
@@ -119,6 +122,10 @@
 <script src="/static/app-repos.js"></script>
 <script src="/static/app-docs.js"></script>
 <script src="/static/app-roadmap.js"></script>
+<script src="/static/app-calendar.js"></script>
+<script src="/static/app-plan.js"></script>
+<script src="/static/app-assist.js"></script>
+<script src="/static/app-admin.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/tokens.js"></script>
 </body>

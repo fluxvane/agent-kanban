@@ -1,5 +1,7 @@
 """Agent presence (heartbeats into `presence`), timeline-only events, and the agents listing."""
 
+import re
+
 from agent_kanban import config
 from agent_kanban import core as _k  # test seams, see core/__init__.py
 from agent_kanban.auth import authz
@@ -139,10 +141,23 @@ def heartbeat(agent, task_id=None, note=None):
         return {"ok": True, "agent": agent, "ts": now}
 
 
+_EVENT_KIND_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+
+
+def _event_kind(kind):
+    """A kind is an identifier, not text: anything else, a secret included, is refused without repeating it."""
+    if not isinstance(kind, str) or not _EVENT_KIND_RE.fullmatch(kind) or redact(kind)[1]:
+        raise ValueError(
+            "event kind must be a short name (a-z, 0-9 and _, up to 40 characters); put text in the message"
+        )
+    return kind
+
+
 def add_event(task_id, agent, kind, message=""):
     """Append an event to a task's timeline without touching its status, lease or
     the agent's presence (e.g. a hook noting that a session ended)."""
     authz.effective()  # fail closed before touching the database
+    kind = _event_kind(kind)
     guard, gargs = authz.write_guard("t")
     with _session(write=True) as c:
         tid = int(task_id)

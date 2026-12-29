@@ -54,16 +54,16 @@ function bdRepos(d, admin) {
           return b;
         })
       : [];
-  const sec = section("Repositories", connect.length ? el("div", { class: "row-actions" }, connect) : null);
+  const sec = section("Repositories", "Merge request and pipeline states show on tasks as they happen.", connect.length ? el("div", { class: "row-actions" }, connect) : null);
   if (!data) {
     sec.append(skEl("div", "sk-row", [1]));
     return sec;
   }
   if (!data.repos.length) {
-    sec.append(el("p", { class: "muted", text: data.providers.length ? "Add a repository to show merge request and pipeline states on tasks as they happen." : "No repository is linked. Connecting GitHub or GitLab is not set up on this server." }));
+    sec.append(el("div", { class: "empty bd-empty" }, icon("pr"), el("p", { text: data.providers.length ? "No repository is linked yet." : "No repository is linked. Connecting GitHub or GitLab is not set up on this server." })));
     return sec;
   }
-  sec.append(el("ul", { class: "lane-list" }, data.repos.map((r) => repoRow(d, r, admin))));
+  sec.append(el("ul", { class: "repo-list bd-flush" }, data.repos.map((r) => repoRow(d, r, admin))));
   return sec;
 }
 

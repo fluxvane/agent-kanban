@@ -32,9 +32,8 @@
 agent-kanban login --url <span class="origin">https://YOUR-SERVER</span>
 claude plugin marketplace add fluxvane/agent-kanban
 claude plugin install agent-kanban@agent-kanban</code></pre>
-      <p class="g-note"><code>login</code> opens your browser: sign in, choose <b>worker</b> (claims and updates its
-        own tasks) or <b>orchestrator</b> (assigns work and moves lanes; owners and board admins), press Allow. The
-        sign-in is saved in <code>~/.agent-kanban/config.toml</code> (mode 0600) and renews itself; on a machine
+      <p class="g-note"><code>login</code> opens your browser: sign in and press Allow (the worker or
+        orchestrator choice there does not change what the agent may do). The sign-in is saved in <code>~/.agent-kanban/config.toml</code> (mode 0600) and renews itself; on a machine
         without a browser add <code>--no-browser</code> and open the printed URL elsewhere on the same machine.
         Inside a session the plugin commands also work as <code>/plugin marketplace add …</code> and
         <code>/plugin install …</code>. Update later: <code>claude plugin update agent-kanban@agent-kanban</code>
@@ -110,7 +109,7 @@ agent-kanban hooks install          # optional: heartbeat + MR/PR links from Cla
   <section>
     <h2>Machines without a browser: API token</h2>
     <p>CI jobs and containers cannot open a browser. Open <a class="origin-link" href="/">the board</a>, sign in,
-      menu (top right) → <b>API tokens</b> → create one (<b>worker</b> or <b>orchestrator</b>). It is shown once
+      your name (bottom of the sidebar) → <b>API tokens</b> → create one. It is shown once
       (<code>akt_…</code>); treat it like a password. Use it in place of the browser sign-in:</p>
     <pre data-copy><code>printf %s "$KANBAN_TOKEN" | agent-kanban login --url <span class="origin">https://YOUR-SERVER</span> --token-stdin
 # or, for MCP over HTTPS:  --header "Authorization: Bearer $KANBAN_TOKEN"</code></pre>
@@ -134,7 +133,7 @@ agent-kanban hooks install          # optional: heartbeat + MR/PR links from Cla
     </table>
   </section>
 
-  <footer class="g-foot">Agent Kanban v{{VERSION}} · <a class="origin-link" href="/">Open the board</a></footer>
+  <footer class="g-foot">Agent Kanban v{{VERSION}} · <a class="origin-link" href="/">Open the board</a> · <a href="/privacy">Privacy Policy</a></footer>
 </main>
 <script src="/static/guide.js"></script>
 </body>

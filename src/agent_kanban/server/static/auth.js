@@ -27,7 +27,12 @@ function onAuthRequired() {
   const gate = el("div", { class: "auth-gate", id: "auth-gate" }, card);
   card.append(el("span", { class: "logo auth-logo", "aria-hidden": "true" }), el("h1", { text: "Agent Kanban" }), el("p", { class: "auth-lead", text: "The task board for your AI agents. Sign in to continue." }));
   const guide = el("p", { class: "auth-note" }, el("a", { href: "/guide", text: "How to connect your agents (MCP setup)" }));
+  const privacy = el("p", { class: "auth-note" }, el("a", { href: "/privacy", text: "Privacy Policy" }));
   document.body.append(gate);
+  for (const node of document.body.children) {
+    if (node !== gate && node.id !== "toasts" && node.tagName !== "SCRIPT") node.inert = true;
+  }
+  gate.addEventListener("keydown", (e) => trapFocus(e, gate));
   const next = encodeURIComponent(location.pathname + location.search);
   fetch("/auth/providers")
     .then((r) => r.json())
@@ -45,7 +50,7 @@ function onAuthRequired() {
     })
     .catch(() => card.append(el("p", { class: "auth-note", text: "Could not load the sign-in options. Reload to retry." })))
     .finally(() => {
-      card.append(guide);
+      card.append(guide, privacy);
       authSite.then((s) => s.home_url && card.append(el("p", { class: "auth-note" }, el("a", { href: s.home_url, text: `← Back to ${s.home_label}` }))));
     });
 }
@@ -69,8 +74,10 @@ function renderUserMenu() {
   $("#user-id").replaceChildren(
     el("strong", { text: name }),
     u.email ? el("span", { class: "muted", text: u.email }) : el("span", { class: "muted", text: "No verified email" }),
-    auth.me.is_owner ? el("span", { class: "tag", text: "owner" }) : null
+    auth.me.super_admin ? el("span", { class: "tag", text: "super admin" }) : null
   );
+  $("#admin-btn").hidden = !auth.me.super_admin;
+  $("#admin-btn").addEventListener("click", () => switchTab("admin"));
   $("#user-menu").hidden = false;
   const pop = $("#user-pop");
   const toggle = (open) => {
@@ -193,6 +200,7 @@ async function authInit() {
   $("#members-btn").addEventListener("click", () => membersModal());
   renderUserMenu();
   updateControls();
+  render(); // the Admin tab, or away from it
   $("#f-board").addEventListener("change", updateControls);
   new MutationObserver(updateControls).observe($("#f-board"), { childList: true }); // options arrive after the first fetch
 }

@@ -6,6 +6,103 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrade notes
+- Migration v32 adds the `due_date` column to `tasks`. Existing tasks have no deadline.
+- Migration v33 adds a notify trigger for deleted docs. No existing data is changed.
+- `kanban_list` and `agent-kanban list` answer in the paged form above 100 matches, and `add` refuses some statuses (see
+  *Changed*). Files written by `doc export` now have a `base` line: `agent-kanban` 0.9.0 and older cannot push them.
+- Migration v34 adds the `start_date` column to `releases` and an index on the archived tasks.
+- **An owner (`KANBAN_AUTH_OWNERS`) no longer sees every board.** Migration v35 makes each owner a member of the boards
+  they created and of the installation's boards that have no member. On other boards, and for other people's tasks on a
+  shared board, they now see what any member sees. It also adds the table `user_activity`.
+- On a server with customers, leave `KANBAN_AUTH_BOOTSTRAP_ADMINS` empty: it still puts its addresses on every board. Somebody
+  who was in it keeps those boards also as a super admin: see "Super admin" in `docs/OPERATIONS.md`.
+
+### Added
+- **A super admin and an Admin page.** The addresses in `KANBAN_AUTH_SUPER_ADMINS` can see how many people use the server,
+  how many were active by day, week and month, and one line per person (name, email, joined, last active, number of
+  boards and open tasks). Never a board name, a task title or content, and the role opens no board. Everybody else is an
+  ordinary user. See "Super admin" in `docs/OPERATIONS.md`.
+- **Smart create: AI help in the New task dialog.** Write a few words in any language or add a screenshot, and get a title,
+  a structured description and a type in English to check. *Translate to English* changes the language only,
+  and *Format Markdown* the layout only. It fills in the form, can be undone, and creates nothing by itself. Off until an
+  operator sets `KANBAN_LLM_BASE_URL` and `KANBAN_LLM_MODEL` (any service with an OpenAI-style chat API). See "Smart create" in `docs/OPERATIONS.md`.
+- **A `human` status for work that waits for a person.** An agent that needs a decision, an access or a manual step moves
+  its task there and must say in the note what it needs. These tasks come first in the Inbox, with the question, and have
+  their own column on the board. **Answer** writes your text into the task and sends it back to To do. Agents never claim
+  them and they never go stale. You can create a task there too (`add --status human`, `kanban_add status="human"`,
+  "Add to: Human"). See "Human" in `docs/OPERATIONS.md`. No migration.
+- **Delete a doc** with its whole history, from its page or with `agent-kanban doc delete SLUG --yes`, for text that must
+  not stay. If somebody deletes a doc you are editing, your text stays and can be saved as a new doc. A board whose docs are deleted can be deleted too. Migration v33.
+- **Agents can read the history of a doc**: `kanban_doc_get history=true` and `agent-kanban doc history SLUG`.
+- `agent-kanban doc push --remove-task ID` unlinks a task.
+- **Agents can read archived tasks.** `kanban_get` and `agent-kanban show` answered `null` for a task that `gc` had moved
+  to the archive, as if it never existed. They now return it, marked `archived: true`.
+- **Tasks can have a deadline**, a calendar day: `agent-kanban add|update --due YYYY-MM-DD` (`''` clears it), `due_date`
+  on `kanban_add` and `kanban_update`, and the web UI's task panel and New task dialog. Lists and cards show it, and every
+  change is an event on the task.
+- **The Roadmap shows the plan of a quarter or a year.** *Plan*: how much is done against how much time has gone, what is
+  overdue, due soon, blocked or a bug, and every task under its release with its status, assignee and deadline.
+  *Timeline*: the releases as bars with their progress, the deadlines of their tasks and today. Each release is on
+  track, at risk or off track, computed from its tasks, and says why. The list of all releases stays as *Releases*.
+- **Releases can have a start date**: `agent-kanban release add|update --start`, `start_date` on `kanban_release_write`,
+  and the release dialog.
+- **Calendar tab in the web UI** (key `c`): tasks on the day of their deadline, as Today, Week or Month. Open tasks past
+  their deadline are marked overdue and listed first under Today. It shares the filters of the Board.
+- A public `/privacy` page describing the data the application processes, linked from the sign-in screen, setup
+  guide and OAuth consent screen.
+
+### Changed
+- **A compact task list stops at 100 tasks.** `kanban_list` and `agent-kanban list` without `full` or a limit
+  returned every matching task: 137 KB for the 769 active tasks of one server, more than an agent can read in one
+  reply. Up to 100 matches the answer is unchanged. Above that it is the first 100 in the paged form that `full`
+  and `limit` already use, `{tasks,total,limit,offset}` (in text mode a `showing 100 of N` footer); read on with
+  `offset` / `--offset`. `offset` alone now pages too. A compact `since` poll is still capped only by an explicit `limit`.
+- **A long section of a doc is cut like a long doc.** Over 20,000 characters, `section` answers with the start of the
+  section and the outline of its subsections; `full=true` / `--full` gives all of it. Asking for the title section used to
+  return the whole doc, up to 256 KiB.
+- **A new task starts in `todo`, `backlog` or `human`.** `kanban_add` refuses any other status, and `agent-kanban add --status` also
+  takes `claimed` and `in_progress` together with `--assignee`. A task could be created `blocked` without a reason, or
+  `done`; move it there with an update instead.
+- **A very long note is cut in the short answers** of claim, update and `show`, after 500 characters. `kanban_get` and
+  `show --full` return all of it.
+- **The Docs list shows 50 docs at a time**, says how many match, and loads more on request. A search used to load the
+  full text of every match on the board.
+- The board details page shows one section at a time (Overview, General, Lanes, Repositories, Members) behind a menu, and
+  a link can open a section directly. Renaming a board moved out of the danger zone.
+- Static CSS, JavaScript and SVG assets now use ETag revalidation and gzip compression.
+- Modal dialogs trap keyboard focus and make background content inert; Inbox rows also open with Space.
+
+### Fixed
+- **`doc push` no longer undoes changes made on the board.** Pushing an exported file sent its kind, status and task
+  links as they were at the export, which revived replaced plans and restored removed links. The export now remembers
+  them (`base` in the header) and a push sends only what the file changed; a task taken out of `tasks` is unlinked.
+- **A stale `base_rev` is refused when only the title changed**, so two people renaming a doc no longer overwrite each other.
+- `doc push` says which task links it changed instead of `unchanged`, and `doc export` onto an existing file is an error
+  instead of a traceback.
+- **Secrets are removed from board descriptions** before storing, as in tasks and docs. Text stored earlier is not
+  changed: save such a description again. The `kind` of an event must be a short name.
+- `format=table` together with `fields` crashed when `fields` left out a standard column. The columns are now the fields
+  asked for.
+- `total` counts only the changed tasks when a `since` poll is paged.
+- `agent-kanban ... | head` ends quietly instead of printing `Broken pipe`.
+- **An open Docs page no longer downloads the whole doc on every board event.** The docs API answers 304 when nothing
+  the reader sees has changed.
+- **A doc editor you have not typed in follows the newest revision** instead of reporting a conflict, and "Replaced by"
+  lists only active docs.
+- The New task dialog keeps its size when a possible parent has a long title. It used to grow with it and run off the
+  screen.
+- **Number keys open every tab:** `5` Metrics, `6` History and `7` Boards did nothing.
+- **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
+  its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states
+  froze and merged MRs stopped closing tasks while the board still showed a recent "Last event". An event that does not
+  match the linked repository no longer counts as one and is logged as a warning. Adding a renamed repository again
+  updates it instead of linking it twice.
+- **Errors of notifications and the merge poller are in the server log** (JSON with `LOG_FORMAT=json`), not only in
+  `<KANBAN_HOME>/web.log`. They never contain the Slack webhook URL.
+- **Documentation:** an expired lease does not return a task to `todo`: the task turns stale and another agent takes it with
+  a forced claim. Settings for notifications, the merge poller, MR sync and identity providers are now documented.
+
 ## [0.9.0] - 2026-12-28
 
 ### Upgrade notes

@@ -1,4 +1,4 @@
-"""/guide: the public MCP / client setup page of a hosted server, and the pointers to it (`login`)."""
+"""/guide and /privacy: the public setup and privacy pages of a hosted server, and the pointers to them."""
 
 import json
 import os
@@ -10,6 +10,8 @@ from unittest import mock
 from agent_kanban.server import app as server
 from tests.helpers import WebServer
 from tests.test_remote_e2e import RemoteCase, remote_env
+
+STATIC = Path(__file__).resolve().parent.parent / "src" / "agent_kanban" / "server" / "static"
 
 
 class TestGuidePage(unittest.TestCase):
@@ -55,6 +57,40 @@ class TestGuidePage(unittest.TestCase):
         with WebServer() as web:
             self.assertEqual(web.request("GET", "/guide", headers=nav)[0], 200)
             self.assertEqual(web.request("GET", "/guide", headers={**nav, "Sec-Fetch-Dest": "iframe"})[0], 403)
+
+
+class TestPrivacyPage(unittest.TestCase):
+    def test_served_publicly_even_when_auth_is_required(self):
+        self.assertEqual(server.route_class("GET", "/privacy"), "exempt")
+        with mock.patch.dict(os.environ, {"KANBAN_AUTH": "required"}), WebServer() as web:
+            status, headers, body = web.request("GET", "/privacy")
+        self.assertEqual(status, 200, body)
+        self.assertTrue(headers["Content-Type"].startswith("text/html"))
+        self.assertIn("script-src 'self'", headers.get("Content-Security-Policy", ""))
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+        page = body.decode()
+        for needle in (
+            "Privacy Policy",
+            "Data we process",
+            "Retention",
+            "github.com/fluxvane/agent-kanban/security/policy",
+            "/static/brand.css",
+        ):
+            self.assertIn(needle, page)
+        self.assertNotIn("{{VERSION}}", page)
+        self.assertNotRegex(body, rb"<script\b")
+
+    def test_linked_from_the_public_and_sign_in_pages(self):
+        for asset in ("guide.html", "consent.html"):
+            with self.subTest(asset=asset):
+                self.assertIn('href="/privacy"', (STATIC / asset).read_text(encoding="utf-8"))
+        self.assertIn('href: "/privacy"', (STATIC / "auth.js").read_text(encoding="utf-8"))
+
+    def test_a_link_from_another_site_opens_it_but_framing_does_not(self):
+        nav = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        with WebServer() as web:
+            self.assertEqual(web.request("GET", "/privacy", headers=nav)[0], 200)
+            self.assertEqual(web.request("GET", "/privacy", headers={**nav, "Sec-Fetch-Dest": "iframe"})[0], 403)
 
 
 class TestLoginPointsAtTheGuide(RemoteCase):

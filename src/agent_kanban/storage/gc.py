@@ -28,7 +28,7 @@ from agent_kanban import config
 from agent_kanban.core.docs import KEEP_REVISIONS
 from agent_kanban.storage import db as _db
 
-OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "blocked", "paused")
+OPEN = ("todo", "claimed", "in_progress", "waiting_ci", "review", "human", "blocked", "paused")
 OPS_TTL_SECS = 24 * 3600
 WEBHOOK_DELIVERY_TTL_SECS = 7 * 24 * 3600
 REPO_MR_TTL_SECS = 90 * 24 * 3600
@@ -104,11 +104,12 @@ def run(dry_run=False, now=None):
     cfg = settings()
     if dry_run:
         return {**plan(now), "dry_run": True}
-    from agent_kanban.auth import sessions
+    from agent_kanban.auth import identity, sessions
     from agent_kanban.server.routes import auth as auth_routes
 
     auth_routes.purge_flows()  # expired login flows and sessions: tiny tables, not part of the task counts
     sessions.purge_expired()
+    identity.purge_activity()
     before = plan(now)["counts"]
     if not any(before.values()):
         return {"db": _db.describe(), "counts": before, "archived": 0}

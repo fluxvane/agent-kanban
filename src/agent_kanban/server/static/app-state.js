@@ -19,7 +19,10 @@ const state = {
   closed: false,
   task: null,
   panel: null, // name of the board whose details page is open (tab "boards")
+  section: "overview", // the open section of that page, see BD_SECTIONS
   doc: null, // slug of the open doc (tab "docs")
+  plan: { view: "plan", span: "quarter", day: "" }, // tab "roadmap": see PLAN_VIEWS; quarter or year, and a day in it ("" = now)
+  cal: { view: "month", day: "" }, // tab "calendar": today, week or month, and the day it is on ("" = the current one)
   agentFilter: "all",
   showIdle: false,
   history: defaultHistoryFilters(),
@@ -48,9 +51,25 @@ function readURL() {
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
+  if (p.get("tab") === "admin") state.tab = "admin"; // renderAdmin() sends anybody else to the board
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
+  // back from connecting a provider: the picker opens over the repositories
+  const section = p.has("connect") ? "repos" : p.get("section");
+  state.section = BD_SECTIONS.some(([key]) => key === section) ? section : BD_SECTIONS[0][0];
   state.doc = state.tab === "docs" ? p.get("doc") : null;
+  const calView = p.get("cal") || store.get("ak-calendar", "");
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(p.get("day") || "") && isoDay(dayDate(p.get("day"))) === p.get("day") ? p.get("day") : "";
+  state.cal = {
+    view: CAL_VIEWS.some(([key]) => key === calView) ? calView : "month",
+    day: state.tab === "calendar" ? day : "",
+  };
+  const planView = p.get("plan") || store.get("ak-roadmap", "");
+  state.plan = {
+    view: PLAN_VIEWS.some(([key]) => key === planView) ? planView : "plan",
+    span: p.get("span") === "year" ? "year" : "quarter",
+    day: state.tab === "roadmap" ? day : "",
+  };
   state.history = defaultHistoryFilters();
   if (p.get("hassignee")) state.history.assignee = p.get("hassignee");
   if (p.get("hlane")) state.history.lane = p.get("hlane");
@@ -80,8 +99,18 @@ function writeURL() {
     p.set("tab", "boards");
     p.set("board", state.panel); // the page may show a board other than the one in view (or an archived one)
     p.set("panel", "details");
+    if (state.section !== BD_SECTIONS[0][0]) p.set("section", state.section);
   }
   if (state.tab === "docs" && state.doc) p.set("doc", state.doc);
+  if (state.tab === "calendar") {
+    p.set("cal", state.cal.view);
+    if (state.cal.day) p.set("day", state.cal.day);
+  }
+  if (state.tab === "roadmap") {
+    p.set("plan", state.plan.view);
+    if (state.plan.span !== "quarter") p.set("span", state.plan.span);
+    if (state.plan.day) p.set("day", state.plan.day);
+  }
   if (state.tab === "history") {
     const h = state.history;
     if (h.assignee) p.set("hassignee", h.assignee);
@@ -272,7 +301,7 @@ async function refresh() {
       await loadBoards();
       // one failing sub-request must not freeze the whole board: settle them all
       // and render whatever came back.
-      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, loadQMatch().catch(() => {})]);
+      await Promise.allSettled([loadBoard(), loadNeeds(), state.tab === "agents" ? loadAgents() : null, RELEASE_TABS.has(state.tab) ? loadReleases() : null, state.tab === "roadmap" ? loadPlan() : null, loadQMatch().catch(() => {})]);
       if (liveState === "off" || liveState === "connecting") setLive(sse && sse.readyState === 1 ? "live" : pollTimer ? "poll" : "live");
       render();
       if (state.task && !drawerEditing()) renderDrawer(state.task, true);
@@ -434,7 +463,12 @@ const TABS = [
   ["boards", "Boards", "layers"],
   ["docs", "Docs", "file"],
   ["roadmap", "Roadmap", "flag"],
+  ["calendar", "Calendar", "calendar-days"],
 ];
+// for the super admin only, in the sidebar and in the account menu (app-admin.js)
+const ADMIN_TAB = ["admin", "Admin", "shield"];
+// the tabs that show the tasks of the board payload through the shared filter bar (CSS hides what a tab has no use for)
+const TASK_TABS = new Set(["board", "backlog", "calendar"]);
 // the tabs that show releases: they reload them with every refresh
 const RELEASE_TABS = new Set(["roadmap", "backlog"]);
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
@@ -445,8 +479,9 @@ function renderTabs() {
   const planned = data ? data.tasks.filter((t) => t.status === BACKLOG).length : 0;
   // the same tab list feeds the sidebar (desktop) and the bottom bar (phones); CSS shows one of them
   for (const nav of $$("nav.tabs")) {
+    const tabs = isSuperAdmin() && !nav.classList.contains("bottom-nav") ? [...TABS, ADMIN_TAB] : TABS;
     nav.replaceChildren(
-      ...TABS.map(([key, text, ic]) => {
+      ...tabs.map(([key, text, ic]) => {
         const b = el("button", { class: "tab", role: "tab", type: "button", title: text, "aria-selected": String(state.tab === key) }, icon(ic), el("span", { class: "tab-label", text }));
         if (key === "needs" && n > 0) {
           const badge = el("span", { class: "count hot", text: n > 99 ? "99+" : n });
@@ -477,6 +512,8 @@ function switchTab(tab) {
   if (tab === "boards") openBoardsManager();
   if (tab === "docs") loadDocs();
   if (RELEASE_TABS.has(tab)) loadReleases().then(render).catch(fail);
+  if (tab === "roadmap") loadPlan().then(render).catch(fail);
+  if (tab === "admin") loadUsage();
   closeSide();
   render();
 }
@@ -497,11 +534,11 @@ function openHistoryForAgent(name) {
 
 function render() {
   renderTabs();
-  // the board and the backlog share the filter bar; the backlog hides the board-only controls (CSS)
-  const taskView = state.tab === "board" || state.tab === "backlog";
+  const taskView = TASK_TABS.has(state.tab);
   $("#subbar").hidden = !taskView;
   $("#subbar").dataset.view = state.tab;
   for (const [v] of TABS) $("#view-" + v).hidden = state.tab !== v || (v === "boards" && !!state.panel);
+  $("#view-admin").hidden = state.tab !== "admin";
   $("#view-board-details").hidden = state.tab !== "boards" || !state.panel;
   $("#board-info-btn").hidden = state.board === "*";
   if (taskView) renderTaskView();
@@ -511,5 +548,6 @@ function render() {
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
   else if (state.tab === "docs") renderDocs();
   else if (state.tab === "roadmap") renderRoadmap();
+  else if (state.tab === "admin") renderAdmin();
   else renderHistory();
 }

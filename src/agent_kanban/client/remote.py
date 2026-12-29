@@ -284,6 +284,11 @@ class RemoteCore:
             # The request may or may not have landed; say so, with the op_id when there is one.
             raise RemoteConnectionError(str(e) + _op_suffix("/api/rpc", body)) from None
 
+    def read_task(self, task_id, events_limit=30):
+        """core.read_task, sent under the name every server knows: `get_task` answers archived tasks too
+        since the server learned to, and only live ones before."""
+        return self.call("get_task", (task_id, events_limit), {})
+
     def whoami(self):
         return self._json("GET", "/api/me")
 
