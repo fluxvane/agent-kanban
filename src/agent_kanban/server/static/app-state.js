@@ -15,6 +15,7 @@ const state = {
   type: "", // issue type filter
   epic: "", // epic filter: an epic id, "none" (no epic) or "" (any)
   release: "", // release filter: a release name, "none" (no release) or "" (any)
+  due: "", // deadline filter: a key of DUE_FILTERS or "" (any)
   group: "", // "epic": one swimlane per epic
   closed: false,
   task: null,
@@ -47,6 +48,7 @@ function readURL() {
   state.type = TYPES.includes(p.get("type")) ? p.get("type") : "";
   state.epic = p.get("epic") || "";
   state.release = p.get("release") || "";
+  state.due = DUE_FILTERS.some(([key]) => key === p.get("due")) ? p.get("due") : "";
   state.group = p.get("group") === "epic" ? "epic" : "";
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
@@ -93,6 +95,7 @@ function writeURL() {
   if (state.type) p.set("type", state.type);
   if (state.epic) p.set("epic", state.epic);
   if (state.release) p.set("release", state.release);
+  if (state.due) p.set("due", state.due);
   if (state.group) p.set("group", state.group);
   if (state.closed) p.set("closed", "1");
   if (state.task) p.set("task", state.task);
@@ -361,6 +364,7 @@ function filteredTasks() {
       (!state.type || typeOf(t) === state.type) &&
       matchesEpic(t, state.epic) &&
       matchesRelease(t, state.release) &&
+      matchesDue(t, state.due) &&
       matchesQuery(t, state.q)
   );
 }
@@ -368,6 +372,17 @@ const NO_RELEASE = "none"; // reserved: no release can have this name
 function matchesRelease(t, release) {
   if (!release) return true;
   return release === NO_RELEASE ? !t.release : t.release === release;
+}
+// The same days as the Dashboard: "overdue" leaves out closed tasks, "week" is today and the 7 days after it.
+const DUE_FILTERS = [
+  ["overdue", "Overdue", (t) => isOverdue(t)],
+  ["today", "Today", (t) => t.due_date === today()],
+  ["week", "Next 7 days", (t) => !!t.due_date && t.due_date >= today() && t.due_date <= addDays(today(), 7)],
+  ["none", "No deadline", (t) => !t.due_date],
+];
+function matchesDue(t, due) {
+  const filter = DUE_FILTERS.find(([key]) => key === due);
+  return !filter || filter[2](t);
 }
 function matchesEpic(t, epic) {
   if (!epic) return true;
@@ -416,9 +431,12 @@ function renderFilters() {
   state.release = fillChipPairs("f-release", [...releases.map((r) => [r, r]), [NO_RELEASE, "No release"]], state.release, "All");
   // a board without releases has nothing to filter by
   $("#f-release").closest(".chip-select").hidden = !releases.length && !state.release;
+  state.due = fillChipPairs("f-due", DUE_FILTERS, state.due, "All");
+  // nor has a board without deadlines
+  $("#f-due").closest(".chip-select").hidden = !data.tasks.some((t) => t.due_date) && !state.due;
   fillChipPairs("f-group", [["epic", "Epic"]], state.group, "None");
   $("#f-closed").checked = state.closed;
-  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic || state.release);
+  $("#clear-filters").hidden = !(state.lane || state.repo || state.assignee || state.q || state.type || state.epic || state.release || state.due);
 
   const ts = filteredTasks();
   const planned = ts.filter((t) => t.status === BACKLOG).length;

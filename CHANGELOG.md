@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   signed-in people and links into the board work as before. The server then also answers `/robots.txt`, `/sitemap.xml` and
   `/llms.txt`, and the page carries a canonical address, a share image and structured data. It adds no dependency and the
   board loads none of it. See "Public home page" in `docs/OPERATIONS.md` and `docs/HOME_PAGE.md`.
+- **Filter by deadline.** *Due* on the Board, Backlog and Calendar shows what is overdue, due today, due in the next 7 days, or
+  has no deadline. It combines with the other filters, such as *Release*, and is part of the address.
 - `HEAD` requests to the public pages and static files are answered instead of refused with 501.
 
 ### Changed

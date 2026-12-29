@@ -504,7 +504,8 @@ agent-kanban release update v1 --status released     # add --force when cards ar
 In the web UI, *Releases* on the **Roadmap** tab (`9`) lists every release in date order with days left, progress, blocked
 cards, open decisions (blocker kind `decision`) and a late mark. Opening one shows its cards grouped into blocked, open
 and done; releases are created and edited there. Put a card into a release from the task drawer, or choose a board on the
-**Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release.
+**Backlog** tab, tick several cards and use "Put into release". The Board and Backlog filter by release and by
+deadline (*Due*).
 
 ### The plan of a quarter or a year
 
