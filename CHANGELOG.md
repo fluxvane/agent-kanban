@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
 ### Upgrade notes
+- This release moves the database schema from v31 to v35. A deploy that fails is therefore not rolled back automatically.
 - Migration v32 adds the `due_date` column to `tasks`. Existing tasks have no deadline.
 - Migration v33 adds a notify trigger for deleted docs. No existing data is changed.
 - `kanban_list` and `agent-kanban list` answer in the paged form above 100 matches, and `add` refuses some statuses (see
@@ -96,7 +99,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lists only active docs.
 - The New task dialog keeps its size when a possible parent has a long title. It used to grow with it and run off the
   screen.
-- **Number keys open every tab:** `5` Metrics, `6` History and `7` Boards did nothing.
+- **Number keys open every tab:** `5` (now Dashboard), `6` History and `7` Boards did nothing.
 - **A renamed or transferred repository keeps updating.** A repository connected from the board page is now recognized by
   its GitLab or GitHub id: the next event moves it, its task links and its MR states to the new path. Before, states
   froze and merged MRs stopped closing tasks while the board still showed a recent "Last event". An event that does not
