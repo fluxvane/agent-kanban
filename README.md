@@ -10,7 +10,7 @@ board. It comes in three parts:
 
 - an **MCP server** (`agent-kanban mcp`) with the `kanban_*` tools, for Claude Code and other MCP clients;
 - a **CLI** (`agent-kanban ...`) for agents and scripts;
-- a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, metrics, history, docs and
+- a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, dashboard, history, docs and
   board administration, with live updates.
 
 **Status:** pre-1.0. The MCP tool schemas and CLI commands are a compatibility contract; the rest may still change

@@ -41,6 +41,18 @@ class TestMetrics(TempDBTestCase):
         self.assertEqual(row["done"], 1)
         self.assertEqual(len(m["throughput"]), 14)
 
+    def test_created_per_day_counts_the_tasks_of_the_board(self):
+        with k._session(write=True) as c:
+            for board, days_ago in (("a", 0), ("a", 2), ("a", 2), ("b", 2), ("a", 20)):
+                tid = k.add_task("t", board=board)["id"]
+                c.execute("UPDATE tasks SET created_at=%s WHERE id=%s", (time.time() - days_ago * 86400, tid))
+        day = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+        for board, on_day, in_all in (("a", 2, 3), ("b", 1, 1), ("*", 3, 4)):
+            with self.subTest(board=board):
+                rows = _metrics(board=board)["throughput"]
+                self.assertEqual(next(r for r in rows if r["day"] == day)["created"], on_day)
+                self.assertEqual(sum(r["created"] for r in rows), in_all)
+
     def test_done_older_than_30d_not_in_cycle(self):
         t = k.add_task("old", lane="worker")
         now = time.time()

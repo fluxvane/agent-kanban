@@ -83,7 +83,7 @@ class TestRoadmapTab(unittest.TestCase):
 
     def test_releases_reload_with_every_refresh_of_the_tabs_that_show_them(self):
         src = read("app-state.js")
-        self.assertIn('const RELEASE_TABS = new Set(["roadmap", "backlog"]);', src)
+        self.assertIn('const RELEASE_TABS = new Set(["roadmap", "backlog", "dashboard"]);', src)
         self.assertIn("RELEASE_TABS.has(state.tab) ? loadReleases() : null", src)
         self.assertIn("leaveReleases();", read("app-board.js"))
 

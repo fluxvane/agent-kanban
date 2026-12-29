@@ -96,7 +96,8 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 2. `app-base.js` (helpers, `api`, formatting, modal), then `mdfield.js` (the shared markdown editor field: toolbar, Write/Preview tabs, image upload; calls `md.js`/`el` from earlier files)
 3. `app-state.js`
 4. the views: `app-board.js`, `app-needs.js`, `app-backlog.js` (the Backlog tab: `backlog` tasks, kept off the
-   board), `app-agents.js`, `app-metrics.js`, `app-history.js`
+   board), `app-agents.js`, `app-dashboard.js` (the Dashboard tab: figures worked out from the board payload, plus
+   `/api/metrics` and `/api/history`), `app-history.js`
 5. `app-drawer.js`, `app-boards.js`, `app-repos.js`, `app-docs.js` (the Docs tab; API in `routes/docs.py`),
    `app-roadmap.js` (the Roadmap tab and putting cards into releases; API in `routes/releases.py`),
    `app-calendar.js` (the Calendar tab and the deadline tag and field; draws the `/api/board` payload),

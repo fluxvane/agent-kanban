@@ -32,7 +32,7 @@ let boards = [];
 let data = null; // /api/board payload for the selected board
 let needs = null; // /api/needs-me payload
 let agentsData = null; // /api/board?include_closed=0 for the agents page
-let metricsData = null; // /api/metrics payload for the metrics page
+let metricsData = null; // /api/metrics payload for the dashboard
 let historyData = null; // /api/history payload for the History tab
 let presence = new Map(); // agent name -> merged presence
 let liveState = "connecting";
@@ -51,6 +51,7 @@ function readURL() {
   state.closed = p.get("closed") === "1";
   state.task = p.get("task") ? +p.get("task") : null;
   state.tab = TABS.some(([key]) => key === p.get("tab")) ? p.get("tab") : "board";
+  if (p.get("tab") === "metrics") state.tab = "dashboard"; // links from before the dashboard took it in
   if (p.get("tab") === "admin") state.tab = "admin"; // renderAdmin() sends anybody else to the board
   state.panel = p.get("panel") === "details" && state.board !== "*" ? state.board : null;
   if (state.panel) state.tab = "boards";
@@ -281,9 +282,6 @@ async function loadQMatch() {
   const res = await apiTagged("/api/board?" + qs);
   if (q === state.q) qMatch = new Set(res.tasks.map((t) => t.id));
 }
-async function loadMetrics() {
-  metricsData = await api("/api/metrics?board=" + encodeURIComponent(state.board));
-}
 
 let refreshing = null;
 let refreshQueued = false;
@@ -458,7 +456,7 @@ const TABS = [
   ["board", "Board", "board"],
   ["backlog", "Backlog", "calendar"],
   ["agents", "Agents", "users"],
-  ["metrics", "Metrics", "chart"],
+  ["dashboard", "Dashboard", "chart"],
   ["history", "History", "rotate"],
   ["boards", "Boards", "layers"],
   ["docs", "Docs", "file"],
@@ -470,7 +468,7 @@ const ADMIN_TAB = ["admin", "Admin", "shield"];
 // the tabs that show the tasks of the board payload through the shared filter bar (CSS hides what a tab has no use for)
 const TASK_TABS = new Set(["board", "backlog", "calendar"]);
 // the tabs that show releases: they reload them with every refresh
-const RELEASE_TABS = new Set(["roadmap", "backlog"]);
+const RELEASE_TABS = new Set(["roadmap", "backlog", "dashboard"]);
 let tabsNeeds = null; // the Inbox count at the last paint (null until the first payload)
 function renderTabs() {
   const n = needs ? needs.total : 0;
@@ -507,7 +505,7 @@ function switchTab(tab) {
   state.tab = tab;
   writeURL();
   if (tab === "agents" && !agentsData) loadAgents().then(render).catch(fail);
-  if (tab === "metrics") loadMetrics().then(render).catch(fail); // fresh on every open; not on SSE changes
+  if (tab === "dashboard") loadDashboard().then(render).catch(fail); // fresh on every open; not on SSE changes
   if (tab === "history" && !historyData) loadHistory().then(render).catch(fail);
   if (tab === "boards") openBoardsManager();
   if (tab === "docs") loadDocs();
@@ -544,7 +542,7 @@ function render() {
   if (taskView) renderTaskView();
   else if (state.tab === "needs") renderNeeds();
   else if (state.tab === "agents") renderAgents();
-  else if (state.tab === "metrics") renderMetrics();
+  else if (state.tab === "dashboard") renderDashboard();
   else if (state.tab === "boards") state.panel ? renderPanel() : renderBoardsView();
   else if (state.tab === "docs") renderDocs();
   else if (state.tab === "roadmap") renderRoadmap();

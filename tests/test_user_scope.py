@@ -120,6 +120,7 @@ class TestReadSurfaces(UserScopeCase):
             k.update(self.alpha_t2, "MAIN", status="done")
         m = self.run_as("editor", lambda: metrics.compute("alpha"))[1]
         self.assertEqual(sum(d["done"] for d in m["throughput"]), 0)
+        self.assertEqual(sum(d["created"] for d in m["throughput"]), 3, "the seed, their own and the unstamped one")
         _, closed = self.run_as("editor", lambda: history.list_closed(board="alpha"))
         self.assertNotIn(self.alpha_t2, {t["id"] for t in closed["tasks"]})
         _, closed = self.run_as("admin", lambda: history.list_closed(board="alpha"))

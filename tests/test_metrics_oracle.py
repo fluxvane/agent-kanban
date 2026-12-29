@@ -31,6 +31,7 @@ def _oracle_metrics(board="*"):
             f"LEFT JOIN tasks t ON t.id = e.task_id WHERE 1=1{where} ORDER BY e.id",
             args,
         ).fetchall()
+        created = [r["ts"] for r in c.execute(f"SELECT t.created_at AS ts FROM tasks t WHERE 1=1{where}", args)]
     finally:
         c.close()
     now = time.time()
@@ -77,7 +78,8 @@ def _oracle_metrics(board="*"):
     base = int(now // 86400)
     for d in range(13, -1, -1):
         day = time.strftime("%Y-%m-%d", time.localtime((base - d) * 86400 + 43200))
-        throughput.append({"day": day, "done": done_by_day.get(day, 0)})
+        made = sum(time.strftime("%Y-%m-%d", time.localtime(ts)) == day for ts in created if ts >= cutoff14)
+        throughput.append({"day": day, "created": made, "done": done_by_day.get(day, 0)})
 
     def _stat(xs):
         if not xs:

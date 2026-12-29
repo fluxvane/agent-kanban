@@ -32,7 +32,7 @@ class TestLoadingSkeletons(unittest.TestCase):
         self.assertIn("function setBusy(", src)
 
     def test_views_mark_themselves_busy_while_loading(self):
-        for f in ("app-agents.js", "app-metrics.js", "app-history.js", "app-needs.js"):
+        for f in ("app-agents.js", "app-dashboard.js", "app-history.js", "app-needs.js"):
             with self.subTest(f):
                 self.assertIn("setBusy(", (STATIC / f).read_text())
 

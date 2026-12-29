@@ -423,8 +423,8 @@ function selectBoard(name) {
   leaveReleases(); // and so does a release
   leavePlan();
   agentsData = null;
-  metricsData = null;
-  if (state.tab === "metrics") loadMetrics().then(render).catch(fail);
+  leaveDashboard();
+  if (state.tab === "dashboard") loadDashboard().then(render).catch(fail);
   cardCache.clear();
   writeURL();
   refresh().catch(fail);

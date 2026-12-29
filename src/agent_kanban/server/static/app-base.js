@@ -3,7 +3,7 @@
    Every piece of task/agent text reaches the DOM through textContent (via el()),
    never through innerHTML.
    The UI is plain scripts sharing one global scope, loaded in order by index.html: app-base (helpers, api,
-   formatting, modal), app-state, the views (app-board, app-needs, app-backlog, app-agents, app-metrics, app-history),
+   formatting, modal), app-state, the views (app-board, app-needs, app-backlog, app-agents, app-dashboard, app-history),
    app-drawer, then app.js (new task, keys, live updates, init). Top-level code may only call what an
    earlier file (or its own) defines; function bodies run later and can use anything. */
 

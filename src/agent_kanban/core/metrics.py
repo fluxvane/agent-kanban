@@ -3,7 +3,7 @@
 cycle time (first claimed/reclaimed -> status:done, last 30d of completions),
 time in review (status:review -> next status event, closed spans only; tasks
 currently in review reported separately), lease_expired (reap) and pause
-counts by agent, and status:done throughput per day (14d).
+counts by agent, and tasks created and status:done events per day (14d).
 
 Everything is computed by SQL aggregation over the `events` indexes
 (idx_events_kind_ts, idx_events_task) instead of reading every event into
@@ -13,6 +13,7 @@ CACHE_TTL_SECS; the expired entries are dropped when a new one is stored.
 
 import threading
 import time
+from collections import Counter
 
 from agent_kanban import config
 from agent_kanban import core as k
@@ -59,7 +60,8 @@ def _compute(c, b, now, scope="auto"):
     else:
         join, jargs = "", ()
 
-    cycles_cur, review_cur, open_review_cur, reaps_cur, pauses_cur, done_cur = c.batch(
+    on_boards, bargs = ("", ()) if scope is None else (" AND t.board = ANY(%s::text[])", (scope,))
+    cycles_cur, review_cur, open_review_cur, reaps_cur, pauses_cur, done_cur, created_cur = c.batch(
         # Cycle: each status:done in the last 30d minus the first claimed/reclaimed
         # event recorded before it on the same task.
         (
@@ -113,6 +115,8 @@ def _compute(c, b, now, scope="auto"):
                 WHERE e.kind = 'status:done' AND e.ts >= %s""",
             (*jargs, cutoff14),
         ),
+        # Created: gc archives a task 14 days after it was closed at the earliest, so all of these are still here.
+        (f"SELECT t.created_at AS ts FROM tasks t WHERE t.created_at >= %s{on_boards}{ts}", (cutoff14, *bargs, *ta)),
         last=True,
     )
     cycles = [r["v"] for r in cycles_cur if r["v"] is not None]
@@ -120,17 +124,18 @@ def _compute(c, b, now, scope="auto"):
     open_review = open_review_cur.fetchone()["n"]
     reaps = {r["name"]: r["n"] for r in sorted(reaps_cur.fetchall(), key=lambda r: r["name"] or "")}
     pauses = {r["name"]: r["n"] for r in sorted(pauses_cur.fetchall(), key=lambda r: r["name"] or "")}
+
     # Bucket by local calendar day in Python: the process timezone, not the DB session's.
-    done_by_day = {}
-    for r in done_cur:
-        day = time.strftime("%Y-%m-%d", time.localtime(r["ts"]))
-        done_by_day[day] = done_by_day.get(day, 0) + 1
+    def by_day(rows):
+        return Counter(time.strftime("%Y-%m-%d", time.localtime(r["ts"])) for r in rows)
+
+    done_by_day, created_by_day = by_day(done_cur), by_day(created_cur)
 
     throughput = []
     base = int(now // 86400)
     for d in range(13, -1, -1):
         day = time.strftime("%Y-%m-%d", time.localtime((base - d) * 86400 + 43200))
-        throughput.append({"day": day, "done": done_by_day.get(day, 0)})
+        throughput.append({"day": day, "created": created_by_day[day], "done": done_by_day[day]})
 
     return {
         "board": b,

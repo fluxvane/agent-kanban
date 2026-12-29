@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   who was in it keeps those boards also as a super admin: see "Super admin" in `docs/OPERATIONS.md`.
 
 ### Added
+- **A Dashboard for every board.** One page with what waits for you or is stuck, tasks by status, created and done per
+  day, what is due in the next 7 days, who works on what, the open releases, and what was finished last. It takes the
+  place of the Metrics tab (key `5`) and keeps its numbers under *Speed*; old links to Metrics open it. `/api/metrics`
+  also says how many tasks were `created` each day.
 - **A super admin and an Admin page.** The addresses in `KANBAN_AUTH_SUPER_ADMINS` can see how many people use the server,
   how many were active by day, week and month, and one line per person (name, email, joined, last active, number of
   boards and open tasks). Never a board name, a task title or content, and the role opens no board. Everybody else is an
