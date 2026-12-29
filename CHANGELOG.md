@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Upgrade notes
+- Migration 36 adds `users.ai_access`. A production release with this migration is not rolled back automatically if
+  its deploy fails.
+- With sign-in on, the AI writing help (Smart create) is now off for everybody until a super admin switches it on per
+  person on the Admin page. Set `KANBAN_AUTH_SUPER_ADMINS` first.
+
+### Added
+- *AI help* switch per person on the Admin page.
+
 ## [0.11.1] - 2026-12-29
 
 ### Changed

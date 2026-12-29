@@ -300,6 +300,16 @@ class TestAccess(LLMCase, AuthzCase):
             self.assertEqual((hidden[0], missing[0]), (400, 400))
             self.assertEqual(hidden[2]["error"].replace("alpha", "nowhere"), missing[2]["error"])
             self.assertEqual(self.llm.requests, [])
+            status, _, out = ask("editor", "alpha")
+            self.assertEqual(status, 403, out)
+            self.assertFalse(
+                web.request("GET", "/api/meta", headers={"Cookie": self.cookies["editor"]})[2]["llm"]["enabled"]
+            )
+            self.assertEqual(self.llm.requests, [])
+            self.sql("UPDATE users SET ai_access=TRUE WHERE id=%s", (self.users["editor"]["id"],))
+            self.assertTrue(
+                web.request("GET", "/api/meta", headers={"Cookie": self.cookies["editor"]})[2]["llm"]["enabled"]
+            )
             self.assertEqual(ask("editor", "alpha")[0], 200)
 
     def test_an_agent_s_token_cannot_spend_it(self):

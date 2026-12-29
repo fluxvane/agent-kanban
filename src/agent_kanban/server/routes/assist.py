@@ -17,12 +17,13 @@ import threading
 import time
 
 from agent_kanban.auth import authz
-from agent_kanban.core import boards
+from agent_kanban.core import boards, usage
 from agent_kanban.core.redact import redact
 from agent_kanban.integrations import llm
 from agent_kanban.storage import s3
 
 PATH = "/api/assist"
+ACCESS_PATH = "/api/admin/ai-access"
 ACTIONS = ("draft", "translate", "format")
 TITLE_MAX, TEXT_MAX, IMAGES_MAX = 500, 20_000, 4
 ANSWER_TITLE_MAX = 200
@@ -156,7 +157,8 @@ _gate = _Gate()
 def meta():
     """What the page needs to know: whether there is a model, and how many images it reads (0: none)."""
     cfg = llm.settings()
-    return {"enabled": llm.enabled(cfg), "images_max": IMAGES_MAX if cfg["vision_model"] else 0}
+    on = llm.enabled(cfg) and authz.may_use_ai()
+    return {"enabled": on, "images_max": IMAGES_MAX if cfg["vision_model"] else 0}
 
 
 def _text(a, key, limit):
@@ -194,6 +196,9 @@ def assist(a):
     if not isinstance(board, str) or not board or board == "*":
         raise ValueError("board required")
     authz.require(boards.resolve(board)[0], "write")
+    if not authz.may_use_ai():  # after the board: a hidden one must keep answering like a missing one
+        message = "the AI help is not switched on for your account: ask the administrator"
+        raise authz.PermissionDenied(message, hidden=False)
     title, notes = _text(a, "title", TITLE_MAX), _text(a, "description", TEXT_MAX)
     images = _images(a) if action == "draft" else []
     words = _IMAGE_TOKEN.sub("", notes).strip()
@@ -218,6 +223,11 @@ def assist(a):
 
 def dispatch_write(h, method, path, a):
     """True when the request was this one (and has been answered)."""
+    if (method, path) == ("POST", ACCESS_PATH):
+        if not isinstance(a, dict):
+            raise ValueError("JSON object body required")
+        h._send(200, json.dumps(usage.set_ai_access(a.get("user_id"), a.get("enabled"))))
+        return True
     if (method, path) != ("POST", PATH):
         return False
     if not isinstance(a, dict):

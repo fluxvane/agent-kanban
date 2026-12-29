@@ -80,6 +80,17 @@ class TestAccess(SuperAdminCase):
         self.assertIn("later", {r["board"] for r in self.sql(members, (self.users["viewer"]["id"],))})
 
 
+class TestAiAccess(SuperAdminCase):
+    def test_only_the_super_admin_gives_and_takes_it(self):
+        uid = self.users["editor"]["id"]
+        for actor in ("editor", "owner", "otoken"):
+            self.assertEqual(self.run_as(actor, lambda: usage.set_ai_access(uid, True))[0], "hidden", actor)
+        self.assertFalse(self.user("editor")["ai_access"])
+        for enabled in (True, False):
+            self.assertEqual(self.run_as("root", lambda: usage.set_ai_access(uid, enabled))[0], "ok")
+            self.assertEqual(self.user("editor")["ai_access"], enabled)
+
+
 class TestOwnerIsAnOrdinaryUser(SuperAdminCase):
     def test_an_owner_sees_only_the_boards_they_belong_to(self):
         self.assertEqual(authz.visible_boards(self.principals["owner"]), {"beta", "default"})

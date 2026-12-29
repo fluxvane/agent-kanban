@@ -89,14 +89,33 @@ function usageRow(u, today) {
     el("td", { text: new Date(u.joined_at * 1000).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }) }),
     el("td", { class: "num", text: usageNumber(u.boards) }),
     el("td", { class: "num", text: usageNumber(u.open_tasks) }),
-    el("td", { text: u.agents ? "In use" : "—" })
+    el("td", { text: u.agents ? "In use" : "—" }),
+    el("td", {}, usageAi(u, label))
   );
+}
+
+function usageAi(u, label) {
+  const box = el("input", { type: "checkbox", "aria-label": `AI help for ${label}` });
+  box.checked = u.ai_access;
+  box.addEventListener("change", async () => {
+    box.disabled = true;
+    try {
+      u.ai_access = (await post("/api/admin/ai-access", { user_id: u.id, enabled: box.checked })).ai_access;
+      if (u.id === (auth.me.user && auth.me.user.id)) await loadMeta(); // Smart create shows or hides at once
+    } catch (e) {
+      box.checked = u.ai_access;
+      usageError = e.message || e.error || "Could not change the AI help";
+      renderAdmin();
+    }
+    box.disabled = false;
+  });
+  return box;
 }
 
 function usageUsers(d) {
   const body = el("tbody");
   const count = el("span", { class: "hint", role: "status" });
-  const head = [["Person"], ["Last active"], ["Joined"], ["Boards", "num"], ["Open tasks", "num"], ["Agents, 30 days"]];
+  const head = [["Person"], ["Last active"], ["Joined"], ["Boards", "num"], ["Open tasks", "num"], ["Agents, 30 days"], ["AI help"]];
   const paint = () => {
     const rows = usagePeople(d);
     body.replaceChildren(...(rows.length ? rows.map((u) => usageRow(u, d.today)) : [el("tr", {}, el("td", { colspan: head.length, class: "usage-none", text: "Nobody matches." }))]));

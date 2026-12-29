@@ -124,6 +124,7 @@ ROUTE_AUTH = {
     ("POST", "/api/releases"): "write",
     ("POST", "/api/add"): "write",
     ("POST", "/api/assist"): "write",
+    ("POST", "/api/admin/ai-access"): "any",  # a super admin only, checked in core/usage.py
     ("POST", "/api/update"): "write",
     ("POST", "/api/note"): "write",
     ("POST", "/api/blocker-kind"): "write",

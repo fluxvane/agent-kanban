@@ -545,6 +545,9 @@ WHERE b.owner_user_id = u.id
 ON CONFLICT DO NOTHING;
 """
 
+# Who may use the AI writing help: nobody until a super admin switches it on for them.
+_V36_AI_ACCESS = "ALTER TABLE users ADD COLUMN ai_access BOOLEAN NOT NULL DEFAULT FALSE;"
+
 # Ordered (version, sql) entries applied after schema.sql, each in one transaction.
 MIGRATIONS: list[tuple[int, str]] = [
     (11, _V11_IDENTITY_ACL),
@@ -572,6 +575,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (33, _V33_DOC_DELETE_NOTIFY),
     (34, _V34_ROADMAP),
     (35, _V35_SUPER_ADMIN),
+    (36, _V36_AI_ACCESS),
 ]
 LATEST_SCHEMA = max([BASE_SCHEMA, *(v for v, _ in MIGRATIONS)])
 

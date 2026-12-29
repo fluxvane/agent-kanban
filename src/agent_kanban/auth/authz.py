@@ -82,6 +82,7 @@ class Principal:
     token_role: str | None  # 'worker' | 'orchestrator' | None (user/system)
     name: str
     super_admin: bool = False  # a web session of an address in `[auth] super_admins`
+    ai_access: bool = False  # a web session of a user a super admin gave the AI writing help
 
 
 _SYSTEM = Principal(user_id=None, kind="system", is_owner=True, token_role=None, name="SYSTEM")
@@ -150,6 +151,15 @@ def require_system(what="this operation"):
     """Raise unless the caller is SYSTEM (internal maintenance entry points)."""
     if effective().kind != "system":
         raise PermissionDenied(f"{what} is restricted to the system", hidden=False)
+
+
+def may_use_ai():
+    """Whether this caller may spend the server's language model: a signed-in user a super admin switched it on for.
+    Without sign-in (KANBAN_AUTH=off) there are no users to choose between, so everybody may."""
+    p = current()
+    if p is None:
+        return mode() == "off"
+    return p.kind == "system" or p.ai_access
 
 
 def require_super_admin():
@@ -549,7 +559,15 @@ def authenticate(authorization=None, cookie=None):
     user = sessions.lookup(raw)
     if user:
         name = user["name"] or user["email"] or ""
-        return Principal(user["id"], "user", bool(user["is_owner"]), None, name, is_super_admin(user["verified_email"]))
+        return Principal(
+            user["id"],
+            "user",
+            bool(user["is_owner"]),
+            None,
+            name,
+            is_super_admin(user["verified_email"]),
+            user["ai_access"],
+        )
     _remember_bad(key)
     return None
 

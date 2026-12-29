@@ -121,7 +121,7 @@ def lookup(raw):
     max_age = max_age_secs()
     with _db.session("auto") as c:
         row = c.execute(
-            "SELECT u.id, u.email, u.name, u.is_owner, u.created_at, u.last_login_at, u.disabled, "
+            "SELECT u.id, u.email, u.name, u.is_owner, u.created_at, u.last_login_at, u.disabled, u.ai_access, "
             "s.verified_email, s.last_seen_at, s.ttl_secs, s.created_at AS s_created FROM sessions s JOIN users u ON u.id = s.user_id "
             "WHERE s.id_hash=%s AND s.expires_at > %s AND s.created_at > %s AND NOT u.disabled",
             (h, now, now - max_age),

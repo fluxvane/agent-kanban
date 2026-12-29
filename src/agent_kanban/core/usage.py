@@ -40,7 +40,7 @@ SELECT (SELECT count(*) FROM boards WHERE archived_at IS NULL) AS boards,
        (SELECT count(DISTINCT user_id) FROM user_activity WHERE agent AND day > %s) AS agent_users_30d"""
 
 _USERS = """
-SELECT u.id, u.name, u.email, u.created_at AS joined_at, a.day AS last_active,
+SELECT u.id, u.name, u.email, u.created_at AS joined_at, a.day AS last_active, u.ai_access,
        CASE WHEN u.disabled THEN 'disabled' WHEN u.last_login_at IS NULL THEN 'invited' ELSE '' END AS status,
        coalesce(m.n, 0) AS boards, coalesce(t.n, 0) AS open_tasks, coalesce(a.agent_day > %s, FALSE) AS agents
 FROM users u
@@ -51,6 +51,17 @@ LEFT JOIN (SELECT user_id, count(*) AS n FROM tasks WHERE status NOT IN ('done',
        ON t.user_id = u.id
 ORDER BY a.day DESC NULLS LAST, u.last_login_at DESC NULLS LAST, u.id
 LIMIT %s"""
+
+
+def set_ai_access(user_id, enabled):
+    """Give or take one person's use of the AI writing help. Takes effect on their next request."""
+    authz.require_super_admin()
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or not isinstance(enabled, bool):
+        raise ValueError("user_id (number) and enabled (true or false) required")
+    with _db.session("write") as c:
+        if c.execute("UPDATE users SET ai_access=%s WHERE id=%s", (enabled, user_id)).rowcount != 1:
+            raise ValueError(f"no user #{user_id}")
+    return {"user_id": user_id, "ai_access": enabled}
 
 
 def overview():
