@@ -18,7 +18,7 @@
 # nothing is compiled and no apk packages are needed.
 
 # ---------------------------------------------------------------- builder
-FROM python:3.13-alpine AS builder
+FROM python:3.15-alpine AS builder
 
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy \
@@ -49,7 +49,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --extra server --no-editable
 
 # ---------------------------------------------------------------- runtime
-FROM python:3.13-alpine AS runtime
+FROM python:3.15-alpine AS runtime
 
 # uid/gid 10001 is a fixed non-root user, so a Kubernetes runAsUser can match it. HOME=/tmp because the
 # root filesystem is expected to be read-only (mount a writable /tmp).
