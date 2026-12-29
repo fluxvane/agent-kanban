@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Upgrade notes
+- No database migration.
+- Nothing changes at `/` until you set `KANBAN_LANDING_PAGE=1`.
+
 ### Added
 - **A public home page for a hosted server**, off unless you set `KANBAN_LANDING_PAGE=1`. Visitors without a session see at `/`
   that two agents never claim the same task, how to set the server up, and answers to common questions, in one scroll
