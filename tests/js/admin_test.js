@@ -50,6 +50,30 @@ runTests({
     search.dispatchEvent({ type: "input" });
     assert.match(view.textContent, /Nobody matches/);
   },
+  async aLongListIsShownInPages() {
+    const users = Array.from({ length: 45 }, (_, i) => person(i + 1));
+    const { page, view, names } = open(async () => ({ ...ANSWER, users, users_total: 45 }));
+    await page.run("loadUsage()");
+    assert.deepEqual([names().length, names()[0]], [20, "P1"]);
+    assert.equal(page.find(view, "Prev").disabled, true);
+    await page.find(view, "Next").click();
+    await page.find(view, "Next").click();
+    assert.deepEqual(names(), ["P41", "P42", "P43", "P44", "P45"]);
+    assert.equal(page.find(view, "Next").disabled, true);
+    assert.match(view.textContent, /41\u201345 of 45/);
+    const search = page.find(view, "Find a person");
+    search.value = "p1";
+    search.dispatchEvent({ type: "input" });
+    assert.equal(names()[0], "P1", "a search starts at its first page");
+  },
+  async theSwitchGivesOnePersonTheAiHelp() {
+    const { page, view } = open(async (method) => (method === "POST" ? { user_id: 1, ai_access: true } : ANSWER));
+    await page.run("loadUsage()");
+    const box = page.find(view, "AI for tasks: P1");
+    box.checked = true;
+    await box.dispatchEvent({ type: "change" });
+    assert.deepEqual(page.calls.at(-1), { method: "POST", path: "/api/admin/ai-access", body: { user_id: 1, enabled: true } });
+  },
   async aLiveUpdateOfTheBoardsLeavesThePageAlone() {
     const { page, view } = open(async () => ANSWER);
     await page.run("loadUsage()");

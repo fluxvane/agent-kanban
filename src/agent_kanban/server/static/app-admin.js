@@ -6,7 +6,8 @@ const isSuperAdmin = () => !!(auth.me && auth.me.super_admin);
 let usageData = null; // the last answer
 let usageError = "";
 let usageShown = null; // the answer and error on the page: a live update of the boards must not rebuild it
-const usageList = { q: "", show: "all" }; // the filter over the list of people
+const usageList = { q: "", show: "all", page: 0 }; // the filter over the list of people, and the page shown
+const USAGE_PAGE = 20; // people on one page
 
 // filter -> [label, which people]. `recent` is the first day that still counts as active.
 const USAGE_SHOW = {
@@ -85,59 +86,79 @@ function usageRow(u, today) {
     "tr",
     {},
     el("td", {}, el("div", { class: "usage-who" }, avatar(label), el("div", {}, el("span", { class: "member-name", text: label }), u.name && u.email ? el("span", { class: "muted", text: u.email }) : null), u.status ? el("span", { class: "tag", text: u.status }) : null)),
+    el("td", {}, usageAi(u, label)),
     el("td", { text: usageWhen(u.last_active, today), title: u.last_active ? `${u.last_active} (UTC)` : "" }),
     el("td", { text: new Date(u.joined_at * 1000).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }) }),
     el("td", { class: "num", text: usageNumber(u.boards) }),
     el("td", { class: "num", text: usageNumber(u.open_tasks) }),
-    el("td", { text: u.agents ? "In use" : "—" }),
-    el("td", {}, usageAi(u, label))
+    el("td", { text: u.agents ? "In use" : "—" })
   );
 }
 
 function usageAi(u, label) {
-  const box = el("input", { type: "checkbox", "aria-label": `AI help for ${label}` });
+  const box = el("input", { type: "checkbox", "aria-label": `AI for tasks: ${label}` });
+  const said = el("span", { "aria-hidden": "true" });
+  const show = () => (said.textContent = box.checked ? "Allowed" : "Off");
   box.checked = u.ai_access;
+  show();
   box.addEventListener("change", async () => {
+    show();
     box.disabled = true;
     try {
       u.ai_access = (await post("/api/admin/ai-access", { user_id: u.id, enabled: box.checked })).ai_access;
       if (u.id === (auth.me.user && auth.me.user.id)) await loadMeta(); // Smart create shows or hides at once
     } catch (e) {
       box.checked = u.ai_access;
+      show();
       usageError = e.message || e.error || "Could not change the AI help";
       renderAdmin();
     }
     box.disabled = false;
   });
-  return box;
+  return el("label", { class: "toggle" }, box, el("span", { class: "toggle-track" }), said);
 }
 
 function usageUsers(d) {
   const body = el("tbody");
   const count = el("span", { class: "hint", role: "status" });
-  const head = [["Person"], ["Last active"], ["Joined"], ["Boards", "num"], ["Open tasks", "num"], ["Agents, 30 days"], ["AI help"]];
+  const head = [["Person"], ["AI for tasks"], ["Last active"], ["Joined"], ["Boards", "num"], ["Open tasks", "num"], ["Agents, 30 days"]];
+  const range = el("span", { role: "status" });
+  const turn = (by) => ((usageList.page += by), paint());
+  const prev = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Prev", onclick: () => turn(-1) });
+  const next = el("button", { class: "btn btn-ghost btn-sm", type: "button", text: "Next", onclick: () => turn(1) });
+  const pager = el("div", { class: "history-pager" }, range, prev, next);
   const paint = () => {
     const rows = usagePeople(d);
-    body.replaceChildren(...(rows.length ? rows.map((u) => usageRow(u, d.today)) : [el("tr", {}, el("td", { colspan: head.length, class: "usage-none", text: "Nobody matches." }))]));
+    const pages = Math.max(1, Math.ceil(rows.length / USAGE_PAGE));
+    usageList.page = Math.min(Math.max(usageList.page, 0), pages - 1); // a refresh may have left fewer pages
+    const from = usageList.page * USAGE_PAGE;
+    const shown = rows.slice(from, from + USAGE_PAGE);
+    body.replaceChildren(...(rows.length ? shown.map((u) => usageRow(u, d.today)) : [el("tr", {}, el("td", { colspan: head.length, class: "usage-none", text: "Nobody matches." }))]));
     count.textContent = d.users.length < d.users_total ? `${rows.length} of the ${d.users.length} most recently active; ${usageNumber(d.users_total)} in all` : `${rows.length} of ${d.users_total}`;
+    pager.hidden = pages === 1;
+    range.textContent = `${from + 1}\u2013${from + shown.length} of ${usageNumber(rows.length)}`;
+    prev.disabled = usageList.page === 0;
+    next.disabled = usageList.page === pages - 1;
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.show === usageList.show));
   };
   const buttons = Object.entries(USAGE_SHOW).map(([key, [text]]) => {
-    const b = el("button", { type: "button", text, onclick: () => ((usageList.show = key), paint()) });
+    const b = el("button", { type: "button", text, onclick: () => ((usageList.show = key), (usageList.page = 0), paint()) });
     b.dataset.show = key;
     return b;
   });
   const seg = el("div", { class: "seg", role: "group", "aria-label": "Which people" }, buttons);
   const search = el("input", { class: "input", type: "search", placeholder: "Name or email", "aria-label": "Find a person", value: usageList.q });
   search.value = usageList.q;
-  search.addEventListener("input", () => ((usageList.q = search.value), paint()));
+  search.addEventListener("input", () => ((usageList.q = search.value), (usageList.page = 0), paint()));
   paint();
   return el(
     "div",
     { class: "group" },
     el("div", { class: "group-head" }, el("h2", { text: "People" }), count),
+    el("p", { class: "muted", text: "Switch on AI for tasks for each person who may use the AI writing help." }),
     el("div", { class: "usage-filter" }, seg, fk("usage-q", search)),
-    el("div", { class: "list usage-scroll", tabindex: "0", role: "region", "aria-label": "People" }, el("table", { class: "usage-table" }, el("thead", {}, el("tr", {}, head.map(([text, cls]) => el("th", { scope: "col", class: cls || "", text })))), body))
+    el("div", { class: "list usage-scroll", tabindex: "0", role: "region", "aria-label": "People" }, el("table", { class: "usage-table usage-people" }, el("thead", {}, el("tr", {}, head.map(([text, cls]) => el("th", { scope: "col", class: cls || "", text })))), body)),
+    pager
   );
 }
 
@@ -179,9 +200,9 @@ function renderAdmin() {
           usageTile(p.active_7d, "Active, 7 days", usageChange(p.active_7d, p.active_prev_7d, 7)),
           usageTile(p.active_30d, "Active, 30 days", usageChange(p.active_30d, p.active_prev_30d, 30))
         ),
+        usageUsers(d),
         el("div", { class: "group" }, el("div", { class: "group-head" }, el("h2", { text: "Active people per day" }), el("span", { class: "hint", text: "a page open, or an agent at work" })), el("div", { class: "list" }, usageChart(d))),
         el("div", { class: "stat-row" }, usageTile(w.agent_users_30d, "People with agents", "in use in the last 30 days"), usageTile(w.boards, "Boards"), usageTile(w.tasks_open, "Open tasks"), usageTile(w.tasks_new_7d, "New tasks, 7 days")),
-        usageUsers(d),
         el("p", { class: "muted usage-foot", text: `Agent Kanban ${d.server.version}, database schema ${d.server.schema_version}. Days are counted in UTC.` })
       )
     )

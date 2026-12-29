@@ -570,7 +570,7 @@ With a language model configured, the web UI's New task dialog has a **Smart cre
 The notes may be in any language; the result is English. It only fills in the form: a person checks it, can undo it, and
 creates the task. Agents have no access to it: an API token gets a 403.
 
-With sign-in on, **nobody has it until a super admin switches it on** for them: tick *AI help* in the person's row on the
+With sign-in on, **nobody has it until a super admin switches it on** for them: switch on *AI for tasks* in the person's row on the
 Admin page (`KANBAN_AUTH_SUPER_ADMINS`). With `KANBAN_AUTH=off` everybody has it.
 
 ```bash
