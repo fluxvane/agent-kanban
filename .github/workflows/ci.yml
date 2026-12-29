@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    # A push to main is linted and deploys nothing: production is released by a GitHub Release (release-prod.yml).
+    # A push to main is linted and publishes nothing: a GitHub Release does that (release.yml).
     branches: [main]
     # Docs-only pushes skip CI. Deliberately NOT applied to pull_request: if branch protection requires the CI
     # check, a path-skipped PR run would sit "pending" forever and block the merge.
@@ -26,10 +26,8 @@ permissions:
 jobs:
   lint:
     name: lint
-    # Self-hosted runner. Pull requests from forks must never execute here (untrusted code on our network),
-    # so those runs are skipped; maintainers push branches to this repository.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, lan]
+    # GitHub-hosted only: this repository is public, so a pull request can run any code here.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

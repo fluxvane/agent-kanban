@@ -56,8 +56,7 @@ def _job_permissions(body):
 class TestJobPermissionsKeepCheckout(unittest.TestCase):
     def test_job_permissions_that_check_out_keep_contents_read(self):
         # A job-level `permissions:` block replaces the workflow-level one. A job that set only `id-token: write`
-        # lost `contents: read`, so checking out this private repository failed ("Repository not found") and
-        # every PyPI publish since 0.3.0 failed.
+        # lost `contents: read`, so the checkout failed ("Repository not found") while the repository was private.
         offenders = []
         for path in sorted(WORKFLOWS.glob("*.yml")):
             for name, body in _jobs(path.read_text(encoding="utf-8")):
@@ -84,26 +83,15 @@ class TestJobPermissionsKeepCheckout(unittest.TestCase):
         self.assertEqual(_job_permissions(jobs["build-and-publish"]), {"contents", "id-token"})
 
 
-class TestProductionRelease(unittest.TestCase):
-    text = (WORKFLOWS / "release-prod.yml").read_text(encoding="utf-8")
-
-    def test_the_image_lives_in_the_github_container_registry_only(self):
-        self.assertIn("IMAGE: ghcr.io/fluxvane/agent-kanban\n", self.text)
-        for gone in ("MIRROR", "GITOPS_REGISTRY_USER", "secrets.GITOPS_TOKEN"):
-            self.assertNotIn(gone, self.text)
-
-    def test_only_a_missing_image_is_built(self):
-        # A registry that does not answer is not a missing image: building then would overwrite a published version.
-        lookup = self.text[self.text.index("docker manifest inspect") :]
-        self.assertRegex(lookup, r"grep -qiE 'manifest unknown[^\n]*exists=false")
-        self.assertRegex(lookup, r'else\n\s+echo "cannot ask the registry')
-        # started by hand on a tag whose Release never ran, it used to stop with "publish the release first"
-        self.assertNotIn("publish the release first", self.text)
-        self.assertIn('if [ "$exists" = false ]; then', self.text)
-
-    def test_nothing_is_pinned_while_the_host_still_pulls_from_elsewhere(self):
-        pin = self.text[self.text.index("- name: Pin in the GitOps repo") :]
-        self.assertLess(pin.index('git grep -qF "$IMAGE"'), pin.index("sed -i"))
+class TestPublicRepositoryUsesHostedRunners(unittest.TestCase):
+    def test_no_job_runs_on_a_self_hosted_runner(self):
+        # Anyone can open a pull request here, and it runs the workflow files of that pull request.
+        offenders = []
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if re.match(r"\s*runs-on:", line) and line.split(":", 1)[1].strip() != "ubuntu-latest":
+                    offenders.append(f"{path.name}:{n}: {line.strip()}")
+        self.assertEqual(offenders, [])
 
 
 if __name__ == "__main__":

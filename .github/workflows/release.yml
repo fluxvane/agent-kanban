@@ -10,12 +10,11 @@ permissions:
 jobs:
   build-and-publish:
     name: Build and publish to PyPI
-    runs-on: [self-hosted, Linux, X64, lan]
+    runs-on: ubuntu-latest
     if: github.repository == 'fluxvane/agent-kanban'
     timeout-minutes: 10
     environment: pypi
-    # Job-level permissions replace the workflow-level block, so contents: read must be repeated here:
-    # without it the checkout of this private repository fails with "Repository not found".
+    # Job-level permissions replace the workflow-level block, so contents: read must be repeated here for the checkout.
     permissions:
       contents: read
       id-token: write # trusted publishing (OIDC): configure the publisher on PyPI first
