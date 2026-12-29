@@ -56,7 +56,7 @@ Any size and aspect ratio works; the animation reads them from the page. Aim for
 ## Without motion, without a GPU
 
 - Reduced motion, a window lower than 420 px, or no script: a normal document with the same text and pictures.
-- No WebGL2, or only a software one: the same scenes on a 2D canvas, without shadows and print.
+- No WebGL2, or one the browser reports as too slow: the same scenes on a 2D canvas, without shadows and print.
 - Late frames: fewer pixels in steps, then no shadows.
 - A phone has its own cameras and layout (`TRACKS` in `home-world.js`, `max-width: 860px` in `home.css`).
 

@@ -36,7 +36,7 @@
       show(
         plane,
         1 - ramp(p, 0.88, 0.99),
-        `translate3d(-50%, ${mix(80, 52, rise).toFixed(2)}vh, 0) translateY(${(-50 * rise).toFixed(2)}%) rotateX(${mix(58, 0, rise).toFixed(2)}deg) scale(${scale.toFixed(4)})`
+        `translate3d(-50%, ${mix(83, 52, rise).toFixed(2)}vh, 0) translateY(${(-50 * rise).toFixed(2)}%) rotateX(${mix(58, 0, rise).toFixed(2)}deg) scale(${scale.toFixed(4)})`
       );
     };
   }

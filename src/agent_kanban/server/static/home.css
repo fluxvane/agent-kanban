@@ -24,7 +24,7 @@ a { color: var(--accent-text); text-underline-offset: 3px; }
 code { font-family: var(--mono); font-size: .9em; }
 ol { margin: 0; padding: 0; list-style: none; }
 h1, h2, h3 { margin: 0; font-weight: 720; text-wrap: balance; }
-h1 { max-width: 10.5ch; font-size: clamp(46px, min(9vw, 14vh), 150px); line-height: .92; letter-spacing: -.055em; }
+h1 { max-width: 10.5ch; font-size: clamp(46px, min(9vw, 13vh), 150px); line-height: .92; letter-spacing: -.055em; }
 h2 { font-size: clamp(30px, 4.4vw, 60px); line-height: 1.02; letter-spacing: -.045em; }
 h3 { font-size: 20px; line-height: 1.25; letter-spacing: -.02em; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -108,7 +108,7 @@ html:not(.motion) :is(.j-space, .j-rail, .o-labels, .i-door) { display: none; }
 .motion .s-enter .pin { perspective: 1500px; perspective-origin: 50% 30%; }
 .motion .e-text { position: relative; z-index: 1; padding: clamp(84px, 12vh, 120px) var(--gutter) 0; }
 .motion .e-text .h-lead { max-width: 41ch; }
-.motion .e-plane { position: absolute; top: 50%; left: 50%; width: min(1500px, 92vw, 138vh); max-width: none; margin: 0; transform: translate3d(-50%, 80vh, 0); }
+.motion .e-plane { position: absolute; top: 50%; left: 50%; width: min(1500px, 92vw, 138vh); max-width: none; margin: 0; transform: translate3d(-50%, 83vh, 0); }
 .motion .s-enter .e-plane { top: 0; }
 
 .motion :is(.j-steps, .o-steps, .i-steps) { display: grid; gap: 0; }
