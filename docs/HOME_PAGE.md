@@ -1,7 +1,8 @@
 # The public home page
 
 The page a visitor without a session sees at `/` when `KANBAN_LANDING_PAGE=1` (operators: "Public home page" in
-`docs/OPERATIONS.md`). It follows one task from an idea to done. It has no build step and no third-party code, and the
+`docs/OPERATIONS.md`). Its message is that two agents never claim the
+same task; the scenes follow one task from an idea to done. It has no build step and no third-party code, and the
 board never loads any of it.
 
 ## Files (`src/agent_kanban/server/static/`)
@@ -27,7 +28,7 @@ board never loads any of it.
 | --- | --- | --- |
 | 0-1 | `enter` | Headline, then the camera goes into the board screenshot |
 | 1-2 | `journey` | One task: To do, Claimed, In progress, Review, Done |
-| 2-3 | `crew` | Parallel claims, a dependency, a crash and a takeover |
+| 2-3 | `crew` | Two agents claim the same task and only one gets it; a dependency; a crash and a takeover |
 | 3-4 | `inside` | Through the task card into the task page |
 | 4-5 | `gallery` | Four views side by side |
 | 5-6 | `finale` | The tasks form one board, and the button to open it |

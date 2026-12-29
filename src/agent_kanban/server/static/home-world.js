@@ -51,14 +51,19 @@ const HomeWorld = (() => {
   /** What is going on in the graph at scene progress p; the labels in home-scenes.js read the same facts. */
   function facts(p) {
     return {
-      claimed: ramp(p, 0.07, 0.17), // three agents, three tasks, at the same moment
-      waits: ramp(p, 0.27, 0.36),
-      done1: ramp(p, 0.5, 0.56),
-      done2: ramp(p, 0.55, 0.61),
-      free: ramp(p, 0.61, 0.66), // both done: #3 can be claimed
-      taken: ramp(p, 0.66, 0.72),
-      silent: ramp(p, 0.78, 0.82), // W4 stops sending heartbeats
-      takeover: ramp(p, 0.88, 0.94), // W1 is free since #1 is done
+      ask1: ramp(p, 0.09, 0.16), // two agents, one task, the same moment
+      ask2: ramp(p, 0.095, 0.17),
+      won: ramp(p, 0.2, 0.23), // W1 holds it
+      refused: ramp(p, 0.205, 0.235), // W2 does not
+      back: ramp(p, 0.27, 0.31),
+      next: ramp(p, 0.31, 0.36), // W2 takes #2 instead
+      waits: ramp(p, 0.41, 0.47),
+      done1: ramp(p, 0.59, 0.63),
+      done2: ramp(p, 0.62, 0.66),
+      free: ramp(p, 0.66, 0.69), // both done: #3 can be claimed
+      taken: ramp(p, 0.69, 0.74),
+      silent: ramp(p, 0.82, 0.85), // W4 stops sending heartbeats
+      takeover: ramp(p, 0.9, 0.95), // W1 is free since #1 is done
     };
   }
 
@@ -88,20 +93,20 @@ const HomeWorld = (() => {
       const [x, z] = AGENTS[name];
       put([x, 0.15 * size, z], [1.2 * size, 0.3 * size, 1.2 * size], GRAPHITE, edge, HomeCards.agents[name]);
     };
-    const live = blend(GREY, MINT, f.claimed);
-    task("#1", blend(live, GREY, f.done1));
-    task("#2", blend(live, GREY, f.done2));
-    task("#10", blend(blend(live, RED, f.silent), MINT, f.takeover));
+    task("#1", blend(blend(GREY, MINT, f.won), GREY, f.done1));
+    task("#2", blend(blend(GREY, MINT, f.next), GREY, f.done2));
+    task("#10", blend(blend(blend(GREY, MINT, f.next), RED, f.silent), MINT, f.takeover));
     task("#3", blend(blend(OFF, GREY, f.free), MINT, f.taken), blend(DARK, GRAPHITE, f.free));
-    agent("W1", MINT);
-    agent("W2", MINT);
-    agent("W4", blend(MINT, RED, f.silent));
+    agent("W1", blend(GREY, MINT, f.won));
+    agent("W2", blend(blend(GREY, RED, f.refused), MINT, f.next));
+    agent("W4", blend(blend(GREY, MINT, f.next), RED, f.silent));
     agent("W5", blend(GREY, MINT, f.taken));
 
     // who holds what
-    line([-4.4, -2.5], [-3.1, -2.5], f.claimed * (1 - f.done1), MINT);
-    line([-4.4, 0], [-3.1, 0], f.claimed * (1 - f.done2), MINT);
-    line([-4.4, 2.5], [-3.1, 2.5], f.claimed * (1 - f.silent), MINT);
+    line([-4.4, -2.5], [-3.1, -2.5], f.ask1 * (1 - f.done1), blend(GREY, MINT, f.won));
+    path([[-4.4, -0.25], [-3.75, -0.25], [-3.75, -2], [-3.1, -2]], f.ask2 * (1 - f.back), blend(GREY, RED, f.refused));
+    line([-4.4, 0], [-3.1, 0], f.next * (1 - f.done2), MINT);
+    line([-4.4, 2.5], [-3.1, 2.5], f.next * (1 - f.silent), MINT);
     line([6.6, -1.25], [5.5, -1.25], f.taken, MINT);
     path([[-5.6, -2.5], [-6.1, -2.5], [-6.1, 1.25], [-2.2, 1.25], [-2.2, 1.6]], f.takeover, MINT);
     // #3 depends on #1 and #2: the line fills up when the task it comes from is done
@@ -118,7 +123,7 @@ const HomeWorld = (() => {
   const beside = (c) => [[columnX(c) - 1.5, 3.1, 4.6], [columnX(c) - 1.75, 1.95, -3]];
   const below = (c) => [[columnX(c), 3.4, 5.4], [columnX(c), 1.5, -3]];
   const track = (column, wide) => [
-    [0, ...(wide ? [[-10.2, 3.5, 6.6], [-7, 1.75, -2]] : [[0.4, 4.4, 9], [0, 2.4, -3]])],
+    [0, ...(wide ? [[-10.4, 3.5, 6.6], [-7.5, 2.3, -2]] : [[0.4, 4.4, 9], [0, 2.4, -3]])],
     [0.62, [-2.4, 3.4, 5.4], [-2.2, 1.1, -3]],
     [1, ...column(0)],
     [1.12, ...column(0)],
@@ -132,9 +137,10 @@ const HomeWorld = (() => {
     [1.96, ...column(4)],
     ...(wide
       ? [
-          [2.14, [-0.4, 10.4, 8.4], [0.7, 0, -1.55]],
-          [2.5, [1.5, 10, 9.4], [0.5, 0, -1.65]],
-          [2.76, [2.6, 9.9, 9.4], [0.6, 0, -1.65]],
+          [2.1, [-3.4, 7.6, 4.6], [-3.9, 0, -2.45]],
+          [2.3, [-2.9, 8, 5], [-3.7, 0, -2.4]],
+          [2.44, [1.5, 10, 9.4], [0.5, 0, -1.65]],
+          [2.72, [2.6, 9.9, 9.4], [0.6, 0, -1.65]],
           [2.94, [-1.4, 10, 9.3], [0.5, 0, -1.5]],
         ]
       : [

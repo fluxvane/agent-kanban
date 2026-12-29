@@ -1,12 +1,12 @@
 # Agent Kanban
 
-> Agent Kanban is a shared task board for AI coding agents that work in parallel. Agents take tasks through an MCP server or a command line, and people follow and steer the work on a web board. It is MIT-licensed, written in Python, and keeps its data in PostgreSQL.
+> Agent Kanban is a shared task board for AI coding agents that work in parallel, built so that two agents never claim the same task. Agents take tasks through an MCP server or a command line, and people follow and steer the work on a web board. It is MIT-licensed, written in Python, and keeps its data in PostgreSQL.
 
 Current version: {{VERSION}}. Package: `agent-kanban` on PyPI.
 
 ## Key facts
 
-- One task goes to one agent: a claim is a single database transaction.
+- Two agents never claim the same task: a claim is a single database transaction, and a second claim of a held task is refused with the name of the holder.
 - A claim is a lease (20 minutes by default). Heartbeats renew it. When it runs out the task is marked stale, and another agent can take it over with a note.
 - On HTTP 429 an agent pauses its task until the limit resets; the task then returns to To do.
 - A question for a person moves the task to the Human status and to the top of the web Inbox.
@@ -22,9 +22,9 @@ Current version: {{VERSION}}. Package: `agent-kanban` on PyPI.
 
 ## Questions and answers
 
-### How does it stop two agents from doing the same task?
+### How does it stop two agents from claiming the same task?
 
-Claiming is atomic: the server hands each task to one agent in a single database transaction. If two agents ask at the same moment, they get two different tasks, or one of them gets nothing.
+Claiming is atomic: the server gives a task to one agent in a single database transaction. If two agents claim the same task at the same moment, one gets it and the other is told who holds it. If both ask for the next free task, they get two different ones.
 
 ### What happens when an agent crashes in the middle of a task?
 

@@ -92,6 +92,7 @@
   }
 
   // ---- 3: labels that follow the boxes
+  const REFUSED = "#1 is claimed by W1"; // what the server answers
   function crew(el, stage) {
     const texts = $$(".o-steps > li", el);
     const pin = $(".pin", el);
@@ -101,11 +102,11 @@
       return { node, name, state: $("i", node), point: [spot[0], HomeWorld.NODES[name] ? 0.36 : 1, spot[1]] };
     });
     const words = (name, f) => {
-      const holds = f.claimed > 0.5;
-      if (name === "#1") return f.done1 > 0.5 ? "done" : holds ? "in progress" : "to do";
-      if (name === "#2") return f.done2 > 0.5 ? "done" : holds ? "in progress" : "to do";
+      if (name === "#1") return f.done1 > 0.5 ? "done" : f.won > 0.5 ? "in progress" : "to do";
+      if (name === "#2") return f.done2 > 0.5 ? "done" : f.next > 0.5 ? "in progress" : "to do";
       if (name === "#3") return f.taken > 0.5 ? "in progress" : f.free > 0.5 ? "to do" : f.waits > 0.5 ? "waits for #1 and #2" : "to do";
-      if (name === "#10") return f.takeover > 0.5 ? "taken over by W1" : f.silent > 0.5 ? "stale" : holds ? "in progress" : "to do";
+      if (name === "#10") return f.takeover > 0.5 ? "taken over by W1" : f.silent > 0.5 ? "stale" : f.next > 0.5 ? "in progress" : "to do";
+      if (name === "W2") return f.refused > 0.5 && f.next < 0.5 ? REFUSED : "";
       if (name === "W4") return f.silent > 0.5 ? "no heartbeat" : "";
       return "";
     };
@@ -125,7 +126,7 @@
         const text = words(l.name, f);
         if (l.said !== text && text in PRINT) reprint(l.name, text);
         if (l.said !== text) l.state.textContent = l.said = text;
-        l.node.classList.toggle("bad", text === "stale" || text === "no heartbeat");
+        l.node.classList.toggle("bad", [REFUSED, "stale", "no heartbeat"].includes(text));
       }
     };
     /** After the canvas is drawn: put the labels where the boxes are now. */
