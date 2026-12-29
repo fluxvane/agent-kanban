@@ -41,13 +41,15 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 
    ```bash
    uv run python -m unittest discover -s tests -v   # full suite, several minutes
+   uv run --python 3.11 --extra server --isolated python -m unittest discover -s tests   # the oldest supported Python
    uv run ruff check . && uv run ruff format --check .
    ```
 
 5. Commit messages: `<type>(<scope>): <short description>` with type one of `feat`, `fix`, `refactor`, `test`,
    `docs`, `chore`, `style`. One logical change per commit.
 6. Add a line to `CHANGELOG.md` under *Unreleased* for anything users or operators will notice.
-7. CI must be green; a maintainer reviews and merges.
+7. CI only lints: the tests, end-to-end ones included, run on your machine. Say in the pull request that the full suite
+   passed on the last commit. A maintainer reviews and merges.
 
 ## Testing notes
 
@@ -70,7 +72,7 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 
 | Event | What runs |
 |---|---|
-| Push or merge into `main` | `ci.yml`: tests and lint. Nothing is built or deployed; there is no dev environment. |
+| Push or merge into `main` | `ci.yml`: lint. The tests run locally before the merge. Nothing is built or deployed; there is no dev environment. |
 | GitHub Release `vX.Y.Z` published on `main` | `release-prod.yml`: checks that the tag is on `main` and that `pyproject.toml`, `__init__.py` and `CHANGELOG.md` say `X.Y.Z`, refuses a version that was already published, builds `vX.Y.Z`, pushes it to `ghcr.io/fluxvane/agent-kanban`, pins it by digest (`vX.Y.Z@sha256:...`) in the GitOps repo and deploys production, then checks that production serves exactly that version. A failed deploy is rolled back automatically only if the database schema did not change. `release.yml` publishes the wheel to PyPI. |
 
 To ship: bump the version in `pyproject.toml` and `src/agent_kanban/__init__.py`, move *Unreleased* in

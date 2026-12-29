@@ -91,6 +91,7 @@ function loadPage(files, api, globals = {}) {
   const byId = new Map();
   const document = {
     activeElement: null,
+    documentElement: new Node("html", page),
     hidden: false,
     createElement: (tag) => new Node(tag, page),
     createElementNS: (ns, tag) => new Node(tag, page),

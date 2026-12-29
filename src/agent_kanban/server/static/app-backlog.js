@@ -86,7 +86,7 @@ function renderBacklog() {
   else list.append(el("div", { class: "empty" }, el("h2", { text: "Nothing planned yet" }), el("p", { text: "Park ideas and future work here. They stay off the board until you move them to To do." })));
   keepFocus(v, () => v.replaceChildren(el("div", { class: "page" }, head(`Planned for later in ${where}. Agents never pick these up: move a task to To do when it is ready to be worked on.`, add), bulk && bulk.node, list)));
   const rows = $$(".row[data-id]", v);
-  const scope = [state.board, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.release].join("|");
+  const scope = [state.board, state.lane, state.repo, state.assignee, state.q, state.type, state.epic, state.release, state.due].join("|");
   if (backlogPainted && backlogPainted.src !== data && backlogPainted.scope === scope) {
     for (const r of rows) if (!backlogPainted.ids.has(r.dataset.id)) flash(r, "row-enter");
   }
