@@ -1,0 +1,9 @@
+# Search engines and AI assistants are welcome on the public pages. The rest needs a sign-in.
+User-agent: *
+Disallow: /api/
+Disallow: /auth/
+Disallow: /oauth/
+Disallow: /mcp
+Disallow: /hooks/
+
+Sitemap: {{ORIGIN}}/sitemap.xml

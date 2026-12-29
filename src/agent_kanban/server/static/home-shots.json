@@ -1,0 +1,45 @@
+{
+  "board": {
+    "file": "home-shot-board.webp",
+    "width": 2880,
+    "height": 1800,
+    "alt": "The board: To do, Claimed, In progress, Waiting (CI) and Review columns. Each running card shows its agent and the time left on its lease.",
+    "focus": [0.33, 0.29],
+    "temporary": true
+  },
+  "task": {
+    "file": "home-shot-task.webp",
+    "width": 1440,
+    "height": 4176,
+    "alt": "A task page: status, agent, lease, description with a checklist, linked doc, and the activity log with the agent's heartbeats and notes.",
+    "temporary": true
+  },
+  "inbox": {
+    "file": "home-shot-inbox.webp",
+    "width": 2880,
+    "height": 1800,
+    "alt": "The Inbox: two questions from agents with an Answer button, one decision, and one blocked task.",
+    "temporary": true
+  },
+  "agents": {
+    "file": "home-shot-agents.webp",
+    "width": 2880,
+    "height": 1800,
+    "alt": "The Agents page: one card per agent with its last heartbeat, open tasks and latest note.",
+    "temporary": true
+  },
+  "docs": {
+    "file": "home-shot-docs.webp",
+    "width": 2880,
+    "height": 1800,
+    "alt": "A decision in Docs, written in Markdown and linked to the task it applies to.",
+    "temporary": true
+  },
+  "dashboard": {
+    "file": "home-shot-dashboard.webp",
+    "width": 2880,
+    "height": 1800,
+    "alt": "The Dashboard: open, running and blocked counts, tasks by status, work created and done per day, and what is due next.",
+    "temporary": true
+  }
+}

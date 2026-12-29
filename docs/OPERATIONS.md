@@ -223,6 +223,21 @@ same database.
   413 before a byte is read;
   chunked request bodies are refused (411).
 
+### Public home page
+
+`KANBAN_LANDING_PAGE=1` shows visitors a page about Agent Kanban at `/` in place of the sign-in screen. It needs
+`KANBAN_PUBLIC_URL` and `KANBAN_AUTH=required`; without both, whoever opens the server is the board's owner and gets the
+board. Leave it off on a company's own server: the page presents the product, and copies compete in search results.
+
+- A request with a session cookie, or an address with board parameters (`/?board=...`, `/?task=7`, `/?signin=1`), gets the
+  board or its sign-in screen as before. Campaign parameters (`utm_*`, `ref`, `gclid`, `fbclid`, `msclkid`) do not count.
+- `/robots.txt`, `/sitemap.xml` and `/llms.txt` exist only while it is on, and use `KANBAN_PUBLIC_URL` as their address.
+- A proxy or CDN in front must keep `Vary: Cookie` for `/`, or not cache it. Some CDNs block AI crawlers by default: allow
+  them there if assistants should be able to read and quote the page.
+- After the first deploy, add the site to Google Search Console and Bing Webmaster Tools and submit the sitemap.
+
+How the page is built, and how to replace its screenshots: `docs/HOME_PAGE.md`.
+
 ## Webhooks (GitHub / GitLab)
 
 `POST /hooks/github` and `POST /hooks/gitlab` need no session or token and are authenticated ONLY by signature.
@@ -644,6 +659,7 @@ pg_restore --clean --if-exists -d "$KANBAN_DATABASE_URL" kanban.dump   # restore
 | `KANBAN_LLM_TIMEOUT_SECS`   | `120` (`[llm] timeout_secs`)                   | how long to wait for an answer (keep at or below the ingress read timeout) |
 | `KANBAN_HOME_URL`           | (none) (`[server] home_url`)                  | the operator's own site (absolute http(s) URL), linked from the sign-in screen and the sidebar; public via `GET /auth/site` |
 | `KANBAN_HOME_LABEL`         | the URL's host (`[server] home_label`)        | text of that link ("Back to <label>" on the sign-in screen) |
+| `KANBAN_LANDING_PAGE`       | off (`[server] landing_page`)                 | `1` = the public home page at `/` for visitors without a session (see Public home page) |
 | `LOG_FORMAT`                | text                                          | `json` = one JSON object per log/access line |
 | `SENTRY_DSN`                | (none)                                        | hosted `serve` only: Sentry DSN; unset = no telemetry. Not a config.toml key |
 | `SENTRY_ENVIRONMENT`        | (none)                                        | Sentry environment tag (`dev`, `prod`) |

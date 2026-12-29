@@ -67,6 +67,7 @@ is 2 round trips (3 when the task names a repo), an update 2, a heartbeat 1, a `
 | `routes/admin.py` | `GET /api/admin/usage`, for a super admin (404 for anybody else) |
 | `routes/auth.py`, `routes/tokens.py` | `/auth/*` login flow and invites; `/api/tokens`, `/api/oauth/grants` (connected apps) |
 | `routes/oauth.py` | OAuth 2.1 for MCP clients and `agent-kanban login`: `/.well-known/*`, `/oauth/{register,authorize,consent,token,revoke}` (logic in `auth/oauth.py`) |
+| `routes/landing.py` | The public home page at `/` for visitors, `/robots.txt`, `/sitemap.xml`, `/llms.txt`; off unless `KANBAN_LANDING_PAGE` (page and scripts: `docs/HOME_PAGE.md`) |
 | `net.py` | Public URL, trusted proxies, client IP, Host/Origin allowlist |
 | `caching.py` | gzip negotiation, ETag from one whole-DB change token (the docs API hashes its answer instead: `H._send_hashed`) |
 | `rpc.py` | `POST /api/rpc`: allowlisted core calls for remote clients |
@@ -108,8 +109,9 @@ Plain scripts, no build step, CSP `script-src 'self'`. `index.html` loads them i
 7. `tokens.js`
 
 They share one global scope. Top-level code may only call what an earlier file defines. Text reaches the DOM
-through `textContent` (`el()`), never `innerHTML`. `/static/` serves only flat names (`[a-z0-9_-]+.(js|css|svg)`).
-`guide.html` (`/guide`) is the public setup page; `consent.html` is the page of `/oauth/consent`.
+through `textContent` (`el()`), never `innerHTML`. `/static/` serves only flat names (`[a-z0-9_-]+.(js|css|svg|png|webp|avif)`).
+`guide.html` (`/guide`) is the public setup page; `consent.html` is the page of `/oauth/consent`;
+`home*` is the public home page, separate from the board: neither loads a script of the other (`docs/HOME_PAGE.md`).
 
 **Shell.** `index.html` is a sidebar (`#side`: the view tabs, Guide, status, theme, account) next
 to a main column (top bar with the board switcher, search and New task; the views). `renderTabs()` fills every

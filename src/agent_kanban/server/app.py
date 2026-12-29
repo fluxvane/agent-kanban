@@ -49,6 +49,7 @@ from agent_kanban.server.routes import admin as admin_routes
 from agent_kanban.server.routes import assist as assist_routes
 from agent_kanban.server.routes import auth as auth_routes
 from agent_kanban.server.routes import docs as doc_routes
+from agent_kanban.server.routes import landing as landing_routes
 from agent_kanban.server.routes import oauth as oauth_routes
 from agent_kanban.server.routes import releases as release_routes
 from agent_kanban.server.routes import repos as repo_routes
@@ -71,7 +72,8 @@ MAX_BODY_BYTES = config.setting("server", "max_body_bytes", 1_048_576, env="KANB
 MAX_UPLOAD_BYTES = config.setting("server", "max_upload_bytes", 2_097_152, env="KANBAN_MAX_UPLOAD_BYTES")
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-STATIC_NAME_RE = re.compile(r"^[a-z0-9_-]+\.(js|css|svg)$")
+STATIC_NAME_RE = re.compile(r"^[a-z0-9_-]+\.(js|css|svg|png|webp|avif)$")
+RASTER = frozenset({"image/png", "image/webp", "image/avif"})  # the static types without a charset
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; "
     "base-uri 'none'; form-action 'self'"  # neither falls back to default-src
@@ -154,8 +156,9 @@ EXTRA_WRITE = {
 MACHINE_PATHS = frozenset({"/mcp", "/api/rpc"})
 # Served without credentials: the static shell, and the paths other subsystems authenticate themselves
 # (health probes, signature-checked webhooks, the login flow).
-EXEMPT_PATHS = frozenset({"/", "/index.html", "/guide", "/privacy"})
-# /guide: public client/MCP setup page; /privacy: public privacy policy
+PAGES = frozenset({"/", "/index.html", "/guide", "/privacy", *landing_routes.FILES})
+# /guide: public client/MCP setup page; /privacy: public privacy policy; the crawler files: routes/landing.py
+EXEMPT_PATHS = PAGES
 EXEMPT_PREFIXES = ("/static/", "/healthz", "/readyz", "/hooks/", "/auth/", *oauth_routes.PREFIXES)
 
 
@@ -258,6 +261,8 @@ def _ctype_for(path):
         return "text/css"
     if path.endswith(".svg"):
         return "image/svg+xml"
+    if path.endswith((".webp", ".avif")):  # unknown to mimetypes before Python 3.13
+        return "image/" + path[-4:]
     return mimetypes.guess_type(path)[0] or "application/octet-stream"
 
 
@@ -361,7 +366,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         for name, value in headers:
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(b)
+        if self.command != "HEAD":
+            self.wfile.write(b)
 
     def _send_tagged(self, build, extra=""):
         """200 with an ETag, or a bodiless 304 when the client's If-None-Match is
@@ -388,13 +394,16 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         self.send_header("Vary", "Accept-Encoding")
         self.end_headers()
 
-    def _send_file(self, path, csp=False, fill=None, cache="no-cache", compress=False):
+    def _send_file(self, path, **options):
         with open(path, "rb") as f:
-            b = f.read()
+            self._send_asset(f.read(), _ctype_for(path), **options)
+
+    def _send_asset(self, b, ctype, csp=False, fill=None, cache="no-cache", compress=False, vary=None):
+        """A page or static file with an ETag of its content, or a 304 for a client that has it."""
         for marker, value in (fill or {}).items():
             b = b.replace(marker.encode(), html.escape(value).encode())
-        ctype = _ctype_for(path)
-        compressible = compress and ctype in ("text/css", "text/javascript", "image/svg+xml")
+        compressible = compress and ctype in ("text/css", "text/javascript", "image/svg+xml", "text/html")
+        vary = ", ".join(filter(None, (vary, "Accept-Encoding" if compressible else None)))
         gz = compressible and len(b) > GZIP_MIN_BYTES and _accepts_gzip(self)
         etag = '"' + hashlib.sha1(b).hexdigest()[:20] + ("-gzip" if gz else "") + '"'
         if _if_none_match(self.headers.get("If-None-Match"), etag):
@@ -402,19 +411,19 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", cache)
-            if compressible:
-                self.send_header("Vary", "Accept-Encoding")
+            if vary:
+                self.send_header("Vary", vary)
             self.end_headers()
             return
         if gz:
             b = gzip.compress(b, 6, mtime=0)
         self.send_response(200)
-        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype in RASTER else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache)
-        if compressible:
-            self.send_header("Vary", "Accept-Encoding")
+        if vary:
+            self.send_header("Vary", vary)
         if gz:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("ETag", etag)
@@ -423,7 +432,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
-        self.wfile.write(b)
+        if self.command != "HEAD":
+            self.wfile.write(b)
 
     def _allowed_hosts(self):
         return self.server.allowed_hosts
@@ -448,7 +458,7 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
         idp_return = self.command == "GET" and path in ("/auth/callback", repo_routes.CALLBACK)
         opens_shell = (
             self.command == "GET"
-            and path in ("/", "/index.html", "/guide", "/privacy", "/oauth/authorize", "/oauth/consent", "/auth/login")
+            and (path in PAGES or path in ("/oauth/authorize", "/oauth/consent", "/auth/login"))
             and self.headers.get("Sec-Fetch-Mode") == "navigate"
             and self.headers.get("Sec-Fetch-Dest") == "document"
         )
@@ -524,6 +534,14 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return False
         return True
 
+    def do_HEAD(self):
+        """Link checkers and some crawlers ask with HEAD first. Only for the public pages and assets: an API answer
+        would cost its full query to throw the body away."""
+        path = self.path.partition("?")[0]
+        if path in PAGES or path.startswith("/static/"):
+            return self.do_GET()
+        self.send_error(501)
+
     def do_GET(self):
         try:
             self._with_principal(self._get)
@@ -560,6 +578,8 @@ class H(BoardRoutes, AttachmentRoutes, StreamRoutes, BaseHTTPRequestHandler):
             return
         if path in EXTRA_GET:
             return EXTRA_GET[path](self)
+        if landing_routes.handle_get(self, STATIC_DIR, path, qs):
+            return
         if path in ("/", "/index.html"):
             return self._send_file(os.path.join(STATIC_DIR, "index.html"), csp=True)
         if path in ("/guide", "/privacy"):  # guide.js fills in the address on /guide
