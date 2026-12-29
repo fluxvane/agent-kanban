@@ -35,7 +35,7 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 ## Workflow
 
 1. Open an issue first for anything bigger than a small fix, so we can agree on the approach.
-2. Branch from `develop` and open the pull request against `develop`. `main` is the production branch and only receives release merges.
+2. Branch from `main` and open the pull request against `main`, the only long-lived branch. Maintainers may push to it directly once the checks below pass.
 3. Write the failing test first, then make it pass. Keep the change focused.
 4. Run the checks:
 
@@ -70,11 +70,10 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 
 | Event | What runs |
 |---|---|
-| Merge into `develop` | `image.yml`: builds `:dev` and `:sha-<short>`, mirrors it to the deployment registry and pins it in the GitOps repo, so the hosted dev board updates on its own. |
-| Merge into `main` | Nothing is built or deployed. |
+| Push or merge into `main` | `ci.yml`: tests and lint. Nothing is built or deployed; there is no dev environment. |
 | GitHub Release `vX.Y.Z` published on `main` | `release-prod.yml`: checks that the tag is on `main` and that `pyproject.toml`, `__init__.py` and `CHANGELOG.md` say `X.Y.Z`, refuses a version that was already published, builds `vX.Y.Z`, pins it by digest (`vX.Y.Z@sha256:...`) and deploys production, then checks that production serves exactly that version. A failed deploy is rolled back automatically only if the database schema did not change. `release.yml` publishes the wheel to PyPI. |
 
 To ship: bump the version in `pyproject.toml` and `src/agent_kanban/__init__.py`, move *Unreleased* in
-`CHANGELOG.md` to `## [X.Y.Z] - <date>` on `develop`, merge `develop` into `main`, then publish a GitHub release
+`CHANGELOG.md` to `## [X.Y.Z] - <date>` on `main`, then publish a GitHub release
 with a new tag `vX.Y.Z` targeting `main`. Never move or reuse a release tag; ship a new patch version instead.
 To redeploy or roll back to an earlier version, run *Release (production)* from the Actions tab on that version's tag.

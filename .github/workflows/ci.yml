@@ -2,8 +2,8 @@ name: CI
 
 on:
   push:
-    # main gets CI on the develop -> main pull request; a merge to main runs nothing (releases are GitHub Releases).
-    branches: [develop]
+    # A push to main is tested and deploys nothing: production is released by a GitHub Release (release-prod.yml).
+    branches: [main]
     # Docs-only pushes skip CI. Deliberately NOT applied to pull_request: if branch protection requires the CI
     # check, a path-skipped PR run would sit "pending" forever and block the merge. skills/** and plugin/** are
     # not ignored: tests read SKILL.md (size budget, plugin copy must be identical).
@@ -13,7 +13,7 @@ on:
       - "LICENSE"
   pull_request:
 
-# A new push to a PR cancels that PR's still-running CI. Pushes to develop and main are never cancelled.
+# A new push to a PR cancels that PR's still-running CI. Pushes to main are never cancelled.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

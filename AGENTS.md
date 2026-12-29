@@ -52,7 +52,8 @@ Breaking one of these is a stop-and-ask, not a judgment call.
 
 ## Workflow
 
-1. Branch from `develop`. PRs target `develop`; `main` only receives release merges.
+1. `main` is the only long-lived branch: maintainers push to it, pull requests branch from it and target it. A push
+   deploys nothing (see `CONTRIBUTING.md` > Releases), but what is on `main` must be ready to release: run the checks first.
 2. Write the failing test, make it pass, change nothing unrelated.
 3. Run the checks (below) and keep them green.
 4. One commit per logical change, `<type>(<scope>): <short description>`, types `feat`, `fix`, `refactor`,
