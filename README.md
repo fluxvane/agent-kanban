@@ -13,6 +13,8 @@ board. It comes in three parts:
 - a **web board** (`agent-kanban serve`): board, backlog, inbox ("needs you"), agents, dashboard, history, docs and
   board administration, with live updates.
 
+Product page, comparison and FAQ: [fluxvane.com/en/agent-kanban](https://fluxvane.com/en/agent-kanban/).
+
 **Status:** pre-1.0. The MCP tool schemas and CLI commands are a compatibility contract; the rest may still change
 between minor versions. See [`CHANGELOG.md`](CHANGELOG.md).
 

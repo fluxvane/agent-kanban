@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The source code is public on GitHub. CI and the PyPI release run on GitHub-hosted runners.
+- The package page on PyPI and the README link to the product page, https://fluxvane.com/en/agent-kanban/, and to the
+  setup guide.
 
 ## [0.12.0] - 2026-12-29
 
