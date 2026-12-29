@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-29
+
+### Changed
+- **Production releases use the GitHub Container Registry only.** The image is built, pushed and pinned as
+  `ghcr.io/fluxvane/agent-kanban`; the second registry is gone. A host that pulls it needs access to that package.
+- Running *Release (production)* by hand on a tag builds the image when the registry does not have it yet, instead of
+  stopping with "publish the release first".
+
 ## [0.10.0] - 2026-12-29
 
 ### Upgrade notes
