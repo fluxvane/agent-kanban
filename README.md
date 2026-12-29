@@ -46,7 +46,7 @@ agent-kanban serve --port 18765            # web board at http://127.0.0.1:18765
 ```
 
 The schema is created on first use of an empty database. Run `agent-kanban service install` to keep it running
-under launchd or systemd, or use the container image (`ghcr.io/fluxvane/agent-kanban`, see the `Dockerfile`).
+under launchd or systemd, or build a container image from the `Dockerfile`.
 By default the server listens on `127.0.0.1` without sign-in. For a shared deployment turn on authentication
 (`KANBAN_AUTH=required`, OpenID Connect) and read [`SECURITY.md`](SECURITY.md) and
 [`docs/OPERATIONS.md`](docs/OPERATIONS.md) first.
