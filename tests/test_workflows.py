@@ -78,5 +78,27 @@ class TestJobPermissionsKeepCheckout(unittest.TestCase):
         self.assertEqual(_job_permissions(jobs["build-and-publish"]), {"contents", "id-token"})
 
 
+class TestProductionRelease(unittest.TestCase):
+    text = (WORKFLOWS / "release-prod.yml").read_text(encoding="utf-8")
+
+    def test_the_image_lives_in_the_github_container_registry_only(self):
+        self.assertIn("IMAGE: ghcr.io/fluxvane/agent-kanban\n", self.text)
+        for gone in ("MIRROR", "GITOPS_REGISTRY_USER", "secrets.GITOPS_TOKEN"):
+            self.assertNotIn(gone, self.text)
+
+    def test_only_a_missing_image_is_built(self):
+        # A registry that does not answer is not a missing image: building then would overwrite a published version.
+        lookup = self.text[self.text.index("docker manifest inspect") :]
+        self.assertRegex(lookup, r"grep -qiE 'manifest unknown[^\n]*exists=false")
+        self.assertRegex(lookup, r'else\n\s+echo "cannot ask the registry')
+        # started by hand on a tag whose Release never ran, it used to stop with "publish the release first"
+        self.assertNotIn("publish the release first", self.text)
+        self.assertIn('if [ "$exists" = false ]; then', self.text)
+
+    def test_nothing_is_pinned_while_the_host_still_pulls_from_elsewhere(self):
+        pin = self.text[self.text.index("- name: Pin in the GitOps repo") :]
+        self.assertLess(pin.index('git grep -qF "$IMAGE"'), pin.index("sed -i"))
+
+
 if __name__ == "__main__":
     unittest.main()

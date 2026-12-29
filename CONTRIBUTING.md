@@ -71,9 +71,11 @@ The full list is in [AGENTS.md](AGENTS.md); it applies to humans and AI agents a
 | Event | What runs |
 |---|---|
 | Push or merge into `main` | `ci.yml`: tests and lint. Nothing is built or deployed; there is no dev environment. |
-| GitHub Release `vX.Y.Z` published on `main` | `release-prod.yml`: checks that the tag is on `main` and that `pyproject.toml`, `__init__.py` and `CHANGELOG.md` say `X.Y.Z`, refuses a version that was already published, builds `vX.Y.Z`, pins it by digest (`vX.Y.Z@sha256:...`) and deploys production, then checks that production serves exactly that version. A failed deploy is rolled back automatically only if the database schema did not change. `release.yml` publishes the wheel to PyPI. |
+| GitHub Release `vX.Y.Z` published on `main` | `release-prod.yml`: checks that the tag is on `main` and that `pyproject.toml`, `__init__.py` and `CHANGELOG.md` say `X.Y.Z`, refuses a version that was already published, builds `vX.Y.Z`, pushes it to `ghcr.io/fluxvane/agent-kanban`, pins it by digest (`vX.Y.Z@sha256:...`) in the GitOps repo and deploys production, then checks that production serves exactly that version. A failed deploy is rolled back automatically only if the database schema did not change. `release.yml` publishes the wheel to PyPI. |
 
 To ship: bump the version in `pyproject.toml` and `src/agent_kanban/__init__.py`, move *Unreleased* in
 `CHANGELOG.md` to `## [X.Y.Z] - <date>` on `main`, then publish a GitHub release
 with a new tag `vX.Y.Z` targeting `main`. Never move or reuse a release tag; ship a new patch version instead.
-To redeploy or roll back to an earlier version, run *Release (production)* from the Actions tab on that version's tag.
+The tag needs its `v`: a Release tagged `X.Y.Z` deploys nothing, and renaming its tag afterwards starts nothing either.
+To redeploy or roll back to an earlier version, run *Release (production)* from the Actions tab on that version's tag. It
+builds the image only if the registry does not have it yet.

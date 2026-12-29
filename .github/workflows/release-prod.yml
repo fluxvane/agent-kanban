@@ -1,7 +1,7 @@
 name: Release (production)
 
-# Production is released ONLY from a published GitHub Release vX.Y.Z whose tag is on main:
-#   gates -> build vX.Y.Z -> ghcr + deployment registry (vars.MIRROR_IMAGE) -> digest
+# Production is released ONLY from a tag vX.Y.Z on main, normally by publishing its GitHub Release:
+#   gates -> build vX.Y.Z -> ghcr.io -> digest
 #   -> pin vX.Y.Z@sha256:<digest> in the GitOps repo (vars.GITOPS_PROD_VARS) -> deploy over SSH -> verify.
 # The SSH key (environment `production`) can only run the host's deploy script, which checks that the running
 # container is exactly that digest with version label X.Y.Z.
@@ -9,7 +9,9 @@ name: Release (production)
 # forward at start, and an older build must not run on a newer schema. Otherwise the job fails and names the
 # pre-release dump the host script took.
 # Redeploy / rollback: run this workflow (Actions > Run workflow) on the release TAG to deploy, e.g. v0.3.1.
-# The version must already be in the registry; it is not rebuilt. PyPI publishing stays in release.yml.
+# A version that is in the registry is never rebuilt. One that is not (its Release was published under a wrong tag and
+# renamed, which starts nothing) is built then, after the same gates. PyPI publishing stays in release.yml.
+# The host pulls ghcr.io/fluxvane/agent-kanban itself: it needs a login with read:packages while the package is private.
 on:
   release:
     types: [published]
@@ -73,16 +75,12 @@ jobs:
 
       - name: Registry login
         env:
-          REGISTRY_USER: ${{ secrets.GITOPS_REGISTRY_USER }}
-          REGISTRY_TOKEN: ${{ secrets.GITOPS_TOKEN }}
-          MIRROR: ${{ vars.MIRROR_IMAGE }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: |
           echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-release" >> "$GITHUB_ENV"
           export DOCKER_CONFIG="$RUNNER_TEMP/docker-release"
           mkdir -p "$DOCKER_CONFIG"
-          printf '%s' "$REGISTRY_TOKEN" | docker login "${MIRROR%%/*}" --username "$REGISTRY_USER" --password-stdin
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 
       - name: Build and publish (release) or resolve (redeploy)
@@ -93,35 +91,37 @@ jobs:
           VERSION: ${{ steps.gate.outputs.version }}
           REVISION: ${{ steps.gate.outputs.commit }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
-          MIRROR: ${{ vars.MIRROR_IMAGE }}
         run: |
           set -euo pipefail
-          exists=false
-          docker manifest inspect "$MIRROR:$TAG" >/dev/null 2>&1 && exists=true
-          if [ "$EVENT" = release ]; then
-            # A published version is never rebuilt or overwritten: a moved tag cannot change what vX.Y.Z means.
-            [ "$exists" = false ] || { echo "$MIRROR:$TAG already exists; release a new version" >&2; exit 1; }
-            docker build --platform linux/amd64 --tag "$IMAGE:$TAG" --tag "$MIRROR:$TAG" \
+          if out=$(docker manifest inspect "$IMAGE:$TAG" 2>&1); then exists=true
+          elif grep -qiE 'manifest unknown|no such manifest|not found' <<<"$out"; then exists=false
+          else
+            echo "cannot ask the registry whether $IMAGE:$TAG exists: $out" >&2; exit 1
+          fi
+          # A published version is never rebuilt or overwritten: a moved tag cannot change what vX.Y.Z means.
+          if [ "$EVENT" = release ] && [ "$exists" = true ]; then
+            echo "$IMAGE:$TAG already exists; release a new version, or run this workflow on the tag to redeploy" >&2; exit 1
+          fi
+          if [ "$exists" = false ]; then
+            docker build --platform linux/amd64 --tag "$IMAGE:$TAG" \
               --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" --build-arg "SOURCE=$SOURCE" .
-            got=$(docker run --rm --read-only --user 10001:10001 "$MIRROR:$TAG" --version)
+            got=$(docker run --rm --read-only --user 10001:10001 "$IMAGE:$TAG" --version)
             echo "$got" | grep -qw "$VERSION" || { echo "--version says '$got', expected $VERSION" >&2; exit 1; }
             docker push "$IMAGE:$TAG"
-            docker push "$MIRROR:$TAG"
           else
-            [ "$exists" = true ] || { echo "$MIRROR:$TAG is not in the registry; publish the release first" >&2; exit 1; }
-            docker pull -q "$MIRROR:$TAG"
+            docker pull -q "$IMAGE:$TAG"
           fi
-          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$MIRROR:$TAG" \
-            | sed -n "s|^$MIRROR@||p" | head -1)
-          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no registry digest for $MIRROR:$TAG" >&2; exit 1; }
-          label=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$MIRROR:$TAG")
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$TAG" \
+            | sed -n "s|^$IMAGE@||p" | head -1)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no registry digest for $IMAGE:$TAG" >&2; exit 1; }
+          label=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$IMAGE:$TAG")
           [ "${label#v}" = "$VERSION" ] || { echo "image label version '$label', expected $VERSION" >&2; exit 1; }
-          schema=$(docker run --rm --read-only --user 10001:10001 --entrypoint python "$MIRROR:$TAG" \
+          schema=$(docker run --rm --read-only --user 10001:10001 --entrypoint python "$IMAGE:$TAG" \
             -c 'from agent_kanban.storage.db import LATEST_SCHEMA; print(LATEST_SCHEMA)')
           echo "ref=$TAG@$digest" >> "$GITHUB_OUTPUT"
           echo "schema=$schema" >> "$GITHUB_OUTPUT"
           echo "### $TAG" >> "$GITHUB_STEP_SUMMARY"
-          echo "commit \`$REVISION\` -> \`$MIRROR@$digest\`, schema $schema" >> "$GITHUB_STEP_SUMMARY"
+          echo "commit \`$REVISION\` -> \`$IMAGE@$digest\`, schema $schema" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up registry credentials
         if: always()
@@ -174,6 +174,10 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $W/gitops -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$W/gitops_known_hosts"
           git clone -q --depth 20 "$GITOPS_REPO" "$W/repo"
           cd "$W/repo"
+          # The pin is a tag and a digest; which registry the host pulls them from is written next to it.
+          git grep -qF "$IMAGE" -- "$(dirname "$PROD_VARS")" || {
+            echo "$(dirname "$PROD_VARS") in the GitOps repo does not name $IMAGE: the host would pull $REF from" \
+                 "another registry, where it does not exist. Change the image there first; nothing was deployed." >&2; exit 1; }
           [ "$(grep -c '^AGENT_KANBAN_TAG=' "$PROD_VARS")" = 1 ] || { echo "expected one AGENT_KANBAN_TAG= line" >&2; exit 1; }
           sed -i "s|^AGENT_KANBAN_TAG=.*|AGENT_KANBAN_TAG=$REF|" "$PROD_VARS"
           if git diff --quiet; then echo "already pinned to $REF"; exit 0; fi
