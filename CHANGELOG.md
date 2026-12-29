@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-29
+
+### Changed
+- The public home page opens with an illustration of two agents requesting the same task. Scroll to enter the board tour.
+
+### Fixed
+- The public home page keeps Setup and FAQ in reach on phones, fits the tour to the available space, and shows
+  comparisons and setup commands without sideways scrolling. Self-host now jumps directly to the server instructions.
+
 ## [0.11.0] - 2026-12-29
 
 ### Upgrade notes

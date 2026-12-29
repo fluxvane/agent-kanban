@@ -13,10 +13,12 @@ const HomeMotion = (() => {
   const mix = (a, b, t) => a + (b - a) * t;
 
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const low = window.matchMedia("(max-height: 420px)"); // a phone on its side: no room for a pinned scene
+  // Leave room for the copy, task card and progress rail when the card sits below the copy.
+  const compact = window.matchMedia("(max-width: 359px), (max-height: 599px), (max-width: 860px) and (max-height: 699px)");
 
-  function start({ scenes, frame, slow }) {
+  function start(createTour) {
     const root = document.documentElement;
+    let tour;
     let spans = [];
     let at = null; // the smoothed scroll position
     let queued = 0;
@@ -24,8 +26,9 @@ const HomeMotion = (() => {
     let late = 0;
 
     const measure = () => {
-      const vh = root.clientHeight;
-      spans = scenes.map(({ el }) => {
+      // The pins use the small viewport height, even when a mobile browser hides its toolbar.
+      const vh = tour.scenes[0].el.querySelector(".pin").offsetHeight;
+      spans = tour.scenes.map(({ el }) => {
         const top = el.getBoundingClientRect().top + window.scrollY;
         return [top, Math.max(1, el.offsetHeight - vh)];
       });
@@ -37,7 +40,7 @@ const HomeMotion = (() => {
       if (last) late = dt > 26 ? late + 1 : Math.max(0, late - 0.5);
       if (late > 12) {
         late = 0;
-        slow();
+        tour.slow();
       }
       last = now;
       const target = window.scrollY;
@@ -45,10 +48,10 @@ const HomeMotion = (() => {
       at = at === null || far ? target : mix(at, target, 1 - Math.exp(-dt / 90));
       if (Math.abs(target - at) < 0.4) at = target;
       const progress = spans.map(([top, length]) => clamp((at - top) / length));
-      scenes.forEach((s, i) => {
+      tour.scenes.forEach((s, i) => {
         if (s.p !== progress[i]) s.update((s.p = progress[i]));
       });
-      frame(progress);
+      tour.frame(progress);
       if (at !== target) request();
       else last = 0;
     };
@@ -56,15 +59,19 @@ const HomeMotion = (() => {
       if (!queued && root.classList.contains("motion")) queued = requestAnimationFrame(step);
     };
     const relayout = () => {
-      root.classList.toggle("motion", !calm.matches && !low.matches);
-      scenes.forEach((s) => (s.p = null));
-      if (!root.classList.contains("motion")) {
+      if (calm.matches || compact.matches) {
+        if (!root.classList.contains("motion")) return;
+        root.classList.remove("motion");
         cancelAnimationFrame(queued);
         queued = 0;
         at = null;
         for (const n of document.querySelectorAll("[data-moves]")) n.removeAttribute("style"); // back to the plain document
         return;
       }
+      // A plain document never needs a WebGL context. Reuse the tour across orientation changes.
+      tour ??= createTour();
+      root.classList.add("motion");
+      tour.scenes.forEach((s) => (s.p = null));
       measure();
       request();
     };
@@ -72,7 +79,7 @@ const HomeMotion = (() => {
     window.addEventListener("resize", relayout);
     window.addEventListener("load", relayout);
     calm.addEventListener("change", relayout);
-    low.addEventListener("change", relayout);
+    compact.addEventListener("change", relayout);
     relayout();
   }
 

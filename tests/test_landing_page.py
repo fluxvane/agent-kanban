@@ -207,6 +207,24 @@ class TestWhatCrawlersRead(LandingCase):
             for attr in ("alt=", "width=", "height="):
                 self.assertIn(attr, tag)
 
+    def test_self_host_link_lands_on_the_server_instructions(self):
+        [target] = [
+            fragment
+            for fragment, label in re.findall(r'href="#([^"]+)"[^>]*>(.*?)</a>', self.page, re.S)
+            if text_of(label) == "Self-host"
+        ]
+        [instructions] = re.findall(rf'<div id="{target}">(.*?)</div>', self.page, re.S)
+        self.assertIn("agent-kanban serve", instructions)
+
+    def test_stacked_comparison_keeps_each_result_with_its_column_name(self):
+        [table] = re.findall(r"<table\b[^>]*>(.*?)</table>", self.page, re.S)
+        header, *rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)
+        columns = re.findall(r"<th\b[^>]*>(.*?)</th>", header)[1:]
+        self.assertTrue(rows and columns)
+        for row in rows:
+            labels = re.findall(r'<td\b[^>]*><span aria-hidden="true">(.*?)</span>', row)
+            self.assertEqual(labels, columns)
+
     def test_scripts_are_files_or_data(self):
         for attrs in re.findall(r"<script\b([^>]*)>", self.page):
             self.assertTrue("src=" in attrs or "application/ld+json" in attrs, attrs)

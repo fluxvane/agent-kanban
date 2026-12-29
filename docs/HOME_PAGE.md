@@ -26,7 +26,7 @@ board never loads any of it.
 
 | Time | `data-scene` | Shows |
 | --- | --- | --- |
-| 0-1 | `enter` | Headline, then the camera goes into the board screenshot |
+| 0-1 | `enter` | Two agents request one task; scrolling takes the camera into the board screenshot |
 | 1-2 | `journey` | One task: To do, Claimed, In progress, Review, Done |
 | 2-3 | `crew` | Two agents claim the same task and only one gets it; a dependency; a crash and a takeover |
 | 3-4 | `inside` | Through the task card into the task page |
@@ -56,7 +56,8 @@ Any size and aspect ratio works; the animation reads them from the page. Aim for
 
 ## Without motion, without a GPU
 
-- Reduced motion, a window lower than 420 px, or no script: a normal document with the same text and pictures.
+- Reduced motion, no script or a compact window: a normal document with the same text and pictures. The pinned tour
+  needs at least 360 px of width and 600 px of height (700 px tall when the task card sits below the text at ≤ 860 px).
 - No WebGL2, or one the browser reports as too slow: the same scenes on a 2D canvas, without shadows and print.
 - Late frames: fewer pixels in steps, then no shadows.
 - A phone has its own cameras and layout (`TRACKS` in `home-world.js`, `max-width: 860px` in `home.css`).

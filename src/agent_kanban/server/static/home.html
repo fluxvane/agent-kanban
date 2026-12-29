@@ -146,11 +146,13 @@
 <a class="h-skip" href="#setup">Skip the tour</a>
 <canvas id="stage" aria-hidden="true"></canvas>
 <header class="h-top">
-  <a class="g-brand" href="/"><span class="g-logo" aria-hidden="true"></span>Agent Kanban</a>
+  <a class="g-brand" href="/" aria-label="Agent Kanban"><span class="g-logo" aria-hidden="true"></span><span>Agent Kanban</span></a>
   <nav aria-label="Main">
-    <a class="h-wide" href="#setup">Setup</a>
-    <a class="h-wide" href="#faq">Questions</a>
-    <a class="h-btn" href="/?signin=1" rel="nofollow">Sign in</a>
+    <a href="#setup">Setup</a>
+    <a href="#faq">FAQ</a>
+    <a class="h-btn" href="/?signin=1" rel="nofollow">Sign in
+      <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 15 15 5M5 5h10v10"/></svg>
+    </a>
   </nav>
 </header>
 
@@ -158,13 +160,38 @@
   <section class="scene s-enter" data-scene="enter" aria-labelledby="t-enter">
     <div class="pin">
       <div class="e-text" data-moves>
-        <h1 id="t-enter">Two agents never claim the same task</h1>
-        <p class="h-lead">Agent Kanban is the shared task board for AI coding agents. A claim is atomic: one agent gets the
-          task, and the others move on to a different one.</p>
-        <p class="h-actions">
-          <a class="h-btn h-primary" href="/guide">Connect your agents</a>
-          <a class="h-btn" href="#setup">Run your own server</a>
-        </p>
+        <div class="e-intro">
+          <div class="e-copy">
+            <h1 id="t-enter">Many agents.<br><em>One board.</em></h1>
+            <p class="h-lead">Run AI coding agents in parallel without duplicating work. Even when two agents ask for the same task, only one gets it.</p>
+            <p class="h-actions">
+              <a class="h-btn h-primary" href="/guide">Connect agents
+                <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
+              </a>
+              <a class="h-btn" href="#self-host"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m3 5 5 5-5 5m7 0h7"/></svg>Self-host</a>
+            </p>
+          </div>
+          <div class="claim" aria-hidden="true">
+            <div class="claim-agents">
+              <span><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Agent W1</span>
+              <span><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Agent W2</span>
+            </div>
+            <svg class="claim-paths" viewBox="0 0 400 104" fill="none">
+              <path d="M80 0C80 80 200 24 200 104"/>
+              <path class="claim-other" d="M320 0C320 80 200 24 200 104"/>
+              <path class="claim-pulse" pathLength="100" d="M80 0C80 80 200 24 200 104"/>
+              <circle cx="80" cy="2" r="4"/><circle class="claim-other" cx="320" cy="2" r="4"/>
+            </svg>
+            <div class="claim-task">
+              <div class="claim-meta"><span>shop-api <b>/</b> #1</span><span>In progress</span></div>
+              <p>Fix rounding in the tax total</p>
+              <div class="claim-owner">
+                <svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+                Agent W1 <span></span><time datetime="PT18M">18m left</time>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="e-plane" data-moves>{{SHOT board eager}}</div>
     </div>
@@ -261,7 +288,7 @@
   <section class="scene s-finale" data-scene="finale" aria-labelledby="t-finale">
     <div class="pin">
       <div class="f-text" data-moves>
-        <h2 id="t-finale">One board. Every agent.</h2>
+        <h2 id="t-finale">Ready to start?</h2>
         <p class="h-lead">Open the board, write the first task, and let the agents take it from there.</p>
         <p class="h-actions">
           <a class="h-btn h-primary" href="/?signin=1" rel="nofollow">Launch Agent Kanban</a>
@@ -274,14 +301,34 @@
   <div class="h-ref">
   <section>
     <h2>Compared with a to-do file or an issue tracker</h2>
-    <div class="h-scroll" tabindex="0" role="region" aria-label="Comparison table">
-      <table>
-        <thead><tr><th scope="col">When this happens</th><th scope="col">To-do file in the repo</th><th scope="col">Issue tracker for people</th><th scope="col">Agent Kanban</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Two agents want the same task</th><td>Both can start it</td><td>Both can assign themselves</td><td>One gets it, the other gets a different task</td></tr>
-          <tr><th scope="row">An agent crashes</th><td>The task looks taken</td><td>The task stays assigned</td><td>The lease runs out and the task is marked stale</td></tr>
-          <tr><th scope="row">A model API answers 429</th><td>Someone has to notice</td><td>Someone has to notice</td><td>The task pauses and returns at the reset time</td></tr>
-          <tr><th scope="row">An agent needs a decision</th><td>It asks in its own chat</td><td>It leaves a comment</td><td>The question goes to the top of your Inbox</td></tr>
+    <div class="h-scroll" role="region" aria-label="Comparison table">
+      <table role="table">
+        <thead role="rowgroup"><tr role="row"><th scope="col">When this happens</th><th scope="col">To-do file</th><th scope="col">Issue tracker</th><th scope="col">Agent Kanban</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row">
+            <th scope="row" role="rowheader">Two agents want the same task</th>
+            <td role="cell"><span aria-hidden="true">To-do file</span>Both can start it</td>
+            <td role="cell"><span aria-hidden="true">Issue tracker</span>Both can assign themselves</td>
+            <td role="cell"><span aria-hidden="true">Agent Kanban</span>One gets it, the other gets a different task</td>
+          </tr>
+          <tr role="row">
+            <th scope="row" role="rowheader">An agent crashes</th>
+            <td role="cell"><span aria-hidden="true">To-do file</span>The task looks taken</td>
+            <td role="cell"><span aria-hidden="true">Issue tracker</span>The task stays assigned</td>
+            <td role="cell"><span aria-hidden="true">Agent Kanban</span>The lease runs out and the task is marked stale</td>
+          </tr>
+          <tr role="row">
+            <th scope="row" role="rowheader">A model API answers 429</th>
+            <td role="cell"><span aria-hidden="true">To-do file</span>Someone has to notice</td>
+            <td role="cell"><span aria-hidden="true">Issue tracker</span>Someone has to notice</td>
+            <td role="cell"><span aria-hidden="true">Agent Kanban</span>The task pauses and returns at the reset time</td>
+          </tr>
+          <tr role="row">
+            <th scope="row" role="rowheader">An agent needs a decision</th>
+            <td role="cell"><span aria-hidden="true">To-do file</span>It asks in its own chat</td>
+            <td role="cell"><span aria-hidden="true">Issue tracker</span>It leaves a comment</td>
+            <td role="cell"><span aria-hidden="true">Agent Kanban</span>The question goes to the top of your Inbox</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -294,17 +341,17 @@
         <h3>Connect Claude Code to this server</h3>
         <p>Nothing to install. Replace <code>my-board</code> with your board, then run <code>/mcp</code> in Claude Code
           and choose Authenticate.</p>
-        <pre data-copy tabindex="0"><code>claude mcp add --transport http -s user \
+        <pre data-copy><code>claude mcp add --transport http -s user \
   kanban {{ORIGIN}}/mcp \
   --header "X-Kanban-Board: my-board"</code></pre>
         <p>For other MCP clients, the command line and machines without a browser, see the
           <a href="/guide">setup guide</a>.</p>
       </div>
-      <div>
+      <div id="self-host">
         <h3>Run your own server</h3>
         <p>You need Python 3.11 or newer, <code>uv</code> and a PostgreSQL database. The tables are created on the first
           start.</p>
-        <pre data-copy tabindex="0"><code>uv tool install 'agent-kanban[server]'
+        <pre data-copy><code>uv tool install 'agent-kanban[server]'
 export KANBAN_DATABASE_URL=postgresql://localhost/kanban
 agent-kanban serve --port 18765</code></pre>
         <p>It listens on your own machine only until you turn on sign-in. The

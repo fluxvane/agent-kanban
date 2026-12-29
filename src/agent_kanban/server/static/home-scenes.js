@@ -29,13 +29,13 @@
     return (p) => {
       const rise = ramp(p, 0.04, 0.6);
       const dive = ramp(p, 0.72, 1);
-      show(text, 1 - ramp(p, 0.06, 0.24), `translateY(${(-34 * ramp(p, 0, 0.4)).toFixed(2)}vh)`);
+      show(text, 1 - ramp(p, 0.035, 0.24), `translateY(${(-9 * ramp(p, 0, 0.24)).toFixed(2)}vh)`);
       plane.style.transformOrigin = `${mix(50, fx * 100, ramp(p, 0.6, 0.72))}% ${mix(0, fy * 100, ramp(p, 0.6, 0.72))}%`;
       const scale = mix(1, 3.4, dive * dive);
       // the origin moves to the task while the picture lies flat at scale 1, so nothing jumps
       show(
         plane,
-        1 - ramp(p, 0.88, 0.99),
+        ramp(p, 0.12, 0.32) * (1 - ramp(p, 0.88, 0.99)),
         `translate3d(-50%, ${mix(83, 52, rise).toFixed(2)}vh, 0) translateY(${(-50 * rise).toFixed(2)}%) rotateX(${mix(58, 0, rise).toFixed(2)}deg) scale(${scale.toFixed(4)})`
       );
     };
@@ -224,35 +224,37 @@
 
   function finale(el) {
     const text = $(".f-text", el);
-    // Tab reaches the button before the scene has played: go to its end, where it can be seen
+    const pin = $(".pin", el);
+    // Tab reaches the button before the scene has played: go to its end, where it can be seen.
     text.addEventListener("focusin", () => {
-      if (document.documentElement.classList.contains("motion")) window.scrollTo(0, el.offsetTop + el.offsetHeight - window.innerHeight);
+      if (document.documentElement.classList.contains("motion") && text.style.pointerEvents === "none") {
+        window.scrollTo(0, el.offsetTop + el.offsetHeight - pin.offsetHeight);
+      }
     });
     return (p) => {
       text.style.opacity = ramp(p, 0.04, 0.3); // transparent, not hidden: the button keeps its place in the tab order
-      text.style.pointerEvents = p > 0.1 ? "auto" : "none";
+      text.style.pointerEvents = p >= 0.3 ? "auto" : "none";
       text.style.transform = `translateY(${((1 - ramp(p, 0.04, 0.5)) * 60).toFixed(1)}px)`;
     };
   }
 
   // ---- start
-  const find = (name) => $(`[data-scene="${name}"]`);
-  const stage = HomeStage.create($("#stage"));
-  const crewUpdate = crew(find("crew"), stage);
-  const insideUpdate = inside(find("inside"), stage);
-  const scenes = [
-    { el: find("enter"), update: enter(find("enter")) },
-    { el: find("journey"), update: journey(find("journey")) },
-    { el: find("crew"), update: crewUpdate },
-    { el: find("inside"), update: insideUpdate },
-    { el: find("gallery"), update: gallery(find("gallery")) },
-    { el: find("finale"), update: finale(find("finale")) },
-  ];
-  document.documentElement.dataset.stage = stage ? stage.kind : "none";
-  let empty = false; // the canvas shows nothing in scenes 4 and 5: draw that once
-  HomeMotion.start({
-    scenes,
-    frame(progress) {
+  HomeMotion.start(() => {
+    const find = (name) => $(`[data-scene="${name}"]`);
+    const stage = HomeStage.create($("#stage"));
+    const crewUpdate = crew(find("crew"), stage);
+    const insideUpdate = inside(find("inside"), stage);
+    const scenes = [
+      { el: find("enter"), update: enter(find("enter")) },
+      { el: find("journey"), update: journey(find("journey")) },
+      { el: find("crew"), update: crewUpdate },
+      { el: find("inside"), update: insideUpdate },
+      { el: find("gallery"), update: gallery(find("gallery")) },
+      { el: find("finale"), update: finale(find("finale")) },
+    ];
+    document.documentElement.dataset.stage = stage ? stage.kind : "none";
+    let empty = false; // the canvas shows nothing in scenes 4 and 5: draw that once
+    function frame(progress) {
       if (!stage) return;
       const t = progress.reduce((a, b) => a + b, 0);
       const world = HomeWorld.at(t, wide());
@@ -260,7 +262,7 @@
       empty = !world.count;
       if (t > 1.95 && t < 3.01) crewUpdate.follow();
       if (t > 2.98 && t < 3.25) insideUpdate.follow();
-    },
-    slow: () => stage && stage.degrade(),
+    }
+    return { scenes, frame, slow: () => stage && stage.degrade() };
   });
 })();
