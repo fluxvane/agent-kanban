@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-30
+
+### Fixed
+- Dashboard: the created and done chart ends on today. On a server ahead of UTC it left out today for the first
+  hours of the day, and on a server behind UTC it could end on tomorrow.
+
 ## [0.12.1] - 2026-12-30
 
 ### Changed

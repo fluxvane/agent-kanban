@@ -1,8 +1,10 @@
 """/api/metrics — cycle time, review time, reap/pause counts, throughput."""
 
 import datetime
+import os
 import time
 import unittest
+from unittest import mock
 
 from agent_kanban import core as k
 from agent_kanban.core import metrics
@@ -52,6 +54,21 @@ class TestMetrics(TempDBTestCase):
                 rows = _metrics(board=board)["throughput"]
                 self.assertEqual(next(r for r in rows if r["day"] == day)["created"], on_day)
                 self.assertEqual(sum(r["created"] for r in rows), in_all)
+
+    def test_throughput_ends_on_the_local_today(self):
+        # 20:00 UTC is already tomorrow at +07; 03:00 UTC is still yesterday at -07.
+        self.addCleanup(time.tzset)
+        cases = (("east", "Etc/GMT-7", 20, "2026-01-16"), ("west", "Etc/GMT+7", 3, "2026-01-14"))
+        for board, zone, utc_hour, today in cases:
+            now = datetime.datetime(2026, 1, 15, utc_hour, tzinfo=datetime.timezone.utc).timestamp()
+            with self.subTest(zone=zone), mock.patch.dict(os.environ, {"TZ": zone}):
+                time.tzset()
+                tid = k.add_task("t", board=board)["id"]
+                with k._session(write=True) as c:
+                    c.execute("UPDATE tasks SET created_at=%s WHERE id=%s", (now - 60, tid))
+                with mock.patch("time.time", return_value=now):
+                    rows = _metrics(board=board)["throughput"]
+                self.assertEqual((rows[-1]["day"], rows[-1]["created"]), (today, 1))
 
     def test_done_older_than_30d_not_in_cycle(self):
         t = k.add_task("old", lane="worker")

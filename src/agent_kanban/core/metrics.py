@@ -14,6 +14,7 @@ CACHE_TTL_SECS; the expired entries are dropped when a new one is stored.
 import threading
 import time
 from collections import Counter
+from datetime import date, timedelta
 
 from agent_kanban import config
 from agent_kanban import core as k
@@ -132,9 +133,9 @@ def _compute(c, b, now, scope="auto"):
     done_by_day, created_by_day = by_day(done_cur), by_day(created_cur)
 
     throughput = []
-    base = int(now // 86400)
+    today = date.fromtimestamp(now)  # the same calendar as by_day
     for d in range(13, -1, -1):
-        day = time.strftime("%Y-%m-%d", time.localtime((base - d) * 86400 + 43200))
+        day = (today - timedelta(days=d)).isoformat()
         throughput.append({"day": day, "created": created_by_day[day], "done": done_by_day[day]})
 
     return {
